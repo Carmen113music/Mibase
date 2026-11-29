@@ -153,11 +153,32 @@ namespace mibase::mix
         std::string mesures;                    // les xifres (desplegable)
     };
 
+    // ---------------- 1.30: estils de mescla (fase 5) ----------------
+    /** El criteri amb què es jutja la mescla. Són guies orientatives (regles generals), no mesures de cançons concretes. */
+    enum class Estil { Indie, Mainstream, Estadi, Rock, RockCru, Acustic };
+    constexpr int numEstils = 6;
+    const char* nomEstil (Estil e);          // «Rock cru»…
+    const char* clauEstil (Estil e);         // «rock-cru»… (es desa al projecte)
+    Estil estilDeClau (const std::string& c);   // buit o desconegut: Indie
+    /** Com és cada estil, en una frase (per al coach i la finestra). */
+    const char* descripcioEstil (Estil e);
+    /** Els paràmetres de cada estil (Indie = el criteri de sempre). */
+    struct ParametresEstil
+    {
+        float to[7] {};               // dB que s'hi sumen a l'esperat, per zones: subgreus, greus, mitjos baixos, mitjos, presència, brillantor, aire
+        float veuMin = -4.0f, veuMax = 5.0f;   // la veu respecte de la resta (dB)
+        float guitarresSobreVeu = 5.0f;        // a partir de quants dB les guitarres manen massa sobre la veu
+        float rangMult = 1.0f;                 // tolerància de dinàmica de cada pista (menys = més compressió)
+        float rangMesclaMax = NAN;             // la mescla sencera: a partir de quants dB és poc compacta
+        float ampladaMin = NAN;                // la mescla sencera: Side respecte del Mid (dB) per sota del qual és estreta
+    };
+    const ParametresEstil& parametresEstil (Estil e);
+
     /** esGravacio: pista d'àudio (un sinte pot fer ones quadrades, que no són saturació).
         guanyDb (1.24): el que hi posa el fader (el so analitzat ja el porta); NAN si té automatització de volum. */
     DiagnosiPista diagnosticaPista (const std::string& idPista, const std::string& nom, const AnalisiPista& a,
                                     const Identificacio& id, const std::vector<Tram>& trams = {}, bool esGravacio = true,
-                                    float guanyDb = 0.0f);
+                                    float guanyDb = 0.0f, Estil estil = Estil::Indie);
 
     // ---------------- 1.24: fase 2 — la mescla sencera ----------------
     /** Una pista per a l'anàlisi global (el so analitzat porta el fader i el panorama). */
@@ -190,12 +211,12 @@ namespace mibase::mix
 
     /** Balance Assistant: nivells relatius (veu i resta, bombo i baix, caixa, guitarres…) i panorames. Les xifres són
         orientatives (pop/rock). «proposta» rep el Balanç proposat (mai es posa sol). */
-    std::vector<Incidencia> balanc (const std::vector<PistaMescla>& pistes, std::vector<CanviBalanc>& proposta);
+    std::vector<Incidencia> balanc (const std::vector<PistaMescla>& pistes, std::vector<CanviBalanc>& proposta, Estil estil = Estil::Indie);
 
     /** La mescla sencera (renderitzada sense el màster): to comparat amb la corba orientativa (amb les pistes que hi
         tenen més part), què passa quan sona tota la banda, i fase. */
     std::vector<Incidencia> diagnosticaMescla (const AnalisiPista& mix, const std::vector<PistaMescla>& pistes,
-                                               const std::vector<Tram>& trams = {});
+                                               const std::vector<Tram>& trams = {}, Estil estil = Estil::Indie);
 
     /** «1:12» */
     std::string textTemps (double segons);

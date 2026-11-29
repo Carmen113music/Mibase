@@ -63,14 +63,18 @@ namespace mibase::mix::coach
         }
 
         // ---------------- temes ----------------
-        enum Tema { Cap = -1, Resum, Destacar, Tancada, Embolicada, Greus, Dura, Volum, Estereo, Dinamica, Esses,
+        enum Tema { Cap = -1, EstilT, AplicaTot, Resum, Destacar, Tancada, Embolicada, Greus, Dura, Volum, Estereo, Dinamica, Esses,
                     Solucio, Alternatives, Seguiment, Analitza, Referencia, Salutacio, Gracies, Ajuda };
 
         Tema tema (const std::string& q)
         {
             // l'ordre compta: primer el que és més concret
             if (te (q, { "torna a analitzar", "reanalitz", " analitza ", "analitza la", "analitza-ho", "analitza ho" })) return Analitza;
-            if (te (q, { "sonar com", "sona com", "apropar", "aproparme", "acostar", "com a la ", "com els ", "estil de", "produccio de", "com en ", "semblant a" })) return Referencia;
+            // 1.30: estils i «aplica-ho tot»
+            if (te (q, { "aplica ho tot", "aplica-ho tot", "aplica tot", "aplicar ho tot", "aplica totes", "fes ho tot" })) return AplicaTot;
+            if (te (q, { "estil", "mainstream", "comercial", "estadi", "stadium", " rock", "indie", "mes acustic", "mescla acustic", "versio acustic",
+                         "mes cru", "en directe", "radiofon" })) return EstilT;
+            if (te (q, { "sonar com", "sona com", "soni com", "sones com", "sonés com", "apropar", "aproparme", "acostar", "com a la ", "com els ", "estil de", "produccio de", "com en ", "semblant a" })) return Referencia;
             if (te (q, { "avantatg", "inconvenient", " pros ", "contres", "alternativ", "altres opcions", "altra opcio", "altres maneres", "una altra manera" })) return Alternatives;
             if (te (q, { "ha millorat", "han millorat", "ha quedat", "com queda", "despres dels canvis", "ha funcionat", "ha servit", "millora ara", "ha anat be" })) return Seguiment;
             if (te (q, { "esses", " essa", "sibil", " ss ", "xiulen" })) return Esses;
@@ -249,6 +253,22 @@ namespace mibase::mix::coach
         }
     }
 
+    namespace
+    {
+        /** L'estil que es demana a la pregunta (o −1). */
+        int estilDe (const std::string& q)
+        {
+            if (te (q, { "rock cru", "mes cru", " cru ", "crua", "en directe", "directe" })) return (int) Estil::RockCru;
+            if (te (q, { "estadi", "stadium", "coldplay", "weeknd", "weekend", "justice", "imagine dragons", " u2 " })) return (int) Estil::Estadi;
+            if (te (q, { "mainstream", "comercial", "radiofon", "de radio" })) return (int) Estil::Mainstream;
+            if (te (q, { "mes acustic", "estil acustic", "mescla acustic", "versio acustic", "acustic " }) && ! te (q, { "guitarra acustic", "guitarres acustiq" }))
+                return (int) Estil::Acustic;
+            if (te (q, { "indie" })) return (int) Estil::Indie;
+            if (te (q, { "rock" })) return (int) Estil::Rock;
+            return -1;
+        }
+    }
+
     std::vector<std::string> preguntesInicials()
     {
         return { "Què canviaries d'aquesta mescla?", "Per què la meva veu no sobresurt?", "Per què el baix sona sense definició?",
@@ -278,11 +298,58 @@ namespace mibase::mix::coach
             return r;
         }
         if (t == Analitza) { r.text = "D'acord: torno a analitzar la mescla."; r.accio = "analitza"; return r; }
+        if (t == EstilT)   // 1.30
+        {
+            const int e = estilDe (q);
+            if (e < 0 || (te (q, { "quin estil", "quins estils", "que vol dir" }) && e < 0))
+            {
+                r.text = "Ara jutjo la mescla com a «" + std::string (nomEstil (ctx.estil)) + "»: " + descripcioEstil (ctx.estil) + ".\n\nTambé puc fer-ho com a ";
+                std::vector<std::string> altres;
+                for (int k = 0; k < numEstils; ++k) if ((Estil) k != ctx.estil) altres.push_back ("«" + std::string (nomEstil ((Estil) k)) + "»");
+                r.text += llista (altres) + ". Digues-me, per exemple, «fes-la més rock» o «la vull mainstream».";
+                for (int k = 0; k < numEstils && r.suggeriments.size() < 4; ++k)
+                    if ((Estil) k != ctx.estil) r.suggeriments.push_back ("Posa l'estil " + std::string (nomEstil ((Estil) k)));
+                return r;
+            }
+            const auto nou = (Estil) e;
+            if (nou == ctx.estil)
+            {
+                r.text = "Ja estem jutjant la mescla com a «" + std::string (nomEstil (nou)) + "»: " + descripcioEstil (nou) + ".";
+                suggeriments (r, ctx, Resum, {});
+                return r;
+            }
+            const auto& A = parametresEstil (ctx.estil);
+            const auto& B = parametresEstil (nou);
+            std::vector<std::string> canvis;
+            if (B.veuMin + B.veuMax > A.veuMin + A.veuMax + 1.0f) canvis.push_back ("la veu més davant");
+            else if (B.veuMin + B.veuMax < A.veuMin + A.veuMax - 1.0f) canvis.push_back ("la veu més dins de la banda");
+            if (B.guitarresSobreVeu > A.guitarresSobreVeu + 1.0f) canvis.push_back ("les guitarres poden manar més");
+            if (B.to[5] + B.to[6] > A.to[5] + A.to[6] + 1.0f) canvis.push_back ("més brillantor i aire");
+            else if (B.to[5] + B.to[6] < A.to[5] + A.to[6] - 1.0f) canvis.push_back ("menys brillantor");
+            if (B.to[0] + B.to[1] > A.to[0] + A.to[1] + 1.0f) canvis.push_back ("més greus i subgreus");
+            else if (B.to[0] + B.to[1] < A.to[0] + A.to[1] - 1.0f) canvis.push_back ("greus més lleugers");
+            if (B.to[2] + B.to[3] > A.to[2] + A.to[3] + 1.0f) canvis.push_back ("mitjos amb més cos");
+            if (B.rangMult < A.rangMult - 0.1f) canvis.push_back ("més compressió (més compacta)");
+            else if (B.rangMult > A.rangMult + 0.1f) canvis.push_back ("més dinàmica (menys compressió)");
+            if (! std::isnan (B.ampladaMin)) canvis.push_back ("una mescla més oberta");
+            r.text = "D'acord: canvio l'estil a «" + std::string (nomEstil (nou)) + "» (" + descripcioEstil (nou) + ").";
+            if (! canvis.empty()) r.text += "\n\nRespecte de «" + std::string (nomEstil (ctx.estil)) + "», buscaré " + llista (canvis) + ".";
+            r.text += "\n\nTorno a mirar la mescla amb aquest criteri; després et diré què canviaria. Recorda que els estils són guies generals, no una cançó concreta.";
+            r.accio = std::string ("estil:") + clauEstil (nou);
+            r.suggeriments = { "Què canviaries d'aquesta mescla?", "Aplica-ho tot" };
+            return r;
+        }
         if (! ctx.analitzat)
         {
             r.text = "Encara no he analitzat la mescla, i no et vull respondre a cegues. Prem «Analitza la mescla» (o digues-me «analitza») i després pregunta-m'ho.";
             r.suggeriments = { "Analitza la mescla" };
             r.accio = "";
+            return r;
+        }
+        if (t == AplicaTot)   // 1.30
+        {
+            r.text = "D'acord: t'ensenyo què aplicaria de cop (les correccions i el Balanç proposat) i tu confirmes. Abans es desa una versió de mescla per poder tornar-hi.";
+            r.accio = "aplica-tot";
             return r;
         }
 
@@ -291,10 +358,19 @@ namespace mibase::mix::coach
             r.text = "No he escoltat aquesta producció: no la tinc ni la puc analitzar, així que no et puc dir com s'hi acosta la teva mescla sense fer-ho veure. ";
             std::vector<std::string> fets;
             for (const auto& i : ctx.incidencies) if (i.deMescla && visible (ctx, i)) fets.push_back (i.titol);
-            r.text += fets.empty() ? "El que sí que sé és que la teva mescla, comparada amb una mescla de pop/rock d'avui (orientativa), no té grans desviacions de to."
-                                   : "El que sí que sé de la teva mescla, comparada amb una mescla de pop/rock d'avui (orientativa): " + llista (fets) + ".";
-            r.text += "\n\nPer comparar-te de debò amb una cançó concreta, caldrà carregar-la com a referència (és a la fase 5 del Mix Assistant).";
-            suggeriments (r, ctx, t, {});
+            r.text += fets.empty() ? "El que sí que sé és que la teva mescla, comparada amb l'estil «" + std::string (nomEstil (ctx.estil)) + "» (orientatiu), no té grans desviacions de to."
+                                   : "El que sí que sé de la teva mescla, comparada amb l'estil «" + std::string (nomEstil (ctx.estil)) + "» (orientatiu): " + llista (fets) + ".";
+            const int e = estilDe (q);
+            if (e >= 0 && (Estil) e != ctx.estil)
+            {
+                r.text += "\n\nEl que sí que puc fer és jutjar-la amb l'estil que més s'hi acosta, «" + std::string (nomEstil ((Estil) e)) + "» ("
+                        + descripcioEstil ((Estil) e) + "). Vols que el posi?";
+                r.suggeriments = { "Posa l'estil " + std::string (nomEstil ((Estil) e)), "Quins estils hi ha?" };
+                return r;
+            }
+            r.text += "\n\nEl que sí que puc fer és jutjar la mescla amb un estil (Mainstream, Estadi, Rock, Rock cru, Indie o Acústic). Ara és «"
+                    + std::string (nomEstil (ctx.estil)) + "».";
+            r.suggeriments = { "Quins estils hi ha?", "Què canviaries d'aquesta mescla?" };
             return r;
         }
 

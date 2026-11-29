@@ -27,6 +27,7 @@ struct ModelMix : public juce::ChangeBroadcaster
     std::vector<mibase::mix::CanviBalanc> balanc;
     bool escoltantBalanc = false;   // el Balanç proposat sona ara (B)
     bool creacio = false;           // mode Creació: només el que val la pena arreglar a la gravació
+    mibase::mix::Estil estil = mibase::mix::Estil::Indie;   // 1.30: el de la cançó
     // 1.25: correccions (incidència → pista i efecte que s'hi ha posat) i seguiment entre anàlisis
     struct Correccio { mibase::mix::LlocCorreccio lloc; bool aplicada = false; int analisi = -1; std::vector<int> bandesExtra; };   // 1.28: bandes afegides en reforçar-la   // 1.26: banda de l'EQ únic (o efecte); 1.28: anàlisi en què s'ha aplicat
     juce::String quanData;   // 1.29: «29/11 09:00» (per desar-ho)
@@ -902,6 +903,12 @@ public:
         addAndMakeVisible (btVersions);   // 1.25
         btVersions.setTooltip ("Versions de mescla: desa com està ara la mescla (volums, panorames, efectes, enviaments) i torna-hi quan vulguis"_ca);
         btVersions.onClick = [this] { if (onVersions) onVersions (&btVersions); };
+        addAndMakeVisible (btEstil);   // 1.30
+        btEstil.setTooltip ("Estil de mescla: el criteri amb què es jutja el to, l'equilibri i la dinàmica. Cada cançó recorda el seu."_ca);
+        btEstil.onClick = [this] { if (onEstil) onEstil (&btEstil); };
+        addAndMakeVisible (btAplicaTot);   // 1.30
+        btAplicaTot.setTooltip ("Aplica de cop totes les correccions que es poden fer (i, si vols, el Balanç proposat). Abans es desa una versió de mescla; Ctrl+Z ho desfà tot."_ca);
+        btAplicaTot.onClick = [this] { if (onAplicaTot) onAplicaTot(); };
         addAndMakeVisible (segMode);   // 1.24
         segMode.setTooltip ("Creació: només el que val la pena arreglar mentre graves. Mescla: tot (conflictes, equilibri, to…)"_ca);
         segMode.onCanvi = [this] (int i) { if (onMode) onMode (i == 0); };
@@ -924,6 +931,8 @@ public:
     std::function<void()> onAnalitza;
     std::function<void (bool creacio)> onMode;   // 1.24
     std::function<void (juce::Component*)> onVersions;   // 1.25
+    std::function<void (juce::Component*)> onEstil;      // 1.30
+    std::function<void()> onAplicaTot;                   // 1.30
     inline static const std::string idCoach { "__coach__" };   // 1.27
     LlistaMix& llistaDetall() noexcept { return detall; }
 
@@ -946,7 +955,8 @@ public:
         g.fillRect (cap);
         g.setColour (tema::linia);
         g.fillRect (cap.removeFromBottom (1));
-        auto t = cap.reduced (18, 0).withTrimmedRight (btAnalitza.getWidth() + segMode.getWidth() + btVersions.getWidth() + 54);
+        auto t = cap.reduced (18, 0).withTrimmedRight (btAnalitza.getWidth() + segMode.getWidth() + btVersions.getWidth() + btEstil.getWidth()
+                                                      + (btAplicaTot.isVisible() ? btAplicaTot.getWidth() + 18 : 0) + 90);
         g.setColour (tema::text);
         g.setFont (dibuix::lletra (20.0f, true));
         g.drawText ("Mix Assistant", t.getX(), 12, t.getWidth(), 26, juce::Justification::centredLeft);
@@ -978,7 +988,10 @@ public:
         auto cap = r.removeFromTop (alcadaCap);
         btAnalitza.setBounds (cap.removeFromRight (btAnalitza.ampladaIdeal() + 18).withTrimmedRight (18).withSizeKeepingCentre (btAnalitza.ampladaIdeal(), 34));
         segMode.setBounds (cap.removeFromRight (segMode.ampladaIdeal() + 18).withTrimmedRight (18).withSizeKeepingCentre (segMode.ampladaIdeal(), 30));
+        btEstil.setBounds (cap.removeFromRight (btEstil.ampladaIdeal() + 18).withTrimmedRight (18).withSizeKeepingCentre (btEstil.ampladaIdeal(), 32));
         btVersions.setBounds (cap.removeFromRight (btVersions.ampladaIdeal() + 18).withTrimmedRight (18).withSizeKeepingCentre (btVersions.ampladaIdeal(), 32));
+        if (btAplicaTot.isVisible())
+            btAplicaTot.setBounds (cap.removeFromRight (btAplicaTot.ampladaIdeal() + 18).withTrimmedRight (18).withSizeKeepingCentre (btAplicaTot.ampladaIdeal(), 32));
         llista.setBounds (r.removeFromLeft (juce::jlimit (200, 290, getWidth() / 4)));
         r.removeFromLeft (1);
         vista.setBounds (r);
@@ -992,6 +1005,9 @@ public:
         btAnalitza.setEnabled (! model.analitzant);
         btAnalitza.setButtonText (model.analitzant ? "Analitzant…"_ca : model.fet ? "Torna a analitzar"_ca : "Analitza la mescla"_ca);
         segMode.setTriat (model.creacio ? 0 : 1);
+        btEstil.setButtonText ("Estil: "_ca + juce::String::fromUTF8 (mibase::mix::nomEstil (model.estil)));
+        btAplicaTot.setVisible (model.fet && ! model.creacio);
+        btAplicaTot.setEnabled (! model.analitzant);
         llista.updateContent();
         if (llista.getSelectedRow() < 0) llista.selectRow (1, false, true);
         detall.refes();
@@ -1006,6 +1022,8 @@ private:
     Boto btAnalitza { "Analitza la mescla"_ca, std::nullopt, Boto::Estil::Primari };
     Segmentat segMode { { "Creació"_ca, "Mescla" } };
     Boto btVersions { "Versions de mescla"_ca };
+    Boto btEstil { "Estil: Indie"_ca };            // 1.30
+    Boto btAplicaTot { "Aplica-ho tot"_ca };       // 1.30
     juce::ListBox llista;
     juce::Viewport vista;
     LlistaMix detall;

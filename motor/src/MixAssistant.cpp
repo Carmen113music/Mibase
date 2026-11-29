@@ -760,7 +760,7 @@ namespace mibase::mix
     }
 
     DiagnosiPista diagnosticaPista (const std::string& idPista, const std::string& nom, const AnalisiPista& a,
-                                    const Identificacio& id, const std::vector<Tram>& trams, bool esGravacio, float guanyDb)
+                                    const Identificacio& id, const std::vector<Tram>& trams, bool esGravacio, float guanyDb, Estil estil)
     {
         DiagnosiPista d;
         d.pista = idPista;
@@ -769,7 +769,13 @@ namespace mibase::mix
         if (! a.valid) { d.resum = "No s'hi sent res (o gairebé res): no s'ha pogut analitzar."; return d; }
 
         const auto inst = id.instrument;
-        const auto P = perfil (inst);
+        auto P = perfil (inst);
+        {   // 1.30: l'estil mou les toleràncies
+            const auto& E = parametresEstil (estil);
+            P.maxSub += E.to[Sub]; P.maxGreus += E.to[Greus]; P.maxFang += E.to[Fang]; P.minMitjos += E.to[Mitjos];
+            P.minPres += E.to[Presencia]; P.maxPres += E.to[Presencia]; P.maxBrill += E.to[Brillantor];
+            P.maxRang *= E.rangMult;
+        }
         const bool segur = inst != Instrument::Desconegut && id.confianca != Confianca::Baixa;
         const Confianca confEq = segur && id.confianca == Confianca::Alta ? Confianca::Mitjana : Confianca::Baixa;
         const std::string elQue = inst == Instrument::Desconegut ? std::string ("aquesta pista") : std::string ("un instrument com aquest");
@@ -1411,8 +1417,9 @@ namespace mibase::mix
         return d.empty() ? 0.0 : percentil (d, 0.5);
     }
 
-    std::vector<Incidencia> balanc (const std::vector<PistaMescla>& pistes, std::vector<CanviBalanc>& proposta)
+    std::vector<Incidencia> balanc (const std::vector<PistaMescla>& pistes, std::vector<CanviBalanc>& proposta, Estil estil)
     {
+        const auto& PE = parametresEstil (estil);   // 1.30
         std::vector<Incidencia> v;
         proposta.clear();
         // una graella comuna (totes les pistes tenen el mateix salt: mateixa freqüència i mateixa FFT)
@@ -1520,16 +1527,16 @@ namespace mibase::mix
             const auto [d, seg] = relacio ({ iv }, resta ({ iv }));
             if (seg < 5.0) continue;
             const auto& p = pistes[(size_t) iv];
-            if (d < -4.0)
-                nova (p, "veu-enrere", (float) std::clamp (0.45 + (-4.0 - d) / 15.0, 0.45, 0.7), "La veu queda enrere",
+            if (d < PE.veuMin)
+                nova (p, "veu-enrere", (float) std::clamp (0.45 + (PE.veuMin - d) / 15.0, 0.45, 0.7), "La veu queda enrere",
                       "Quan canta, " + cm (p.nom) + " sona " + num (-d) + " dB per sota de la resta de la banda.",
                       "La veu és el que la gent escolta primer: si queda enrere, la cançó perd força i no s'entén la lletra.",
-                      std::min (6.0, arrodoneix (-1.0 - d)), d);
-            else if (d > 5.0)
-                nova (p, "veu-davant", (float) std::clamp (0.4 + (d - 5.0) / 15.0, 0.4, 0.6), "La veu va massa davant",
+                      std::min (6.0, arrodoneix (PE.veuMin + 3.0 - d)), d);
+            else if (d > PE.veuMax)
+                nova (p, "veu-davant", (float) std::clamp (0.4 + (d - PE.veuMax) / 15.0, 0.4, 0.6), "La veu va massa davant",
                       "Quan canta, " + cm (p.nom) + " sona " + num (d) + " dB per sobre de la resta de la banda.",
                       "Sembla que la veu no estigui dins la cançó (com un karaoke) i la banda perd pes.",
-                      -std::min (6.0, arrodoneix (d - 2.0)), d);
+                      -std::min (6.0, arrodoneix (d - (PE.veuMax - 3.0))), d);
         }
         // ---- el bombo i el baix ----
         const auto bombos = inst (Instrument::Bombo), baixos = inst (Instrument::Baix);
@@ -1573,11 +1580,11 @@ namespace mibase::mix
             if (! gtrs.empty() && ! veus.empty())
             {
                 const auto [d, seg] = relacio (gtrs, veus);
-                if (seg >= 5.0 && d > 5.0)
+                if (seg >= 5.0 && d > PE.guitarresSobreVeu)
                     for (int ig : gtrs)
                         nova (pistes[(size_t) ig], "gtr-protagonistes", 0.45f, gtrs.size() > 1 ? "Les guitarres massa protagonistes" : "La guitarra massa protagonista",
                               "Quan canta la veu, " + std::string (gtrs.size() > 1 ? "les guitarres sonen" : "la guitarra sona") + " " + num (d) + " dB per sobre.",
-                              "Acompanyen la veu, no hi competeixen: si manen elles, la veu s'apaga.", -arrodoneix (std::min (4.0, (d - 3.0) / 2.0)), d);
+                              "Acompanyen la veu, no hi competeixen: si manen elles, la veu s'apaga.", -arrodoneix (std::min (4.0, (d - (PE.guitarresSobreVeu - 2.0)) / 2.0)), d);
             }
         }
         // ---- qualsevol altra que domini ----
@@ -1646,16 +1653,18 @@ namespace mibase::mix
         return v;
     }
 
-    std::vector<Incidencia> diagnosticaMescla (const AnalisiPista& mix, const std::vector<PistaMescla>& pistes, const std::vector<Tram>& trams)
+    std::vector<Incidencia> diagnosticaMescla (const AnalisiPista& mix, const std::vector<PistaMescla>& pistes, const std::vector<Tram>& trams, Estil estil)
     {
         std::vector<Incidencia> v;
         if (! mix.valid) return v;
+        const auto& E = parametresEstil (estil);   // 1.30
+        const std::string nomE = nomEstil (estil);
         const auto corba = mix.global.corba();
         auto difZona = [&] (int z)
         {
             double d = 0.0;
             for (int b = zonaIni[z]; b <= zonaFi[z]; ++b) d += corba[(size_t) b] - diagnosi::referencia (b);
-            return d / (zonaFi[z] - zonaIni[z] + 1);
+            return d / (zonaFi[z] - zonaIni[z] + 1) - E.to[z];
         };
         /** Part de cada pista en una zona (%), de més a menys. */
         auto culpables = [&] (int z)
@@ -1728,7 +1737,7 @@ namespace mibase::mix
             else
             {
                 i.titol = sobra ? zm.sobra : zm.falta;
-                i.queVeig = "Comparada amb una mescla de pop/rock d'avui (orientativa), té " + num (std::abs (d)) + " dB " + (sobra ? "de més" : "de menys")
+                i.queVeig = "Comparada amb una mescla «" + nomE + "» d'avui (orientativa), té " + num (std::abs (d)) + " dB " + (sobra ? "de més" : "de menys")
                           + " a " + nomZona (zm.z) + "." + (qui.empty() ? std::string() : " Hi tenen més part: " + qui + ".");
                 i.solucio = sobra ? (qui.empty() ? std::string ("Revisa les pistes que hi tenen més energia.") : "Comença per " + cm (c.front().second->nom) + ": arreglar-ho a la pista sona millor que no pas al màster.")
                                   : "Busca quina pista hauria de donar-ho i dona-li una mica més (o treu el que la tapa), abans que tocar-ho al màster.";
@@ -1806,6 +1815,44 @@ namespace mibase::mix
             }
         }
 
+        // ---- 1.30: el que demana l'estil: compacta (poca diferència entre fluix i fort) i oberta ----
+        if (! std::isnan (E.rangMesclaMax) && mix.rangDinamicDb > E.rangMesclaMax)
+        {
+            Incidencia i;
+            i.id = "mescla:compacta";
+            i.deMescla = true;
+            i.gravetat = (float) std::clamp (0.4 + (mix.rangDinamicDb - E.rangMesclaMax) / 15.0, 0.4, 0.6);
+            i.confianca = Confianca::Mitjana;
+            i.titol = "Per a «" + nomE + "», la mescla és poc compacta";
+            i.queVeig = "Entre els moments fluixos i els forts de la mescla hi ha " + num (mix.rangDinamicDb) + " dB; aquest estil sol anar per sota de " + num (E.rangMesclaMax, 0) + ".";
+            i.perque = "Aquest estil sona dens i constant: si la mescla puja i baixa tant, sona més «directe» i menys produït.";
+            i.solucio = "Una compressió suau a la mescla sencera (2–3 dB, al bus o al Mastering Studio) i compressió a les pistes que més pugen i baixen.";
+            i.on = "a tota la cançó";
+            i.proposta.tipus = Proposta::Revisa;
+            i.proposta.eina = "Compressió de bus o Mastering Studio";
+            i.detalls = "Rang dinàmic de la mescla: " + num (mix.rangDinamicDb) + " dB (estil: fins a " + num (E.rangMesclaMax, 0) + " dB)";
+            i.prioritat = prioritatDe (i.gravetat);
+            v.push_back (std::move (i));
+        }
+        if (! std::isnan (E.ampladaMin) && ! mix.esMono && mix.global.sideMidDb < E.ampladaMin)
+        {
+            Incidencia i;
+            i.id = "mescla:estreta";
+            i.deMescla = true;
+            i.gravetat = 0.45f;
+            i.confianca = Confianca::Mitjana;
+            i.titol = "Per a «" + nomE + "», la mescla és estreta";
+            i.queVeig = "Els costats sonen " + num (-mix.global.sideMidDb) + " dB per sota del centre; aquest estil sol ser més obert.";
+            i.perque = "Un so gran i envoltant necessita amplada: amb tot al mig, sona petit.";
+            i.solucio = "Obre les guitarres, els teclats i els pads als costats (i els cors), i dona amplada a les reverbs i als pads amb l'Estèreo. La veu, el bombo, la caixa i el baix, al mig.";
+            i.on = "a tota la cançó";
+            i.proposta.tipus = Proposta::Revisa;
+            i.proposta.eina = "Panorames i Estèreo";
+            i.detalls = "Side/Mid de la mescla: " + num (mix.global.sideMidDb) + " dB (estil: més de " + num (E.ampladaMin, 0) + " dB)";
+            i.prioritat = prioritatDe (i.gravetat);
+            v.push_back (std::move (i));
+        }
+
         // ---- la mescla en mono ----
         if (! mix.esMono && mix.perduaMonoDb > 3.0f)
         {
@@ -1828,5 +1875,57 @@ namespace mibase::mix
         }
         std::sort (v.begin(), v.end(), [] (const Incidencia& x, const Incidencia& y) { return x.gravetat > y.gravetat; });
         return v;
+    }
+}
+
+// =====================================================================================================================
+// 1.30: estils de mescla
+namespace mibase::mix
+{
+    const char* nomEstil (Estil e)
+    {
+        switch (e) { case Estil::Mainstream: return "Mainstream"; case Estil::Estadi: return "Estadi"; case Estil::Rock: return "Rock";
+                     case Estil::RockCru: return "Rock cru"; case Estil::Acustic: return "Acústic"; default: return "Indie"; }
+    }
+    const char* clauEstil (Estil e)
+    {
+        switch (e) { case Estil::Mainstream: return "mainstream"; case Estil::Estadi: return "estadi"; case Estil::Rock: return "rock";
+                     case Estil::RockCru: return "rock-cru"; case Estil::Acustic: return "acustic"; default: return "indie"; }
+    }
+    Estil estilDeClau (const std::string& c)
+    {
+        for (int k = 0; k < numEstils; ++k) if (c == clauEstil ((Estil) k)) return (Estil) k;
+        return Estil::Indie;
+    }
+    const char* descripcioEstil (Estil e)
+    {
+        switch (e)
+        {
+            case Estil::Mainstream: return "la veu ben davant, so brillant i compacte, greus controlats i nets";
+            case Estil::Estadi: return "un so gran i obert: molt ample, subgreus profunds, brillantor i aire, la veu davant amb espai i la mescla compacta";
+            case Estil::Rock: return "rock produït: guitarres denses que poden manar, bateria contundent, la veu una mica dins de la banda i mitjos amb cos";
+            case Estil::RockCru: return "com una banda tocant en directe: més dinàmica, menys brillantor polida, la veu dins de la banda i els mitjos protagonistes";
+            case Estil::Acustic: return "natural i dinàmic: poca compressió, la veu i els instruments acústics ben definits i els greus lleugers";
+            default: return "equilibrat i natural: el criteri de pop/rock de sempre, amb la veu clara però dins la banda";
+        }
+    }
+    const ParametresEstil& parametresEstil (Estil e)
+    {
+        // to: subgreus, greus, mitjos baixos, mitjos, presència, brillantor, aire (dB que es permeten de més o es demanen)
+        static const ParametresEstil indie {};
+        static const ParametresEstil mainstream { { 0.0f, 0.0f, -1.5f, 0.0f, 1.5f, 2.0f, 2.0f }, -2.0f, 6.0f, 3.0f, 0.75f, 8.0f, NAN };
+        static const ParametresEstil estadi { { 2.0f, 2.0f, -1.0f, 0.0f, 1.0f, 2.5f, 3.0f }, -3.0f, 5.0f, 4.0f, 0.8f, 9.0f, -14.0f };
+        static const ParametresEstil rock { { 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f }, -6.0f, 3.0f, 8.0f, 0.85f, 10.0f, NAN };
+        static const ParametresEstil rockCru { { 0.0f, 0.0f, 2.0f, 2.0f, 0.0f, -1.5f, -2.0f }, -7.0f, 3.0f, 9.0f, 1.4f, NAN, NAN };
+        static const ParametresEstil acustic { { -1.0f, -1.5f, 0.0f, 0.0f, 0.0f, 0.5f, 0.0f }, -3.0f, 6.0f, 6.0f, 1.3f, NAN, NAN };
+        switch (e)
+        {
+            case Estil::Mainstream: return mainstream;
+            case Estil::Estadi: return estadi;
+            case Estil::Rock: return rock;
+            case Estil::RockCru: return rockCru;
+            case Estil::Acustic: return acustic;
+            default: return indie;
+        }
     }
 }

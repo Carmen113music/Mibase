@@ -458,6 +458,7 @@ PantallaEstudi::PantallaEstudi (const juce::File& f, const Projecte& p, juce::Pr
     servei.potAlliberar = [this] { return estat.transport == 0; };   // 1.25: mai mentre sona o grava
     modelMix.creacio = ajustos.getBoolValue ("mix.creacio", false);   // 1.24
     capcaleres.onPuntMix = [this] (const std::string& id) { obreMixAssistant (id); };
+    modelMix.estil = estilMix();   // 1.30
     carregaMix();   // 1.29
     dreta = juce::jlimit (0, 3, ajustos.getIntValue ("estudi.dretaPestanya", ajustos.getBoolValue ("estudi.dretaBiblioteca", false) ? 1 : 0));
     pestDreta.setTriat (dreta);
@@ -3146,6 +3147,7 @@ void PantallaEstudi::desfes (bool refer)
     const bool fet = refer ? estat.desfes.refes (estat.projecte) : estat.desfes.desfes (estat.projecte);
     if (! fet) return;
     estat.projecte.historialMix = historialMix;
+    estat.projecte.estilMescla = modelMix.estil == mibase::mix::Estil::Indie ? std::string() : mibase::mix::clauEstil (modelMix.estil);   // 1.30: l'estil tampoc
     plugins.restauraRacks (estat.projecte);   // 0.78: el Vocal Studio viu, com el del projecte
     // 1.26: si el que es desfà (o es refà) és un pas del Mix Assistant, els seus efectes vius també hi tornen
     if (passosMix.count (refer ? estat.desfes.nivell() : nivellAbans) > 0)
@@ -4891,6 +4893,8 @@ void PantallaEstudi::obreMixAssistant (const std::string& idPista)
         l.estatCorreccio = [this] (const std::string& id) { return estatCorreccioMix (id); };
         l.historial = [this] { return estat.projecte.historialMix; };   // 1.26
         v->onVersions = [this] (juce::Component* on) { menuVersionsMix (on); };
+        v->onEstil = [this] (juce::Component* on) { menuEstilMix (on); };   // 1.30
+        v->onAplicaTot = [this] { aplicaTotMix(); };
         v->coach.onPregunta = [this] (const juce::String& t) { preguntaCoach (t); };   // 1.27
         v->coach.onEnllac = [this] (const mibase::mix::coach::Enllac& e)
         {
@@ -5088,7 +5092,7 @@ void PantallaEstudi::pasMix()
             f.ident = mibase::mix::identifica (t, a.get());
             f.analitzada = a->valid;
             if (a->valid) f.diag = mibase::mix::diagnosticaPista (t.id, t.nom, *a, f.ident, self.tramsMix (inici), t.tipus == "audio",
-                                                                  teAutoMix (t, "volum") ? NAN : (float) t.faderDb);
+                                                                  teAutoMix (t, "volum") ? NAN : (float) t.faderDb, self.estilMix());
             else f.motiu = "No s'hi sent res: no s'ha pogut analitzar"_ca;
         }
         self.modelMix.avisa();
@@ -5148,7 +5152,7 @@ void PantallaEstudi::rediagnosticaMix (const std::string& idPista)
         f.ident = mibase::mix::identifica (*t, f.analisi.get());
         if (f.analisi != nullptr && f.analisi->valid)
             f.diag = mibase::mix::diagnosticaPista (t->id, t->nom, *f.analisi, f.ident, tramsMix (f.analisi->inici), t->tipus == "audio",
-                                                    teAutoMix (*t, "volum") ? NAN : (float) t->faderDb);
+                                                    teAutoMix (*t, "volum") ? NAN : (float) t->faderDb, estilMix());
         else if (f.analitzada)   // 1.29: resultats desats (sense el so): cal tornar a analitzar per refer el diagnòstic
         {
             f.diag.identificacio = f.ident;
@@ -5197,11 +5201,11 @@ void PantallaEstudi::calculaMescla()
     if (! modelMix.escoltantBalanc)   // mentre sona el proposat no es refà (els faders del projecte són els de la proposta)
     {
         std::vector<mibase::mix::CanviBalanc> prop;
-        for (auto& i : mibase::mix::balanc (ps, prop)) modelMix.globals.push_back (std::move (i));
+        for (auto& i : mibase::mix::balanc (ps, prop, estilMix())) modelMix.globals.push_back (std::move (i));
         modelMix.balanc = prop;
     }
     if (analisiMescla != nullptr && analisiMescla->valid)
-        for (auto& i : mibase::mix::diagnosticaMescla (*analisiMescla, ps, trams)) modelMix.globals.push_back (std::move (i));
+        for (auto& i : mibase::mix::diagnosticaMescla (*analisiMescla, ps, trams, estilMix())) modelMix.globals.push_back (std::move (i));
 }
 
 void PantallaEstudi::posaBalanc (bool proposat)
@@ -5522,6 +5526,7 @@ void PantallaEstudi::preguntaCoach (const juce::String& pregunta)
     ctx.balanc = modelMix.balanc;
     ctx.seguiment = modelMix.seguiment;
     ctx.creacio = modelMix.creacio;
+    ctx.estil = estilMix();   // 1.30
     const auto r = mibase::mix::coach::respon (pregunta.toStdString(), ctx, modelMix.estatCoach);
     ModelMix::Missatge jo;
     jo.meu = true;
@@ -5535,6 +5540,162 @@ void PantallaEstudi::preguntaCoach (const juce::String& pregunta)
     desaMix();   // 1.29
     modelMix.avisa();
     if (r.accio == "analitza") analitzaMix();
+    else if (r.accio.rfind ("estil:", 0) == 0) posaEstilMix (mibase::mix::estilDeClau (r.accio.substr (6)));   // 1.30
+    else if (r.accio == "aplica-tot") aplicaTotMix();
+}
+
+// ---------------- 1.30: estils de mescla i «Aplica-ho tot» ----------------
+void PantallaEstudi::menuEstilMix (juce::Component* on)
+{
+    juce::PopupMenu m;
+    m.addSectionHeader ("Estil de mescla (cada cançó recorda el seu)"_ca);
+    for (int k = 0; k < mibase::mix::numEstils; ++k)
+    {
+        const auto e = (mibase::mix::Estil) k;
+        juce::PopupMenu::Item it (juce::String::fromUTF8 (mibase::mix::nomEstil (e)) + (e == mibase::mix::Estil::Indie ? " (per defecte)"_ca : juce::String()));
+        it.itemID = k + 1;
+        it.isTicked = e == estilMix();
+        m.addItem (it);
+    }
+    juce::Component::SafePointer<PantallaEstudi> jo (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (on), [jo] (int r)
+    {
+        if (jo != nullptr && r > 0) jo->posaEstilMix ((mibase::mix::Estil) (r - 1));
+    });
+}
+
+void PantallaEstudi::posaEstilMix (mibase::mix::Estil e)
+{
+    if (e == estilMix()) return;
+    const auto nom = juce::String::fromUTF8 (mibase::mix::nomEstil (e));
+    estat.projecte.estilMescla = e == mibase::mix::Estil::Indie ? std::string() : mibase::mix::clauEstil (e);
+    modelMix.estil = e;
+    apuntaMix ({}, "Estil de mescla: "_ca + nom);
+    estat.canviat ("Mix Assistant: estil «"_ca + nom + "»"_ca);
+    // es torna a jutjar amb el nou criteri (no cal tornar a escoltar les pistes, si ja hi són)
+    bool calAnalitzar = false;
+    for (auto& f : modelMix.files)
+    {
+        if (f.analisi == nullptr || ! f.analisi->valid) { calAnalitzar = calAnalitzar || f.analitzada; continue; }
+        const mibase::Pista* t = nullptr;
+        for (const auto& p : estat.projecte.pistes) if (p.id == f.id) t = &p;
+        if (t == nullptr) continue;
+        f.diag = mibase::mix::diagnosticaPista (t->id, t->nom, *f.analisi, f.ident, tramsMix (f.analisi->inici), t->tipus == "audio",
+                                                teAutoMix (*t, "volum") ? NAN : (float) t->faderDb, e);
+    }
+    estat.info = "Estil de mescla: «"_ca + nom + "». "_ca + juce::String::fromUTF8 (mibase::mix::descripcioEstil (e)) + "."_ca;
+    if (calAnalitzar && ! modelMix.analitzant) analitzaMix();   // resultats desats sense el so: cal tornar a escoltar
+    else
+    {
+        calculaMescla();
+        desaMix();
+        actualitzaPuntsMix();
+    }
+    estat.avisa();
+    modelMix.avisa();
+}
+
+void PantallaEstudi::aplicaTotMix()
+{
+    if (! modelMix.fet || modelMix.analitzant) return;
+    int n = 0, dubtes = 0;
+    for (const auto& [fl, i] : modelMix.totes())
+    {
+        if (! mibase::mix::espotPreparar (*i)) continue;
+        const int e = estatCorreccioMix (i->id);
+        if (e == 3 || e == 4) continue;
+        if (i->confianca == mibase::mix::Confianca::Baixa) { ++dubtes; continue; }
+        ++n;
+    }
+    const bool hiHaBalanc = ! modelMix.balanc.empty() && ! modelMix.creacio;
+    if (n == 0 && ! hiHaBalanc)
+    {
+        estat.info = dubtes > 0 ? "No hi ha res segur per aplicar de cop: el que queda és dubtós i val més que ho miris una per una."_ca
+                                : "No hi ha cap correcció pendent per aplicar."_ca;
+        estat.avisa();
+        return;
+    }
+    juce::String text = n > 0 ? "S'aplicaran "_ca + juce::String (n) + (n == 1 ? " correcció"_ca : " correccions"_ca) + " (EQ, compressió, de-esser…)."_ca
+                              : "No hi ha correccions pendents."_ca;
+    if (dubtes > 0) text += "\n" + juce::String (dubtes) + (dubtes == 1 ? " es deixa"_ca : " es deixen"_ca) + " per a tu: no n'estic prou segur."_ca;
+    text += "\n\nAbans es desa la versió de mescla «Abans d'aplicar-ho tot». Ctrl+Z ho desfà tot d'un cop."_ca;
+    auto* w = new juce::AlertWindow ("Aplica-ho tot"_ca, text, juce::MessageBoxIconType::NoIcon);
+    if (hiHaBalanc) w->addButton ("Tot i el Balanç proposat"_ca, 2);
+    if (n > 0) w->addButton (hiHaBalanc ? "Només les correccions"_ca : "Aplica-ho"_ca, 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancel·la"_ca, 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<PantallaEstudi> jo (this);
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([jo] (int res)
+    {
+        if (jo != nullptr && res > 0) jo->fesAplicaTotMix (res == 2);
+    }), true);
+}
+
+void PantallaEstudi::fesAplicaTotMix (bool ambBalanc)
+{
+    tornaBalancOriginal();
+    plugins.desaEstats (estat.projecte);
+    // apagades abans de la foto i del Desfés: el Ctrl+Z torna a «preparada», encara que sonés la B
+    for (auto& [id, c] : modelMix.correccions)
+        if (! c.aplicada && mibase::mix::estatCorreccio (estat.projecte, c.lloc) == 1) mibase::mix::encenCorreccio (estat.projecte, c.lloc, false);
+    estat.projecte.versionsMescla.push_back (ed::fotoMescla (estat.projecte, "Abans d'aplicar-ho tot",
+                                                             juce::Time::getCurrentTime().formatted ("%d/%m %H:%M").toStdString()));
+    estat.desfes.abans (estat.projecte);
+    passosMix.insert (estat.desfes.nivell());
+    std::vector<std::string> ids;
+    for (const auto& [fl, i] : modelMix.totes())
+        if (mibase::mix::espotPreparar (*i) && i->confianca != mibase::mix::Confianca::Baixa) ids.push_back (i->id);
+    int fetes = 0, plenes = 0;
+    for (const auto& id : ids)
+    {
+        const auto* inc = incidenciaMix (id);
+        if (inc == nullptr) continue;
+        const int e = estatCorreccioMix (id);
+        if (e == 3 || e == 4) continue;
+        auto c = modelMix.correccions.find (id);
+        if (e == 0)
+        {
+            int ti = -1;
+            for (int k = 0; k < estat.numPistes(); ++k) if (estat.projecte.pistes[(size_t) k].id == inc->pista) ti = k;
+            if (ti < 0) continue;
+            const auto& t = estat.projecte.pistes[(size_t) ti];
+            const ModelMix::Fila* f = modelMix.fila (t.id);
+            const auto cor = mibase::mix::preparaCorreccio (*inc, f != nullptr ? f->analisi.get() : nullptr, teAutoMix (t, "volum") ? NAN : (float) t.faderDb);
+            if (! cor.valida()) continue;
+            const auto lloc = mibase::mix::posaCorreccio (estat.projecte, ti, cor, true);
+            if (! lloc.valid()) { ++plenes; continue; }
+            modelMix.correccions[id] = { lloc, true, modelMix.numAnalisi };
+            apuntaMix (lloc.pista, "Aplicada (Aplica-ho tot): "_ca + juce::String::fromUTF8 (cor.resum.c_str()) + " · "_ca + juce::String::fromUTF8 (inc->titol.c_str()));
+        }
+        else if (c != modelMix.correccions.end())
+        {
+            mibase::mix::encenCorreccio (estat.projecte, c->second.lloc, true);
+            c->second.aplicada = true;
+            c->second.analisi = modelMix.numAnalisi;
+            apuntaMix (c->second.lloc.pista, "Aplicada (Aplica-ho tot) · "_ca + juce::String::fromUTF8 (inc->titol.c_str()));
+        }
+        else continue;
+        ++fetes;
+    }
+    int nb = 0;
+    if (ambBalanc && ! modelMix.balanc.empty())
+    {
+        nb = (int) modelMix.balanc.size();
+        posaBalanc (true);
+        modelMix.globals.erase (std::remove_if (modelMix.globals.begin(), modelMix.globals.end(), [] (const mibase::mix::Incidencia& i)
+            { return i.proposta.tipus == mibase::mix::Proposta::Fader || i.proposta.tipus == mibase::mix::Proposta::Panorama; }), modelMix.globals.end());
+        modelMix.balanc.clear();
+        apuntaMix ({}, "Balanç proposat acceptat (Aplica-ho tot): "_ca + juce::String (nb) + (nb == 1 ? " pista"_ca : " pistes"_ca));
+    }
+    plugins.restauraInterns (estat.projecte, true);
+    juce::String resum = juce::String (fetes) + (fetes == 1 ? " correcció aplicada"_ca : " correccions aplicades"_ca);
+    if (nb > 0) resum += " i el Balanç proposat"_ca;
+    estat.canviat ("Mix Assistant: aplica-ho tot ("_ca + resum + ")");
+    estat.info = "Aplica-ho tot: "_ca + resum + (plenes > 0 ? " (alguna no hi cabia: l'EQ és ple)"_ca : juce::String())
+               + ". Ctrl+Z ho desfà tot. Torna a analitzar per veure com ha quedat."_ca;
+    desaMix();
+    estat.avisa();
+    modelMix.avisa();
+    actualitzaPuntsMix();
 }
 
 // ---------------- 1.29: els resultats del Mix Assistant es desen ----------------

@@ -22,6 +22,7 @@ namespace mibase::mix::coach
         std::vector<CanviBalanc> balanc;
         std::vector<Evolucio> seguiment;
         bool creacio = false;                     // mode Creació
+        Estil estil = Estil::Indie;               // 1.30
     };
 
     /** El que recorda de la conversa (de la sessió). */
@@ -39,7 +40,7 @@ namespace mibase::mix::coach
         std::string text;                           // paràgrafs separats per «\n\n»
         std::vector<Enllac> enllacos;               // «Vés a la pista» / «Prepara-la»…
         std::vector<std::string> suggeriments;      // preguntes per continuar
-        std::string accio;                          // «analitza» si cal analitzar
+        std::string accio;                          // «analitza»; 1.30: «estil:<clau>», «aplica-tot»
         bool entesa = true;
     };
 
