@@ -29,6 +29,8 @@ struct ModelMix : public juce::ChangeBroadcaster
     bool creacio = false;           // mode Creació: només el que val la pena arreglar a la gravació
     // 1.25: correccions (incidència → pista i efecte que s'hi ha posat) i seguiment entre anàlisis
     struct Correccio { mibase::mix::LlocCorreccio lloc; bool aplicada = false; int analisi = -1; std::vector<int> bandesExtra; };   // 1.28: bandes afegides en reforçar-la   // 1.26: banda de l'EQ únic (o efecte); 1.28: anàlisi en què s'ha aplicat
+    juce::String quanData;   // 1.29: «29/11 09:00» (per desar-ho)
+    bool desada = false;     // 1.29: carregada del disc (sense el so analitzat: per refer-la, cal tornar a analitzar)
     int numAnalisi = 0;   // 1.28: quantes anàlisis s'han acabat (per saber si un problema continua després d'aplicar-ne la correcció)
     std::map<std::string, Correccio> correccions;
     inline static const std::string idHistorial { "__historial__" };   // 1.26 (amb «:<pista>», el d'una pista)
@@ -952,7 +954,7 @@ public:
         g.setFont (dibuix::lletra (12.5f));
         juce::String sub;
         if (model.analitzant) sub = model.progres;
-        else if (model.fet) sub = juce::String (model.analitzades()) + " pistes analitzades · "_ca + model.quan + " · Si canvies la mescla, torna a analitzar."_ca;
+        else if (model.fet) sub = juce::String (model.analitzades()) + " pistes analitzades · "_ca + model.quan + (model.desada ? " · Si has canviat la mescla, torna a analitzar."_ca : " · Si canvies la mescla, torna a analitzar."_ca);
         else sub = "Analitza, diagnostica, explica i proposa. No canvia res de la mescla si no ho acceptes tu."_ca;
         g.drawText (sub, t.getX(), 38, t.getWidth(), 18, juce::Justification::centredLeft);
         if (model.analitzant)

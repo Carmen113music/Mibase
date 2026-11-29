@@ -361,6 +361,10 @@ private:
     std::set<std::size_t> passosMix;   // nivells del Desfés que són passos del Mix Assistant
     void apuntaMix (const std::string& pista, const juce::String& text);
     void preguntaCoach (const juce::String& pregunta);   // 1.27: Mix Coach
+    // 1.29: els resultats del Mix Assistant es desen al costat del projecte («<cançó>.mixassistant.json»)
+    juce::File fitxerMix() const;
+    void desaMix();
+    void carregaMix();
     // 1.16: marcadors F1–F4
     void desaMarcador (int m);
     void vesAMarcador (int m);

@@ -2,6 +2,8 @@
 
 #include "mibase/Diagnosi.h"
 #include <array>
+#include <filesystem>
+#include <optional>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -263,4 +265,22 @@ namespace mibase::mix
         compressor, de-esser i Estèreo: els ajustos nous. Si la proposta nova és a una altra freqüència (més d'1/3 d'octava),
         s'hi afegeix una banda nova encesa al mateix EQ i se'n torna l'índex a «bandaNova» (si no, −1). */
     bool reforcaCorreccio (Projecte& p, const LlocCorreccio& l, const Correccio& nova, int* bandaNova = nullptr);
+
+    // ---------------- 1.29: els resultats es desen (al costat del projecte) ----------------
+    /** El que cal per tornar a obrir el Mix Assistant tal com era (no s'hi desa l'anàlisi del so: per refer-la, cal tornar a analitzar). */
+    struct ResultatsDesats
+    {
+        struct Fila { std::string id; Identificacio ident; DiagnosiPista diag; bool analitzada = false; std::string motiu; };
+        struct Corr { std::string incidencia; LlocCorreccio lloc; bool aplicada = false; int analisi = -1; std::vector<int> extres; };
+        std::string quan;
+        int numAnalisi = 0;
+        std::vector<Fila> files;
+        std::vector<Incidencia> globals;
+        std::vector<CanviBalanc> balanc;
+        std::vector<Evolucio> seguiment;
+        std::vector<Corr> correccions;
+        std::vector<std::pair<bool, std::string>> conversa;   // {és meu?, text}
+    };
+    bool desaResultats (const std::filesystem::path& f, const ResultatsDesats& r);
+    std::optional<ResultatsDesats> llegeixResultats (const std::filesystem::path& f);
 }

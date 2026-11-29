@@ -458,6 +458,7 @@ PantallaEstudi::PantallaEstudi (const juce::File& f, const Projecte& p, juce::Pr
     servei.potAlliberar = [this] { return estat.transport == 0; };   // 1.25: mai mentre sona o grava
     modelMix.creacio = ajustos.getBoolValue ("mix.creacio", false);   // 1.24
     capcaleres.onPuntMix = [this] (const std::string& id) { obreMixAssistant (id); };
+    carregaMix();   // 1.29
     dreta = juce::jlimit (0, 3, ajustos.getIntValue ("estudi.dretaPestanya", ajustos.getBoolValue ("estudi.dretaBiblioteca", false) ? 1 : 0));
     pestDreta.setTriat (dreta);
     pestDreta.onCanvi = [this] (int i) { dreta = i; ajustos.setValue ("estudi.dretaPestanya", dreta); colocaSeccions(); };
@@ -741,6 +742,7 @@ PantallaEstudi::~PantallaEstudi()
         finestraMescles->clearContentComponent();
         finestraMescles.reset();
     }
+    desaMix();   // 1.29
     vistaMix = nullptr;   // 1.23: la finestra del Mix Assistant mira el model, que és d'aquesta pantalla
     finestraMix.reset();
     cuaMix.clear();
@@ -5045,11 +5047,14 @@ void PantallaEstudi::pasMix()
         modelMix.fet = true;
         modelMix.fraccio = 1.0;
         modelMix.quan = "analitzat a les "_ca + juce::Time::getCurrentTime().formatted ("%H:%M");
+        modelMix.quanData = juce::Time::getCurrentTime().formatted ("%d/%m %H:%M");   // 1.29
+        modelMix.desada = false;
         historial.afegeix ("Mix Assistant: analitzades "_ca + juce::String (modelMix.analitzades()) + " pistes"_ca);
         tancaments::pas ("Mix Assistant: anàlisi acabada");
         ++modelMix.numAnalisi;   // 1.28
         if (! abansMix.empty()) modelMix.seguiment = mibase::mix::compara (abansMix, modelMix.totesCopia());   // 1.25
         abansMix.clear();
+        desaMix();   // 1.29
         modelMix.avisa();
         actualitzaPuntsMix();
         return;
@@ -5144,7 +5149,13 @@ void PantallaEstudi::rediagnosticaMix (const std::string& idPista)
         if (f.analisi != nullptr && f.analisi->valid)
             f.diag = mibase::mix::diagnosticaPista (t->id, t->nom, *f.analisi, f.ident, tramsMix (f.analisi->inici), t->tipus == "audio",
                                                     teAutoMix (*t, "volum") ? NAN : (float) t->faderDb);
+        else if (f.analitzada)   // 1.29: resultats desats (sense el so): cal tornar a analitzar per refer el diagnòstic
+        {
+            f.diag.identificacio = f.ident;
+            estat.info = "Instrument canviat. Torna a analitzar perquè el diagnòstic el tingui en compte."_ca;
+        }
     }
+    desaMix();
     calculaMescla();   // 1.24: l'instrument canvia els conflictes i l'equilibri
     modelMix.avisa();
     actualitzaPuntsMix();
@@ -5156,7 +5167,7 @@ std::vector<mibase::mix::PistaMescla> PantallaEstudi::pistesMescla()
     std::vector<mibase::mix::PistaMescla> v;
     for (const auto& f : modelMix.files)
     {
-        if (! f.analitzada || f.analisi == nullptr) continue;
+        if (! f.analitzada) continue;   // 1.29: després d'obrir, sense el so analitzat (analisi nul)
         const mibase::Pista* t = nullptr;
         for (const auto& p : estat.projecte.pistes) if (p.id == f.id) t = &p;
         if (t == nullptr) continue;
@@ -5178,6 +5189,7 @@ void PantallaEstudi::calculaMescla()
 {
     // els conflictes, l'equilibri i la mescla sencera, amb el que ja s'ha analitzat (sense tornar a renderitzar)
     if (modelMix.files.empty()) return;
+    for (const auto& f : modelMix.files) if (f.analitzada && f.analisi == nullptr) return;   // 1.29: resultats desats: es queden com són fins a tornar a analitzar
     const auto ps = pistesMescla();
     const auto trams = tramsMix (0.0);
     modelMix.globals.clear();
@@ -5411,6 +5423,7 @@ void PantallaEstudi::correccioMix (const std::string& accio, const std::string& 
         estat.canviat ("Mix Assistant: treta la correcció «"_ca + titol + "» de «"_ca + nomPista + "»"_ca);
         estat.info = "Treta: «"_ca + nomPista + "» torna a sonar com abans"_ca;
     }
+    desaMix();   // 1.29
     estat.avisa();
     modelMix.avisa();
 }
@@ -5519,6 +5532,73 @@ void PantallaEstudi::preguntaCoach (const juce::String& pregunta)
     ell.enllacos = r.enllacos;
     ell.suggeriments = r.suggeriments;
     modelMix.conversa.push_back (ell);
+    desaMix();   // 1.29
     modelMix.avisa();
     if (r.accio == "analitza") analitzaMix();
+}
+
+// ---------------- 1.29: els resultats del Mix Assistant es desen ----------------
+juce::File PantallaEstudi::fitxerMix() const
+{
+    if (estat.fitxer == juce::File()) return {};
+    return estat.fitxer.getSiblingFile (estat.fitxer.getFileNameWithoutExtension() + ".mixassistant.json");
+}
+
+void PantallaEstudi::desaMix()
+{
+    const auto f = fitxerMix();
+    if (f == juce::File() || (! modelMix.fet && modelMix.conversa.empty())) return;
+    mibase::mix::ResultatsDesats r;
+    r.quan = modelMix.quanData.toStdString();
+    r.numAnalisi = modelMix.numAnalisi;
+    for (const auto& x : modelMix.files)
+        r.files.push_back ({ x.id, x.ident, x.diag, x.analitzada, x.motiu.toStdString() });
+    r.globals = modelMix.globals;
+    r.balanc = modelMix.balanc;
+    r.seguiment = modelMix.seguiment;
+    for (const auto& [id, c] : modelMix.correccions) r.correccions.push_back ({ id, c.lloc, c.aplicada, c.analisi, c.bandesExtra });
+    for (const auto& m : modelMix.conversa) r.conversa.push_back ({ m.meu, m.text.toStdString() });
+    if (! mibase::mix::desaResultats (f.getFullPathName().toStdString(), r))
+        historial.afegeix ("Mix Assistant: no s'han pogut desar els resultats a "_ca + f.getFullPathName());
+}
+
+void PantallaEstudi::carregaMix()
+{
+    const auto f = fitxerMix();
+    if (f == juce::File() || ! f.existsAsFile()) return;
+    const auto r = mibase::mix::llegeixResultats (f.getFullPathName().toStdString());
+    if (! r) return;
+    modelMix.files.clear();
+    for (const auto& x : r->files)
+    {
+        const mibase::Pista* t = nullptr;
+        for (const auto& p : estat.projecte.pistes) if (p.id == x.id) t = &p;
+        if (t == nullptr) continue;   // la pista ja no hi és
+        ModelMix::Fila fl;
+        fl.id = x.id;
+        fl.nom = juce::String::fromUTF8 (t->nom.c_str());
+        fl.color = EstatEstudi::colorPista (*t);
+        fl.ident = x.ident;
+        fl.diag = x.diag;
+        fl.analitzada = x.analitzada;
+        fl.motiu = juce::String::fromUTF8 (x.motiu.c_str());
+        modelMix.files.push_back (std::move (fl));
+    }
+    modelMix.globals = r->globals;
+    modelMix.balanc = r->balanc;
+    modelMix.seguiment = r->seguiment;
+    modelMix.numAnalisi = r->numAnalisi;
+    for (const auto& c : r->correccions) modelMix.correccions[c.incidencia] = { c.lloc, c.aplicada, c.analisi, c.extres };
+    for (const auto& [meu, t] : r->conversa)
+    {
+        ModelMix::Missatge m;
+        m.meu = meu;
+        m.text = juce::String::fromUTF8 (t.c_str());
+        modelMix.conversa.push_back (m);
+    }
+    modelMix.quanData = juce::String::fromUTF8 (r->quan.c_str());
+    modelMix.quan = "anàlisi del "_ca + modelMix.quanData + " (desada)"_ca;
+    modelMix.fet = ! modelMix.files.empty();
+    modelMix.desada = true;
+    modelMix.avisa();
 }

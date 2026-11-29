@@ -108,6 +108,13 @@ public:
 
         if (lloc.col == Col::Inserts)
         {
+            // 1.29: un efecte que hi és: el clic es fa en deixar anar, per poder-lo arrossegar fora i treure'l (com a la columna esquerra)
+            const auto* v = inserts::llista (estat, i);
+            if (! menu && v != nullptr && lloc.k >= 0 && lloc.k < (int) v->size())
+            {
+                insFila = i; insK = lloc.k; insRect = lloc.r; insFora = false;
+                return;
+            }
             inserts::clic (estat, plugins, i, lloc.k, lloc.r, pos, menu, this);
             estat.info = inserts::ajuda();
             estat.avisa();
@@ -185,6 +192,19 @@ public:
     void mouseDrag (const juce::MouseEvent& e) override
     {
         if (popup != nullptr) { mouPopup (e); return; }
+        if (insFila != -2)   // 1.29: arrossegant un efecte: fora del seu lloc, es treu en deixar-lo anar
+        {
+            const bool ara = ! insRect.expanded (4).contains (e.getPosition()) && e.getDistanceFromDragStart() > 12;
+            if (ara != insFora)
+            {
+                insFora = ara;
+                setMouseCursor (insFora ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+                estat.info = insFora ? "Deixa'l anar per treure l'efecte"_ca : inserts::ajuda();
+                estat.avisa();
+                repaint();
+            }
+            return;
+        }
         if (arrossegaEnvia < 0 || filaEnvia < 0 || filaEnvia >= estat.numPistes()) return;
         auto& t = estat.projecte.pistes[(size_t) filaEnvia];
         if (arrossegaEnvia >= (int) t.enviaments.size()) return;
@@ -200,9 +220,27 @@ public:
         estat.avisa();
     }
 
-    void mouseUp (const juce::MouseEvent&) override
+    void mouseUp (const juce::MouseEvent& e) override
     {
         if (popup != nullptr) { tancaPopup(); return; }
+        if (insFila != -2)   // 1.29
+        {
+            const int fila = insFila, k = insK;
+            const auto r = insRect;
+            const bool fora = insFora;
+            insFila = -2;
+            insFora = false;
+            setMouseCursor (juce::MouseCursor::NormalCursor);
+            repaint();
+            if (fora) inserts::treu (estat, plugins, fila, k);
+            else if (r.contains (e.getPosition()))
+            {
+                inserts::clic (estat, plugins, fila, k, r, e.getPosition(), false, this);
+                estat.info = inserts::ajuda();
+            }
+            estat.avisa();
+            return;
+        }
         if (arrossegaEnvia >= 0) acabaCanvi();
         arrossegaEnvia = -1;
     }
@@ -252,6 +290,9 @@ private:
 
     bool segona = false;
     int arrossegaEnvia = -1, filaEnvia = -1;
+    int insFila = -2, insK = -1;   // 1.29: l'efecte que s'arrossega (−2: cap; −1: màster)
+    juce::Rectangle<int> insRect;
+    bool insFora = false;
     float valor0 = 0.0f, ultimaY = 0.0f;
 
     Columnes columnes() const
@@ -329,6 +370,14 @@ private:
                 const int kb = 3 + k;
                 inserts::pinta (g, slot (c.insB, y, k), kb < (int) v->size() ? &(*v)[(size_t) kb] : nullptr, kb == (int) v->size(), true);
             }
+        }
+        if (insFora && insFila == pista)   // 1.29: s'està arrossegant fora
+        {
+            g.setColour (juce::Colour (0xffb8433c));
+            g.fillRoundedRectangle (insRect.toFloat(), 3.0f);
+            g.setColour (tema::text);
+            g.setFont (dibuix::lletra (10.0f, true));
+            g.drawFittedText ("Treu-lo"_ca, insRect, juce::Justification::centred, 1);
         }
     }
 

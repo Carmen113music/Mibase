@@ -65,6 +65,7 @@ add_library(mibase_motor STATIC
     src/MixAssistant.cpp
     src/MixCorreccions.cpp
     src/MixCoach.cpp
+    src/MixDisc.cpp
     src/FontInspiracio.cpp
     src/Convolucio.cpp
     src/Equalitzador.cpp

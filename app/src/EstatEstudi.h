@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 
 #include "Dibuix.h"
 
@@ -244,6 +245,7 @@ public:
 
     /** El que s'ha copiat (Ctrl+C). */
     mibase::edicio::Retall portaretalls;
+    std::optional<mibase::Insert> efecteCopiat;   // 1.29: «Copia l'efecte» (amb els ajustos) per enganxar-lo a una altra pista
     /** 1.16: on anirà el Ctrl+V (com a Pro Tools): l'inici i la pista de dalt del darrer requadre fet després de copiar.
         Si no n'hi ha, s'enganxa al capçal com abans. */
     struct DestiEnganxa { bool actiu = false; double t = 0.0; int pista = 0; } destiEnganxa;
