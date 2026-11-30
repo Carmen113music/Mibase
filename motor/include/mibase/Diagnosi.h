@@ -85,6 +85,7 @@ namespace mibase::diagnosi
         int pistesAnalitzades = 0;
         std::vector<Troballa> troballes;   // ordenades: problemes primer, per gravetat
         std::string enginyer;              // «què faria un enginyer de màster»
+        std::vector<std::string> compensatsMaster;   // 1.32: el que tenia la mescla i el màster ja corregeix (títols)
         Confianca confianca = Confianca::Mitjana;
         std::string confiancaPerque;
     };
