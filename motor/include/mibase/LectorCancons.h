@@ -1,0 +1,85 @@
+#pragma once
+
+#include <cstddef>
+#include <functional>
+#include <string>
+#include <vector>
+
+/** 1.33: el Lector de cançons del Song Creator. Escolta una cançó sencera (ja descodificada, en mono) i en treu:
+    el tempo, el compàs (suposat de 4 temps), la tonalitat, els acords per mitjos compassos (en nom i en grau),
+    l'estructura (parts que es repeteixen: A, B, C… amb un nom suposat) i la corba d'energia.
+    No necessita interfície ni Windows: es prova sol. No demana res al fil d'àudio (es fa en un fil a part).
+
+    Com ho fa (resum):
+      - Tempo: l'envolupant d'atacs (on «comença» alguna cosa) i quin període s'hi repeteix més (preferint 70–180 BPM).
+      - Temps: seguiment dels cops (programació dinàmica) i el primer temps de cada compàs on canvien més els acords i el baix.
+      - Acords: el cromagrama (quanta energia té cada nota) de cada mig compàs, comparat amb acords majors i menors;
+        es prefereix no canviar d'acord a cada moment (Viterbi).
+      - Tonalitat: el perfil de notes de tota la cançó (Krumhansl) + quina tríada hi fa de casa (major o relativa menor).
+      - Estructura: es comparen els compassos entre ells (acords + timbre + energia), es busquen els canvis de part i
+        les parts iguals reben la mateixa lletra. Els noms (Intro, Estrofa, Tornada, Pont, Final) són una suposició. */
+namespace mibase::lector
+{
+    struct Acord
+    {
+        double compas = 0.0;     // on comença, en compassos des del primer compàs (0, 0.5, 1…)
+        double durada = 0.5;     // en compassos
+        int arrel = 0;           // classe de to (0 = C)
+        bool menor = false;
+        std::string nom;         // «Am», «F#»… (amb bemolls o sostinguts segons la tonalitat)
+        std::string grau;        // «vi», «IV», «bVII»… respecte de la tonalitat
+        float seguretat = 0.0f;  // 0..1
+    };
+
+    struct Seccio
+    {
+        char lletra = 'A';
+        std::string nom;         // «Intro», «Estrofa», «Tornada», «Pre-tornada», «Pont», «Final», «Part C»…
+        int compasIni = 0, compasFi = 0;   // [ini, fi) en compassos
+        float energia = 0.0f;    // 0..1 (mitjana dels compassos)
+        std::vector<std::string> graus;   // la progressió que es repeteix a la part («vi IV I V»)
+    };
+
+    struct Analisi
+    {
+        bool correcte = false;
+        std::string error;
+        double durada = 0.0;               // segons
+
+        double bpm = 0.0;
+        double bpmAlternatiu = 0.0;        // el doble o la meitat (l'error típic)
+        float seguretatBpm = 0.0f;
+        int tempsPerCompas = 4;            // de moment sempre 4 (suposat)
+        double iniciCompas = 0.0;          // segons del primer temps fort
+        std::vector<double> temps;         // els cops, en segons
+
+        int to = 0;                        // classe de to de la tònica
+        bool menor = false;
+        float seguretatTon = 0.0f;
+        int toAlternatiu = 0;              // la segona opció (sovint la relativa)
+        bool menorAlternatiu = false;
+
+        std::vector<float> energiaCompas;  // 0..1 per compàs
+        std::vector<Acord> acords;         // els iguals seguits ja s'han ajuntat
+        std::vector<Seccio> seccions;
+
+        int numCompassos() const { return (int) energiaCompas.size(); }
+    };
+
+    /** Analitza una cançó. «mono» a «fs» Hz (qualsevol; va més ràpid a ~11 kHz: vegeu redueix()).
+        «progres» (si n'hi ha) rep 0..1; si torna false, s'atura i el resultat queda sense «correcte». */
+    Analisi analitza (const float* mono, size_t n, double fs, const std::function<bool (float)>& progres = {});
+
+    /** Baixa la freqüència de mostreig a la més propera a ~11 kHz (divisió entera), amb filtre per no fer soroll.
+        Torna les mostres noves i posa a «fsNova» la freqüència resultant. */
+    std::vector<float> redueix (const float* mono, size_t n, double fs, double& fsNova);
+
+    /** El grau d'un acord respecte de la tònica: «I», «ii», «bVII», «#IV»… (majúscules = major, minúscules = menor). */
+    std::string grau (int arrel, bool menorAcord, int tonica);
+    /** El nom d'un acord escrit segons la tonalitat («Bb» en F major, «A#» en B major). */
+    std::string nomAcord (int arrel, bool menorAcord, int tonica, bool tonMenor);
+    /** «A menor», «C major». */
+    std::string nomTonalitat (int to, bool menor);
+    /** Text curt de l'estructura: «Intro 4 · Estrofa 8 · Tornada 8 …». */
+    std::string textEstructura (const Analisi& a);
+}

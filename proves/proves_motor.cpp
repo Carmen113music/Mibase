@@ -25,6 +25,8 @@
 #include "mibase/Bateria.h"
 #include "mibase/Elastic.h"
 #include "mibase/DeteccioAcords.h"
+#include "mibase/LectorCancons.h"
+#include "mibase/BibliotecaCancons.h"
 #include "mibase/PatronsBateria.h"
 #include "mibase/SeguimentCapcal.h"
 #include "mibase/Reverb.h"
@@ -226,6 +228,7 @@ namespace
 #include "proves_130.inc"
 #include "proves_131.inc"
 #include "proves_132.inc"
+#include "proves_133.inc"
 
 int main()
 {
@@ -2468,6 +2471,8 @@ int main()
     proves130();
     proves131();
     proves132();
+    proves133();
+    proves133b();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
     return fallades == 0 ? 0 : 1;

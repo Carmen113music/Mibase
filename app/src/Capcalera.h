@@ -13,9 +13,11 @@ public:
 
     explicit Capcalera (ServeiAudio& s) : servei (s)
     {
-        for (auto* b : { &btFitxer, &btInici, &btEstudi })
+        for (auto* b : { &btFitxer, &btSongCreator, &btInici, &btEstudi })
             addAndMakeVisible (b);
         btFitxer.onClick = [this] { if (onFitxer) onFitxer (btFitxer); };
+        btSongCreator.onClick = [this] { if (onSongCreator) onSongCreator (btSongCreator); };   // 1.33
+        btSongCreator.setTooltip ("Song Creator: el Lector de cançons, els estils i (properament) crear cançons"_ca);
         btInici.onClick = [this] { if (onPantalla) onPantalla (Pantalla::Inici); };
         btEstudi.onClick = [this] { if (onPantalla) onPantalla (Pantalla::Estudi); };
         btEstudi.setTooltip ("Torna a l'estudi del projecte obert"_ca);
@@ -57,6 +59,7 @@ public:
 
     std::function<void (Pantalla)> onPantalla;
     std::function<void (juce::Component&)> onFitxer;
+    std::function<void (juce::Component&)> onSongCreator;   // 1.33: el menú «Song Creator»
     std::function<void (Transport)> onTransport;
     /** Posició per a la pantalla: {gran, petit}. Buit: cap projecte obert. */
     std::function<std::pair<juce::String, juce::String>()> onPosicio;
@@ -161,6 +164,7 @@ public:
             r.removeFromLeft (4);
         }
         btFitxer.setBounds (r.removeFromLeft (btFitxer.ampladaIdeal()));
+        btSongCreator.setBounds (r.removeFromLeft (btSongCreator.ampladaIdeal()));   // 1.33
     }
 
 private:
@@ -202,6 +206,7 @@ private:
 
     ServeiAudio& servei;
     Boto btFitxer { "Fitxer", dibuix::Icona::FletxaAvall, Boto::Estil::Subtil };
+    Boto btSongCreator { "Song Creator", dibuix::Icona::FletxaAvall, Boto::Estil::Subtil };   // 1.33
     Boto btInici { "Inici", dibuix::Icona::Casa, Boto::Estil::Subtil };
     Boto btEstudi { "Estudi", std::nullopt, Boto::Estil::Subtil };
 

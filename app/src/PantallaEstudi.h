@@ -43,6 +43,8 @@ class PantallaEstudi : public juce::Component,
                        private juce::ScrollBar::Listener
 {
 public:
+    /** 1.33: la Font d'inspiració des del menú Song Creator (si ja és oberta, només es porta al davant). */
+    void obreFontDesDeMenu() { if (finestraFont != nullptr) finestraFont->toFront (true); else obreFont(); }
     PantallaEstudi (const juce::File& fitxer, const mibase::Projecte& projecte, juce::PropertiesFile& ajustos,
                     Historial& historial, ServeiAudio& servei, Precarrega* precarrega = nullptr);
     ~PantallaEstudi() override;
