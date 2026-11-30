@@ -279,6 +279,16 @@ namespace mibase::rack
             { auto& c = nou ("Gèneres", "Balada", "Cos i aire, compressió lenta i suau, una mica de cinta. Deixa créixer la cançó. Vigila: no la facis tan forta com un tema ràpid.");
               c.cos = 1; c.aire = 1; c.ratio = 1.5f; c.thr = -18; c.atac = 40; c.rel = 300; c.sat = true; c.estil = A; c.drive = 1.2f; c.satMix = 25; c.amp = 110;
               c.limGain = 3; c.objectiu = 3; }
+            // 1.31
+            { auto& c = nou ("Gèneres", "Electrònica", "Subgreus profunds i mono, mitjos baixos nets, aire i compressió que deixa passar el bombo. Vigila: si el sub i el bombo es trepitgen, arregla-ho a la mescla (sidechain), no al màster.");
+              c.hpf = 20; c.greus = 1; c.fang = -1.5f; c.fangF = 300; c.aire = 1.5f; c.ratio = 2; c.thr = -20; c.atac = 30; c.rel = 80; c.makeup = 1.5f;
+              c.sat = true; c.estil = E; c.drive = 1.5f; c.satMix = 25; c.amp = 110; c.ampG = 80; c.monoG = 120;
+              c.le = true; c.leSub = 1; c.lePunch = 15; c.leMono = 120; c.limEstil = Modern; c.limGain = 6; c.objectiu = 4; }
+            { auto& c = nou ("Gèneres", "EDM", "Per a la pista: sub i bombo enormes i mono, mitjos baixos buidats, molt d'aire i ample, compressió ferma, clipper i molt de volum. Vigila: si el drop sona més petit que la tornada, hi ha massa limitador.");
+              c.hpf = 20; c.greus = 2; c.fang = -2; c.fangF = 300; c.pres = 1; c.aire = 2.5f; c.ratio = 3; c.thr = -22; c.atac = 30; c.rel = 60; c.makeup = 2;
+              c.sat = true; c.estil = E; c.drive = 2; c.satMix = 30; c.amp = 110; c.ampA = 125; c.ampG = 80; c.monoG = 120;
+              c.le = true; c.leSub = 1.5f; c.lePunch = 25; c.leTight = 10; c.leMono = 120;
+              c.clip = true; c.clipMode = clipper::Modern; c.clipDrive = 2; c.limEstil = Modern; c.limGain = 8; c.objectiu = 6; }
 
             return v;
         }
@@ -398,7 +408,7 @@ namespace mibase::rack
     const std::vector<std::string>& estilsSuggeriment()
     {
         static const std::vector<std::string> v { "Natural", "Modern", "Punchy", "Warm", "Wide", "Loud", "Transparent", "Indie Rock", "Festival",
-                                                  "Pop Modern", "Classic Pop", "Cinematic", "Experimental" };
+                                                  "Pop Modern", "Classic Pop", "Cinematic", "Experimental", "Electrònica", "EDM" };   // 1.31: els dos últims
         return v;
     }
 
@@ -411,7 +421,7 @@ namespace mibase::rack
 
     SuggerimentMaster suggereixMaster (const diagnosi::Analisi& mix, int estil, const diagnosi::Context& ctx, int objectiuActual)
     {
-        enum { Natural, Modern, Punchy, Warm, Wide, Loud, Transparent, IndieRock, Festival, PopModern, ClassicPop, Cinematic, Experimental };
+        enum { Natural, Modern, Punchy, Warm, Wide, Loud, Transparent, IndieRock, Festival, PopModern, ClassicPop, Cinematic, Experimental, Electronica, EDM };
         SuggerimentMaster s;
         estil = std::clamp (estil, 0, (int) estilsSuggeriment().size() - 1);
         ConfM c {};
@@ -435,6 +445,13 @@ namespace mibase::rack
         if (std::abs (dAire) > 3.0f) { c.aire = std::clamp (-0.4f * dAire, -2.0f, 3.0f); eqCal = true; eqTxt.push_back (sg (c.aire) + " dB d'aire (" + sg (dAire) + " dB)"); }
         if (estil == Warm || estil == ClassicPop) { c.aire = std::min (c.aire, -0.5f); c.cos = 1.0f; eqCal = true; eqTxt.push_back ("una mica de cos i aguts suaus (estil)"); }
         if (estil == Modern || estil == PopModern) { c.aire = std::max (c.aire, 1.0f); eqCal = true; eqTxt.push_back ("una mica més d'aire (estil)"); }
+        if (estil == Electronica || estil == EDM)   // 1.31
+        {
+            c.aire = std::max (c.aire, estil == EDM ? 1.5f : 1.0f);
+            if (dFang > 0.5f || estil == EDM) { c.fang = std::min (c.fang, -1.0f); c.fangF = dFang > 0.5f ? pic (8, 11, true) : 300.0f; }
+            eqCal = true;
+            eqTxt.push_back (estil == EDM ? "mitjos baixos buidats i més aire, perquè el bombo i el sub tinguin lloc (estil)" : "mitjos baixos nets i una mica d'aire (estil)");
+        }
         c.eq = eqCal;
         if (eqCal) { std::string t; for (auto& x : eqTxt) t += (t.empty() ? "" : "; ") + x; s.moduls.push_back ({ "EQ de màster", t + "." }); }
         else s.fora.push_back ("EQ: el to ja és a prop " + std::string (ctx.ambReferencia ? "de la referència" : "de la corba de referència") + ".");
@@ -469,9 +486,17 @@ namespace mibase::rack
             c.thr = -18; c.ratio = 1.5f; c.atac = 30; c.rel = 150; c.makeup = 1;
             if (estil == Punchy || estil == Festival || estil == IndieRock) { c.atac = 40; c.ratio = 2.0f; }
             if (estil == Loud || estil == Modern || estil == PopModern) { c.ratio = 2.5f; c.thr = -20; c.atac = 20; c.rel = 120; c.makeup = 1.5f; }
+            if (estil == Electronica) { c.ratio = 2.0f; c.thr = -20; c.atac = 30; c.rel = 80; c.makeup = 1.5f; }   // 1.31: deixa passar el bombo, torna a temps
+            if (estil == EDM) { c.ratio = 3.0f; c.thr = -22; c.atac = 30; c.rel = 60; c.makeup = 2.0f; }
             if (estil == Natural || estil == Cinematic) { c.ratio = 1.3f; c.thr = -16; c.atac = 40; c.rel = 250; }
             s.moduls.push_back ({ "Compressor de màster", "Cohesió de 1–3 dB (ratio " + n1 (c.ratio) + ":1, atac " + std::to_string ((int) c.atac) + " ms"
                                   + (c.atac >= 40 ? ", lent perquè passi el cop" : "") + "): la mescla té marge (pics a " + n1 (plr) + " dB del volum)." });
+        }
+        // 1.31: electrònica: sub sòlid i mono (els sistemes de club i els mòbils)
+        if ((estil == Electronica || estil == EDM) && ! c.le)
+        {
+            c.le = true; c.leMono = 120; c.leSub = estil == EDM ? 1.5f : 1.0f; c.lePunch = estil == EDM ? 25.0f : 15.0f;
+            s.moduls.push_back ({ "Low End Focus", std::string ("Mono per sota de 120 Hz i el sub més sòlid") + (estil == EDM ? " i amb cop: el drop ha de moure la pista." : ".") });
         }
         // cop
         if ((estil == Punchy || estil == Festival || estil == IndieRock) && plr < 12.0f)
@@ -485,25 +510,27 @@ namespace mibase::rack
             c.sat = true; c.estil = saturacio::A; c.drive = estil == Warm ? 2.0f : 1.5f; c.satMix = 35;
             s.moduls.push_back ({ "Saturació (color)", "Cinta en paral·lel (35 %): escalfor i cohesió, com demana l'estil." });
         }
-        else if (estil == Modern || estil == Loud || estil == Festival)
+        else if (estil == Modern || estil == Loud || estil == Festival || estil == Electronica || estil == EDM)
         {
             c.sat = true; c.estil = saturacio::E; c.drive = 1.5f; c.satMix = 25;
             s.moduls.push_back ({ "Saturació (color)", "Consola suau (25 %): densitat sense que es noti." });
         }
         else s.fora.push_back ("Saturació: l'estil no en necessita.");
         // estèreo
-        if (estil == Wide || estil == Cinematic) { c.st = true; c.amp = 110; c.ampA = 125; s.moduls.push_back ({ "Estèreo", "Obre els aguts (125 %) sense tocar el centre ni els greus." }); }
+        if (estil == EDM) { c.st = true; c.amp = 110; c.ampA = 125; c.monoG = 120; s.moduls.push_back ({ "Estèreo", "Ample als aguts (125 %) i els greus al mig: so de festival." }); }
+        else if (estil == Wide || estil == Cinematic) { c.st = true; c.amp = 110; c.ampA = 125; s.moduls.push_back ({ "Estèreo", "Obre els aguts (125 %) sense tocar el centre ni els greus." }); }
         else if (mix.sideMidDb < -18.0f && estil != Transparent) { c.st = true; c.amp = 110; s.moduls.push_back ({ "Estèreo", "La mescla és estreta (Side " + n1 (mix.sideMidDb) + " dB): +10 % d'amplada." }); }
         else { c.st = false; s.fora.push_back ("Estèreo: l'amplada ja està bé."); }
         // clipper
-        if (estil == Loud || estil == Festival) { c.clip = true; c.clipDrive = 1.5f; s.moduls.push_back ({ "Clipper", "Retalla 1–2 dB de pics curts perquè el limitador no aixafi tant." }); }
+        if (estil == Loud || estil == Festival || estil == EDM) { c.clip = true; c.clipDrive = 1.5f; s.moduls.push_back ({ "Clipper", "Retalla 1–2 dB de pics curts perquè el limitador no aixafi tant." }); }
         // perfil i limitador
-        static const int perfilPerEstil[] = { 3, 4, 4, 4, 4, 5, 1, 4, 5, 4, 1, 3, 1 };
+        static const int perfilPerEstil[] = { 3, 4, 4, 4, 4, 5, 1, 4, 5, 4, 1, 3, 1, 4, 6 };
         c.objectiu = objectiuActual > 0 ? objectiuActual : perfilPerEstil[estil];
         const auto& obj = loudness::objectius()[(size_t) std::clamp (c.objectiu, 0, (int) loudness::objectius().size() - 1)];
         const float lufsObj = obj.configurable ? (ctx.lufsObjectiu < -0.5f ? ctx.lufsObjectiu : -10.0f) : obj.lufs;
         c.ceil = obj.truePeak - 0.2f;
-        c.limEstil = estil == Punchy || estil == Festival ? limitador::Punch : estil == Loud || estil == Modern || estil == PopModern ? limitador::Modern : limitador::Transparent;
+        c.limEstil = estil == Punchy || estil == Festival ? limitador::Punch
+                   : estil == Loud || estil == Modern || estil == PopModern || estil == Electronica || estil == EDM ? limitador::Modern : limitador::Transparent;
         float g = mix.loud.integrated > -70.0f ? lufsObj - mix.loud.integrated : 3.0f;
         g -= (c.comp ? c.makeup : 0.0f) + (c.clip ? c.clipDrive : 0.0f);
         c.limGain = std::clamp (g + 1.0f, 0.0f, 14.0f);   // +1: el limitador també treu volum

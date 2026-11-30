@@ -73,7 +73,7 @@ namespace mibase::mix::coach
             // 1.30: estils i «aplica-ho tot»
             if (te (q, { "aplica ho tot", "aplica-ho tot", "aplica tot", "aplicar ho tot", "aplica totes", "fes ho tot" })) return AplicaTot;
             if (te (q, { "estil", "mainstream", "comercial", "estadi", "stadium", " rock", "indie", "mes acustic", "mescla acustic", "versio acustic",
-                         "mes cru", "en directe", "radiofon" })) return EstilT;
+                         "mes cru", "en directe", "radiofon", "electronic", " edm", "mes dance", "de festival", "mes techno", "mes house" })) return EstilT;
             if (te (q, { "sonar com", "sona com", "soni com", "sones com", "sonés com", "apropar", "aproparme", "acostar", "com a la ", "com els ", "estil de", "produccio de", "com en ", "semblant a" })) return Referencia;
             if (te (q, { "avantatg", "inconvenient", " pros ", "contres", "alternativ", "altres opcions", "altra opcio", "altres maneres", "una altra manera" })) return Alternatives;
             if (te (q, { "ha millorat", "han millorat", "ha quedat", "com queda", "despres dels canvis", "ha funcionat", "ha servit", "millora ara", "ha anat be" })) return Seguiment;
@@ -260,6 +260,11 @@ namespace mibase::mix::coach
         {
             if (te (q, { "rock cru", "mes cru", " cru ", "crua", "en directe", "directe" })) return (int) Estil::RockCru;
             if (te (q, { "estadi", "stadium", "coldplay", "weeknd", "weekend", "justice", "imagine dragons", " u2 " })) return (int) Estil::Estadi;
+            // 1.31: abans que «estadi»/«rock» («festival», «dance»…)
+            if (te (q, { "edm", "festival", "big room", "drop", "avicii", "guetta", "calvin harris", "martin garrix", "swedish house", "tiesto", "zedd" }))
+                return (int) Estil::EDM;
+            if (te (q, { "electronic", "electro", "synth", "techno", "house", "dance", "daft punk", "moderat", "caribou", "disclosure", "massive attack", "rufus du sol", "fred again" }))
+                return (int) Estil::Electronica;
             if (te (q, { "mainstream", "comercial", "radiofon", "de radio" })) return (int) Estil::Mainstream;
             if (te (q, { "mes acustic", "estil acustic", "mescla acustic", "versio acustic", "acustic " }) && ! te (q, { "guitarra acustic", "guitarres acustiq" }))
                 return (int) Estil::Acustic;
@@ -368,7 +373,7 @@ namespace mibase::mix::coach
                 r.suggeriments = { "Posa l'estil " + std::string (nomEstil ((Estil) e)), "Quins estils hi ha?" };
                 return r;
             }
-            r.text += "\n\nEl que sí que puc fer és jutjar la mescla amb un estil (Mainstream, Estadi, Rock, Rock cru, Indie o Acústic). Ara és «"
+            r.text += "\n\nEl que sí que puc fer és jutjar la mescla amb un estil (Indie, Mainstream, Estadi, Rock, Rock cru, Acústic, Electrònica o EDM). Ara és «"
                     + std::string (nomEstil (ctx.estil)) + "».";
             r.suggeriments = { "Quins estils hi ha?", "Què canviaries d'aquesta mescla?" };
             return r;

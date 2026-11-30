@@ -224,6 +224,7 @@ namespace
 #include "proves_128.inc"
 #include "proves_129.inc"
 #include "proves_130.inc"
+#include "proves_131.inc"
 
 int main()
 {
@@ -2464,6 +2465,7 @@ int main()
     proves128();
     proves129();
     proves130();
+    proves131();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
     return fallades == 0 ? 0 : 1;

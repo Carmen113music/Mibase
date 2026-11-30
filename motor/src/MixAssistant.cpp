@@ -1885,12 +1885,14 @@ namespace mibase::mix
     const char* nomEstil (Estil e)
     {
         switch (e) { case Estil::Mainstream: return "Mainstream"; case Estil::Estadi: return "Estadi"; case Estil::Rock: return "Rock";
-                     case Estil::RockCru: return "Rock cru"; case Estil::Acustic: return "Acústic"; default: return "Indie"; }
+                     case Estil::RockCru: return "Rock cru"; case Estil::Acustic: return "Acústic";
+                     case Estil::Electronica: return "Electrònica"; case Estil::EDM: return "EDM"; default: return "Indie"; }
     }
     const char* clauEstil (Estil e)
     {
         switch (e) { case Estil::Mainstream: return "mainstream"; case Estil::Estadi: return "estadi"; case Estil::Rock: return "rock";
-                     case Estil::RockCru: return "rock-cru"; case Estil::Acustic: return "acustic"; default: return "indie"; }
+                     case Estil::RockCru: return "rock-cru"; case Estil::Acustic: return "acustic";
+                     case Estil::Electronica: return "electronica"; case Estil::EDM: return "edm"; default: return "indie"; }
     }
     Estil estilDeClau (const std::string& c)
     {
@@ -1906,6 +1908,8 @@ namespace mibase::mix
             case Estil::Rock: return "rock produït: guitarres denses que poden manar, bateria contundent, la veu una mica dins de la banda i mitjos amb cos";
             case Estil::RockCru: return "com una banda tocant en directe: més dinàmica, menys brillantor polida, la veu dins de la banda i els mitjos protagonistes";
             case Estil::Acustic: return "natural i dinàmic: poca compressió, la veu i els instruments acústics ben definits i els greus lleugers";
+            case Estil::Electronica: return "subgreus profunds i nets, mitjos baixos buidats, sons sintètics que poden manar i la veu com una textura més de la cançó";
+            case Estil::EDM: return "per a la pista de ball: subgreus i bombo enormes, molt brillant i ample, la veu ben davant i la mescla molt compacta";
             default: return "equilibrat i natural: el criteri de pop/rock de sempre, amb la veu clara però dins la banda";
         }
     }
@@ -1918,6 +1922,8 @@ namespace mibase::mix
         static const ParametresEstil rock { { 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f }, -6.0f, 3.0f, 8.0f, 0.85f, 10.0f, NAN };
         static const ParametresEstil rockCru { { 0.0f, 0.0f, 2.0f, 2.0f, 0.0f, -1.5f, -2.0f }, -7.0f, 3.0f, 9.0f, 1.4f, NAN, NAN };
         static const ParametresEstil acustic { { -1.0f, -1.5f, 0.0f, 0.0f, 0.0f, 0.5f, 0.0f }, -3.0f, 6.0f, 6.0f, 1.3f, NAN, NAN };
+        static const ParametresEstil electronica { { 2.5f, 1.0f, -1.5f, -0.5f, 0.0f, 1.0f, 1.5f }, -5.0f, 4.0f, 5.0f, 0.8f, 10.0f, NAN };
+        static const ParametresEstil edm { { 3.5f, 2.0f, -2.0f, -1.0f, 1.0f, 2.5f, 3.0f }, -2.0f, 6.0f, 4.0f, 0.6f, 6.0f, -14.0f };
         switch (e)
         {
             case Estil::Mainstream: return mainstream;
@@ -1925,6 +1931,8 @@ namespace mibase::mix
             case Estil::Rock: return rock;
             case Estil::RockCru: return rockCru;
             case Estil::Acustic: return acustic;
+            case Estil::Electronica: return electronica;
+            case Estil::EDM: return edm;
             default: return indie;
         }
     }

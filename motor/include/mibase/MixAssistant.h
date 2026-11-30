@@ -155,8 +155,8 @@ namespace mibase::mix
 
     // ---------------- 1.30: estils de mescla (fase 5) ----------------
     /** El criteri amb què es jutja la mescla. Són guies orientatives (regles generals), no mesures de cançons concretes. */
-    enum class Estil { Indie, Mainstream, Estadi, Rock, RockCru, Acustic };
-    constexpr int numEstils = 6;
+    enum class Estil { Indie, Mainstream, Estadi, Rock, RockCru, Acustic, Electronica, EDM };   // 1.31: Electrònica i EDM (al final: l'ordre no es desa)
+    constexpr int numEstils = 8;
     const char* nomEstil (Estil e);          // «Rock cru»…
     const char* clauEstil (Estil e);         // «rock-cru»… (es desa al projecte)
     Estil estilDeClau (const std::string& c);   // buit o desconegut: Indie
