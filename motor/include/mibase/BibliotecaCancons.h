@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mibase/LectorBateria.h"
 #include "mibase/LectorCancons.h"
 
 #include <map>
@@ -51,6 +52,9 @@ namespace mibase::cancons
         std::vector<AcordDesat> acords;
         std::vector<lector::Seccio> seccions;
 
+        // 1.34: la bateria a MIDI (un compàs per compàs; buit si no s'ha pogut separar)
+        std::vector<lector::Graella> bateria;
+
         // Correccions a mà (manen sobre l'anàlisi)
         bool bpmCorregit = false, tonCorregida = false, seccionsCorregides = false;
 
@@ -78,6 +82,11 @@ namespace mibase::cancons
 
     /** Posa a la fitxa el que ha trobat el Lector (si hi havia correccions de tempo o tonalitat, es mantenen). */
     void aplicaAnalisi (Fitxa& f, const lector::Analisi& a);
+    /** 1.34: posa la bateria transcrita (de la pista separada). */
+    void aplicaBateria (Fitxa& f, std::vector<lector::Graella> g);
+    /** El patró de bateria d'una part de la fitxa (buit si no hi ha bateria). */
+    lector::PatroBateria patroBateria (const Fitxa& f, const lector::Seccio& s);
+
     /** Canvia la tonalitat (correcció a mà) i torna a escriure els graus de les parts. */
     void corregeixTonalitat (Fitxa& f, int to, bool menor);
     /** Torna a calcular la progressió de cada part (després de canviar les parts a mà). */
@@ -105,6 +114,8 @@ namespace mibase::cancons
         std::vector<std::pair<std::string, double>> etiquetes;      // les més freqüents
         std::vector<std::pair<std::string, double>> estructures;    // «Intro · Estrofa · Tornada …»
         std::map<std::string, std::vector<std::pair<std::string, double>>> progressions;   // part → «vi IV I V» → pes
+        std::map<std::string, std::vector<std::pair<std::string, double>>> bateria;        // 1.34: part → patró de bateria (text) → pes
+        int ambBateria = 0;                                         // cançons amb la bateria transcrita
     };
     EstadistiquesEstil estadistiques (const Biblioteca& b, const std::string& estil);
 

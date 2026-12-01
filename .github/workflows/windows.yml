@@ -32,6 +32,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force paquet | Out-Null
           Copy-Item build/app/Mibase_artefacts/Release/Mibase.exe paquet/
+          Copy-Item build/separador/Release/MibaseSeparador.exe paquet/
+          Copy-Item extern/demucs/LICENSE paquet/LLICENCIA-DEMUCS-CPP.txt
           Copy-Item README.md, LICENSE paquet/
           Copy-Item extern/asiosdk/LICENSE.txt paquet/LLICENCIA-ASIO-SDK.txt
 
@@ -40,3 +42,18 @@ jobs:
         with:
           name: Mibase-windows
           path: paquet/
+
+      # 1.34: el separador amb el model de debò (aquí sí que es pot baixar). Va després de desar el programa.
+      - name: Memòria cau del model Demucs
+        uses: actions/cache@v4
+        with:
+          path: model-demucs
+          key: demucs-htdemucs-6s-f16
+
+      - name: Prova del separador (Demucs)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force model-demucs | Out-Null
+          $m = "model-demucs/ggml-model-htdemucs-6s-f16.bin"
+          if (!(Test-Path $m)) { Invoke-WebRequest -Uri "https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-6s-f16.bin" -OutFile $m }
+          python separador/prova_ci.py build/separador/Release/MibaseSeparador.exe $m prova-separador

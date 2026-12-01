@@ -288,6 +288,8 @@ Menú **Song Creator** de la barra de dalt (al costat de Fitxer): **Song Creator
 - **Crear**: properament (crear una cançó a partir d'un estil i unes etiquetes).
 - Es desa a `Documents\Mibase\Song Creator\biblioteca.json` (amb una còpia de l'anterior). Només s'hi guarden dades (mai l'àudio). L'Esc no tanca la finestra.
 
+- **Separació d'instruments** (1.34): el botó de sota dels discs. El primer cop, **Instal·la la separació d'instruments (55 MB)** baixa el model Demucs v4 de 6 instruments. Després, amb **Separa els instruments** encès, cada cançó que s'analitza se separa en bateria, baix, veu, guitarra, piano i la resta (en un programa a part, `MibaseSeparador.exe`, amb prioritat baixa) i se'n treu la **bateria en MIDI**: bombo, caixa, charles i plats a cada setzena. La fitxa ensenya el **patró de bateria de cada part** (d'un o dos compassos, el que més es repeteix) i el **redoble** de l'últim compàs, si n'hi ha; la pestanya Estils, els grooves més habituals de cada part; i «Copia el resultat» també els escriu. És lent (d'un a diversos minuts per cançó, segons l'ordinador); apagat, l'anàlisi torna a ser ràpida. Quan s'encén, ofereix tornar a analitzar les cançons que no tenen bateria. Els fitxers separats són temporals: només es guarda el MIDI.
+
 ### Font d'inspiració (0.97)
 Una eina a part (com els sintes) per passar de no tenir cap idea a una progressió d'acords en un parell de minuts. S'obre i es tanca amb el botó de la font a la barra d'eines o amb **F8** (fins a la 1.15 era F9). No va lligada a cap pista ni clip.
 
@@ -672,6 +674,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.34.0** — **Song Creator: separació d'instruments i bateria en MIDI**. Nou programa `MibaseSeparador.exe` (Demucs v4 de 6 instruments, amb demucs.cpp) que el Lector crida en segon pla, amb prioritat baixa i en un procés a part. El model (55 MB) es baixa des del Lector. De cada cançó se'n treu la bateria a cada setzena (bombo, caixa, charles i plats), el patró de cada part (1 o 2 compassos) i el redoble; es veu a la fitxa, a la pestanya Estils i al resum copiat. El baix, la melodia i les guitarres, en properes versions.
 - **1.33.0** — **Song Creator, primera peça: el Lector de cançons**. Menú nou **Song Creator** a la barra de dalt. S'hi afegeixen discs d'un en un (carpeta Grup > Disc > mp3); Mibase en llegeix les etiquetes i el camí, pregunta l'estil, les etiquetes i quines cançons hi entren, i les analitza en segon pla: tempo (amb el doble o la meitat com a alternativa), tonalitat, acords per mitjos compassos en nom i en grau, estructura amb noms suposats (Intro, Estrofa, Tornada, Pont, Final...) i corba d'energia. Fitxa de cada cançó per revisar-la i corregir-la, pestanya **Estils** amb el que se sap de cada estil i **Copia el resultat del disc** per a la prova de fiabilitat. La pestanya Crear encara no fa res.
 - **1.32.0** — Mastering Studio, **Analitza**: el to i l'amplada es jutgen tal com sonen amb el màster, així que, si apliques una proposta i tornes a analitzar, ja es té en compte (abans es mirava la mescla sense el màster i hi tornava a sortir). Si la mescla tenia un problema i el màster ja el compensa, l'informe ho diu.
 - **1.31.0** — **Electrònica i EDM** a tot arreu: dos estils nous al **Mix Assistant** (el Mix Coach entén «més electrònica», «més EDM» o «més de festival»), dos estils nous a **Suggereix…** del Mastering Studio i dos presets nous a Gèneres (sub mono i sòlid, mitjos baixos nets, EDM amb clipper i perfil Electrònica / Dance), i dues carpetes noves al **Vocal Studio** amb 12 presets (Daft Punk, Disclosure, Moderat, Massive Attack, Caribou, talls de veu; Avicii, David Guetta, Swedish House Mafia, Martin Garrix, Zedd i una veu de drop).
@@ -897,3 +900,5 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 - TinySoundFont 0.9 (Bernhard Schelling, `extern/tsf.h`) — MIT. Reprodueix els bancs .sf2 del General MIDI.
 - Banc de sons FluidR3 GM (Frank Wen), que Mibase baixa si cal — MIT. No va dins del programa.
 - VST 3 SDK de Steinberg (inclòs a JUCE) — MIT. VST és una marca de Steinberg Media Technologies GmbH.
+- demucs.cpp (Sevag Hanssian, `extern/demucs`) — MIT. Demucs v4 (Meta) — MIT. Pesos `ggml-model-htdemucs-6s-f16.bin`, que Mibase baixa si cal — MIT. Van a `MibaseSeparador.exe`.
+- Eigen 3.4 — MPL 2.0 (només capçaleres; es fa servir sense canvis per compilar `MibaseSeparador.exe`).

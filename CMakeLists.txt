@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 # La versió de Mibase. Puja-la a cada lliurament; no la baixis mai.
-project(Mibase VERSION 1.33.0 LANGUAGES C CXX)
+project(Mibase VERSION 1.34.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,6 +12,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 option(MIBASE_APP "Compila el programa amb finestres (necessita JUCE)" ON)
+option(MIBASE_SEPARADOR "Compila MibaseSeparador (Demucs, necessita Eigen)" ON)
 
 # El motor: sense interfície ni Windows, es prova sol.
 add_subdirectory(motor)
@@ -28,4 +29,9 @@ if(MIBASE_APP)
         GIT_SHALLOW    TRUE)
     FetchContent_MakeAvailable(JUCE)
     add_subdirectory(app)
+endif()
+
+# 1.34: el separador d'instruments (Demucs), un programa a part que crida el Lector de cançons.
+if(MIBASE_SEPARADOR)
+    add_subdirectory(separador)
 endif()

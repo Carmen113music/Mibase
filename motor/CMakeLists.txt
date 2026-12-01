@@ -11,6 +11,7 @@ add_library(mibase_motor STATIC
     src/DeteccioAcords.cpp
     src/LectorCancons.cpp
     src/BibliotecaCancons.cpp
+    src/LectorBateria.cpp
     src/Wav.cpp
     src/Gravadora.cpp
     src/MotorEstudi.cpp

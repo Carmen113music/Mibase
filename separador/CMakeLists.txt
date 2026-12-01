@@ -1,0 +1,44 @@
+# 1.34: MibaseSeparador — Demucs v4 (demucs.cpp de Sevag Hanssian, MIT, a extern/demucs) + Eigen 3.4 (MPL 2.0, només capçaleres).
+include(FetchContent)
+
+# Eigen: el del sistema si n'hi ha (Linux), si no una versió fixa (3.4.0).
+find_package(Eigen3 3.4 QUIET NO_MODULE)
+if(NOT TARGET Eigen3::Eigen)
+    FetchContent_Declare(eigen
+        URL      https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_GetProperties(eigen)
+    if(NOT eigen_POPULATED)
+        FetchContent_Populate(eigen)
+    endif()
+    add_library(eigen_capcaleres INTERFACE)
+    target_include_directories(eigen_capcaleres SYSTEM INTERFACE ${eigen_SOURCE_DIR})
+    add_library(Eigen3::Eigen ALIAS eigen_capcaleres)
+endif()
+
+set(DEMUCS ${CMAKE_SOURCE_DIR}/extern/demucs/src)
+add_executable(MibaseSeparador
+    MibaseSeparador.cpp
+    ${DEMUCS}/crosstransformer.cpp
+    ${DEMUCS}/dsp.cpp
+    ${DEMUCS}/encdec.cpp
+    ${DEMUCS}/layers.cpp
+    ${DEMUCS}/lstm.cpp
+    ${DEMUCS}/model_apply.cpp
+    ${DEMUCS}/model_inference.cpp
+    ${DEMUCS}/model_load.cpp)
+target_include_directories(MibaseSeparador PRIVATE ${DEMUCS})
+target_link_libraries(MibaseSeparador PRIVATE Eigen3::Eigen)
+target_compile_features(MibaseSeparador PRIVATE cxx_std_17)
+target_compile_definitions(MibaseSeparador PRIVATE NDEBUG EIGEN_DONT_PARALLELIZE)
+if(WIN32)
+    target_link_libraries(MibaseSeparador PRIVATE shell32)
+endif()
+find_package(Threads REQUIRED)
+target_link_libraries(MibaseSeparador PRIVATE Threads::Threads)
+if(MSVC)
+    # AVX2: Eigen va molt més ràpid (ordinadors de 2013 cap endavant).
+    target_compile_options(MibaseSeparador PRIVATE /O2 /bigobj /arch:AVX2 /fp:fast /utf-8 /W0)
+else()
+    target_compile_options(MibaseSeparador PRIVATE -O3 -mavx2 -mfma -ffast-math -fno-finite-math-only -w)
+endif()
