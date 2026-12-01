@@ -20,6 +20,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -174,6 +175,8 @@ namespace
                     Ort::ThrowOnError (OrtSessionOptionsAppendExecutionProvider_DML (so, t));
                     sessio = std::make_unique<Ort::Session> (env, w.c_str(), so);
                     dispositiu = "Targeta grafica (DirectML): " + nomTargeta;
+                    fitxer = model;
+                    ambTargeta = true;
                     return true;
                 }
                 catch (const std::exception& e)
@@ -188,6 +191,8 @@ namespace
                 so.SetIntraOpNumThreads (std::max (1, (int) std::thread::hardware_concurrency() - 2));
                 sessio = std::make_unique<Ort::Session> (env, w.c_str(), so);
                 dispositiu = "Processador (ONNX Runtime)";
+                // Per a la prova de la CI (sense targeta): fa igualment la comprovació, processador contra processador
+                if (std::getenv ("MIBASE_VERIFICA") != nullptr) { fitxer = model; ambTargeta = true; }
                 return true;
             }
             catch (const std::exception& e)
@@ -195,6 +200,46 @@ namespace
                 std::fprintf (stderr, "No es pot obrir el model ONNX: %s\n", e.what());
                 return false;
             }
+        }
+
+        std::unique_ptr<Ort::Session> obreCpu (const std::string& model)
+        {
+            Ort::SessionOptions so;
+            so.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_ENABLE_ALL);
+            so.SetIntraOpNumThreads (std::max (1, (int) std::thread::hardware_concurrency() - 2));
+            return std::make_unique<Ort::Session> (env, std::filesystem::u8path (model).wstring().c_str(), so);
+        }
+
+        std::string fitxer;
+        bool ambTargeta = false, verificat = false;
+
+        std::vector<Ort::Value> corre (Ort::Session& se, int64_t N, int64_t F, int64_t T)
+        {
+            auto mem = Ort::MemoryInfo::CreateCpu (OrtArenaAllocator, OrtMemTypeDefault);
+            const int64_t fm[3] = { 1, 2, N }, fg[4] = { 1, 4, F, T };
+            Ort::Value entrades[2] = { Ort::Value::CreateTensor<float> (mem, mix.data(), mix.size(), fm, 3),
+                                       Ort::Value::CreateTensor<float> (mem, mag.data(), mag.size(), fg, 4) };
+            const char* noms[2] = { "mix", "mag" };
+            const char* sortides[2] = { "freq", "time" };
+            return se.Run (Ort::RunOptions { nullptr }, noms, entrades, 2, sortides, 2);
+        }
+
+        // Semblança (correlació) més baixa entre dues sortides «time», font per font (les fonts gairebé mudes no compten)
+        static double semblanca (const Ort::Value& a, const Ort::Value& b)
+        {
+            const auto sh = a.GetTensorTypeAndShapeInfo().GetShape();
+            const size_t S = (size_t) sh[1], L = (size_t) (sh[2] * sh[3]);
+            const float* x = a.GetTensorData<float>();
+            const float* y = b.GetTensorData<float>();
+            double pitjor = 1.0;
+            for (size_t s = 0; s < S; ++s)
+            {
+                double xy = 0, xx = 0, yy = 0;
+                for (size_t i = 0; i < L; ++i) { const double p = x[s * L + i], q = y[s * L + i]; xy += p * q; xx += p * p; yy += q * q; }
+                if (yy / (double) L < 1e-7) continue;
+                pitjor = std::min (pitjor, xy / std::sqrt (xx * yy + 1e-20));
+            }
+            return pitjor;
         }
 
         // mix: 2 × N; x: 4 × F × T (sense normalitzar). Omple x_4d (fonts × 4 × F × T) i xt_3d (fonts × 2 × N).
@@ -209,13 +254,33 @@ namespace
                 for (int c = 0; c < 4; ++c)
                     for (int64_t f = 0; f < F; ++f)
                         for (int64_t t = 0; t < T; ++t) mag[(size_t) ((c * F + f) * T + t)] = x (c, (int) f, (int) t);
-                auto mem = Ort::MemoryInfo::CreateCpu (OrtArenaAllocator, OrtMemTypeDefault);
-                const int64_t fm[3] = { 1, 2, N }, fg[4] = { 1, 4, F, T };
-                Ort::Value entrades[2] = { Ort::Value::CreateTensor<float> (mem, mix.data(), mix.size(), fm, 3),
-                                           Ort::Value::CreateTensor<float> (mem, mag.data(), mag.size(), fg, 4) };
-                const char* noms[2] = { "mix", "mag" };
-                const char* sortides[2] = { "freq", "time" };
-                auto r = sessio->Run (Ort::RunOptions { nullptr }, noms, entrades, 2, sortides, 2);
+                auto r = corre (*sessio, N, F, T);
+                // El primer tros amb la targeta es comprova amb el processador: si no coincideix, es continua amb el processador.
+                if (ambTargeta && ! verificat)
+                {
+                    verificat = true;
+                    try
+                    {
+                        auto cpu = obreCpu (fitxer);
+                        auto rc = corre (*cpu, N, F, T);
+                        const double v = semblanca (r[1], rc[1]);
+                        std::fprintf (stdout, "VERIFICACIO %.3f\n", v);
+                        if (! (v >= 0.95))
+                        {
+                            char t[200];
+                            std::snprintf (t, sizeof (t), "Processador (ONNX Runtime); la targeta donava un resultat diferent (%.2f)", v);
+                            dispositiu = t;
+                            std::fprintf (stdout, "DISPOSITIU %s\n", t);
+                            sessio = std::move (cpu);
+                            r = std::move (rc);
+                        }
+                        std::fflush (stdout);
+                    }
+                    catch (const std::exception& e)
+                    {
+                        std::fprintf (stderr, "No s'ha pogut comprovar la targeta: %s\n", e.what());
+                    }
+                }
                 const float* fq = r[0].GetTensorData<float>();
                 const float* tm = r[1].GetTensorData<float>();
                 const auto fs = r[0].GetTensorTypeAndShapeInfo().GetShape();   // 1 × S × 4 × F × T

@@ -31,11 +31,16 @@ open(entrada, "wb").write(inter.tobytes())
 
 def separa(programa, model, sortida):
     t = time.time()
-    p = subprocess.run([programa, model, entrada, sortida, "2"], capture_output=True, text=True)
+    env = dict(os.environ, MIBASE_VERIFICA="1")   # la comprovació de la targeta, aquí processador contra processador
+    p = subprocess.run([programa, model, entrada, sortida, "2"], capture_output=True, text=True, env=env)
     print("\n".join(l for l in p.stdout.splitlines() if not l.startswith("PROGRES")))
     print(p.stderr[-600:])
     print("Codi %d, %.1f s" % (p.returncode, time.time() - t))
     if p.returncode != 0:
+        sys.exit(1)
+    v = [l for l in p.stdout.splitlines() if l.startswith("VERIFICACIO ")]
+    if not v or float(v[0].split()[1]) < 0.999:
+        print("FALLA: la comprovacio de la targeta no surt o no dona 1")
         sys.exit(1)
 
 separa(exeGpu, onnx, os.path.join(carpeta, "onnx"))
