@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mibase/LectorBaix.h"
 #include "mibase/LectorBateria.h"
 #include "mibase/LectorCancons.h"
 
@@ -27,7 +28,7 @@ namespace mibase::cancons
     /** Ajunta: l'ID3 mana, el camí omple el que hi falti. */
     Metadades combina (const Metadades& id3, const Metadades& cami);
 
-    struct AcordDesat { double compas = 0, durada = 0.5; int arrel = 0; bool menor = false; float seguretat = 0; };
+    struct AcordDesat { double compas = 0, durada = 0.5; int arrel = 0; bool menor = false; float seguretat = 0; int baix = -1; };
 
     struct Fitxa
     {
@@ -54,6 +55,8 @@ namespace mibase::cancons
 
         // 1.34: la bateria a MIDI (un compàs per compàs; buit si no s'ha pogut separar)
         std::vector<lector::Graella> bateria;
+        // 1.35: el baix a MIDI (un compàs per compàs; buit si no s'ha pogut separar)
+        std::vector<lector::CompasBaix> baix;
 
         // Correccions a mà (manen sobre l'anàlisi)
         bool bpmCorregit = false, tonCorregida = false, seccionsCorregides = false;
@@ -84,6 +87,10 @@ namespace mibase::cancons
     void aplicaAnalisi (Fitxa& f, const lector::Analisi& a);
     /** 1.34: posa la bateria transcrita (de la pista separada). */
     void aplicaBateria (Fitxa& f, std::vector<lector::Graella> g);
+    /** 1.35: posa el baix transcrit. */
+    void aplicaBaix (Fitxa& f, std::vector<lector::CompasBaix> b);
+    /** El patró del baix d'una part de la fitxa, respecte dels seus acords («R - R - 5 - R 8»; buit si no n'hi ha). */
+    std::string patroBaix (const Fitxa& f, const lector::Seccio& s);
     /** El patró de bateria d'una part de la fitxa (buit si no hi ha bateria). */
     lector::PatroBateria patroBateria (const Fitxa& f, const lector::Seccio& s);
 
@@ -116,6 +123,7 @@ namespace mibase::cancons
         std::map<std::string, std::vector<std::pair<std::string, double>>> progressions;   // part → «vi IV I V» → pes
         std::map<std::string, std::vector<std::pair<std::string, double>>> bateria;        // 1.34: part → patró de bateria (text) → pes
         int ambBateria = 0;                                         // cançons amb la bateria transcrita
+        std::map<std::string, std::vector<std::pair<std::string, double>>> baix;           // 1.35: part → patró del baix → pes
     };
     EstadistiquesEstil estadistiques (const Biblioteca& b, const std::string& estil);
 

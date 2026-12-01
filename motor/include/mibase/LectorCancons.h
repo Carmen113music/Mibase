@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <string>
@@ -26,7 +27,8 @@ namespace mibase::lector
         double durada = 0.5;     // en compassos
         int arrel = 0;           // classe de to (0 = C)
         bool menor = false;
-        std::string nom;         // «Am», «F#»… (amb bemolls o sostinguts segons la tonalitat)
+        int baix = -1;           // 1.35: nota del baix si no és l'arrel (inversió: «C/E»); -1 = l'arrel
+        std::string nom;         // «Am», «F#», «C/E»… (amb bemolls o sostinguts segons la tonalitat)
         std::string grau;        // «vi», «IV», «bVII»… respecte de la tonalitat
         float seguretat = 0.0f;  // 0..1
     };
@@ -63,12 +65,21 @@ namespace mibase::lector
         std::vector<Acord> acords;         // els iguals seguits ja s'han ajuntat
         std::vector<Seccio> seccions;
 
+        // Per tornar a triar els acords més tard (amb el baix separat): la puntuació dels 24 acords a cada mig compàs.
+        std::vector<std::array<float, 24>> puntsMig;
+        std::vector<float> energiaMig;
+
         int numCompassos() const { return (int) energiaCompas.size(); }
     };
 
     /** Analitza una cançó. «mono» a «fs» Hz (qualsevol; va més ràpid a ~11 kHz: vegeu redueix()).
         «progres» (si n'hi ha) rep 0..1; si torna false, s'atura i el resultat queda sense «correcte». */
     Analisi analitza (const float* mono, size_t n, double fs, const std::function<bool (float)>& progres = {});
+
+    /** 1.35: torna a triar els acords sabent quina nota toca el baix a cada mig compàs (classe de to, o -1 si no se
+        sap). La nota del baix pesa molt per a l'arrel; si és la tercera o la quinta de l'acord tota l'estona, és una
+        inversió («C/E»). També torna a escriure les progressions de cada part. */
+    void milloraAmbBaix (Analisi& a, const std::vector<int>& baixPerMig);
 
     /** Baixa la freqüència de mostreig a la més propera a ~11 kHz (divisió entera), amb filtre per no fer soroll.
         Torna les mostres noves i posa a «fsNova» la freqüència resultant. */

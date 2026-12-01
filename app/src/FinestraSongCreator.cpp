@@ -7,6 +7,7 @@
 #include "Tema.h"
 
 #include <mibase/BibliotecaCancons.h>
+#include <mibase/LectorBaix.h>
 #include <mibase/LectorBateria.h>
 #include <mibase/LectorCancons.h>
 #include <mibase/MixAssistant.h>
@@ -73,6 +74,7 @@ namespace
     {
         mibase::lector::Analisi analisi;
         std::vector<mibase::lector::Graella> bateria;
+        std::vector<mibase::lector::CompasBaix> baix;
         juce::String avisSeparacio;     // buit si ha anat bé (o si no hi ha separador)
         bool separada = false;
     };
@@ -178,27 +180,52 @@ namespace
             return res;
         }
 
-        // La separació: l'àudio a 44,1 kHz a un fitxer temporal, MibaseSeparador, i la bateria a MIDI.
+        // La separació: els trossos de la cançó (la primera vegada de cada part) a 44,1 kHz en un fitxer temporal,
+        // MibaseSeparador, i després la bateria i el baix a MIDI. Els compassos no separats fan servir els de la seva part.
         void separa44 (juce::AudioBuffer<float>& estereo, double fs, Resultat& res)
         {
             fase = 1;
+            auto& a = res.analisi;
             const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Mibase Lector")
                                  .getChildFile (juce::String (juce::Time::currentTimeMillis()));
             dir.createDirectory();
             struct Neteja { juce::File d; ~Neteja() { d.deleteRecursively(); } } neteja { dir };
             const auto entrada = dir.getChildFile ("entrada.f32");
+
+            // Els trossos, amb 1,5 s de context a cada costat (Demucs separa millor si sent el que hi ha abans i després)
+            const auto trossos = mibase::lector::trossosASeparar (a);
+            const double durada = (double) estereo.getNumSamples() / fs;
+            struct Rang { double ini, fi; size_t a44; };   // segons a la cançó i on comença al fitxer (mostres a 44,1 kHz)
+            std::vector<Rang> rangs;
+            size_t total44 = 0;
+            for (auto& t : trossos)
             {
-                const int n = estereo.getNumSamples();
-                const int n44 = std::abs (fs - 44100.0) < 1.0 ? n : (int) ((double) n * 44100.0 / fs);
-                std::vector<float> inter ((size_t) n44 * 2);
+                const double i0 = std::max (0.0, mibase::lector::iniciDeCompas (a, t.compasIni) - 1.5);
+                const double i1 = std::min (durada, mibase::lector::iniciDeCompas (a, t.compasFi) + 1.5);
+                if (i1 <= i0) continue;
+                rangs.push_back ({ i0, i1, total44 });
+                total44 += (size_t) ((i1 - i0) * 44100.0) + 22050;   // + mig segon de silenci entre trossos
+            }
+            if (rangs.empty()) { res.avisSeparacio = "No hi ha res per separar"; return; }
+            {
+                std::vector<float> inter (total44 * 2, 0.0f);
                 for (int ch = 0; ch < 2; ++ch)
                 {
                     const float* x = estereo.getReadPointer (ch);
-                    if (n44 == n) { for (int i = 0; i < n; ++i) inter[(size_t) (2 * i + ch)] = x[i]; continue; }
-                    std::vector<float> y ((size_t) n44);
-                    juce::LagrangeInterpolator li;
-                    li.process (fs / 44100.0, x, y.data(), n44, n, 0);
-                    for (int i = 0; i < n44; ++i) inter[(size_t) (2 * i + ch)] = y[(size_t) i];
+                    for (auto& r : rangs)
+                    {
+                        const int s0 = (int) (r.ini * fs), s1 = std::min (estereo.getNumSamples(), (int) (r.fi * fs));
+                        const int n44 = (int) ((double) (s1 - s0) * 44100.0 / fs);
+                        if (std::abs (fs - 44100.0) < 1.0)
+                            for (int i = 0; i < s1 - s0; ++i) inter[(r.a44 + (size_t) i) * 2 + (size_t) ch] = x[s0 + i];
+                        else
+                        {
+                            std::vector<float> y ((size_t) n44);
+                            juce::LagrangeInterpolator li;
+                            li.process (fs / 44100.0, x + s0, y.data(), n44, s1 - s0, 0);
+                            for (int i = 0; i < n44; ++i) inter[(r.a44 + (size_t) i) * 2 + (size_t) ch] = y[(size_t) i];
+                        }
+                    }
                 }
                 estereo.setSize (1, 1);   // ja no cal: es deixa la memòria al separador
                 juce::FileOutputStream out (entrada);
@@ -242,16 +269,46 @@ namespace
             if (threadShouldExit()) { p->kill(); return; }
             p->waitForProcessToFinish (5000);
             const auto codi = p->getExitCode();
-            const auto bateria = dir.getChildFile ("drums.f32");
-            if (codi != 0 || ! bateria.existsAsFile())
+            if (codi != 0 || ! dir.getChildFile ("drums.f32").existsAsFile())
             {
                 res.avisSeparacio = "El separador d'instruments ha fallat (codi " + juce::String ((int) codi) + ")";
                 return;
             }
-            juce::MemoryBlock mb;
-            bateria.loadFileAsData (mb);
-            const auto* x = (const float*) mb.getData();
-            res.bateria = mibase::lector::transcriuBateria (x, mb.getSize() / sizeof (float), 22050.0, res.analisi);
+            // Torna a posar cada tros al seu lloc de la cançó (a 22 050 Hz; la resta, silenci)
+            const double fsS = 22050.0;
+            const size_t llarg = (size_t) (durada * fsS) + 1;
+            auto recolloca = [&] (const char* nom)
+            {
+                std::vector<float> tot (llarg, 0.0f);
+                juce::MemoryBlock mb;
+                dir.getChildFile (nom).loadFileAsData (mb);
+                const auto* x = (const float*) mb.getData();
+                const size_t n = mb.getSize() / sizeof (float);
+                for (auto& r : rangs)
+                {
+                    const size_t d0 = (size_t) (r.ini * fsS), o0 = r.a44 / 2;
+                    const size_t q = (size_t) ((r.fi - r.ini) * fsS);
+                    for (size_t i = 0; i < q && o0 + i < n && d0 + i < llarg; ++i) tot[d0 + i] = x[o0 + i];
+                }
+                return tot;
+            };
+            const auto origen = mibase::lector::origenDeCompassos (a, trossos);
+            {
+                const auto bat = recolloca ("drums.f32");
+                res.bateria = mibase::lector::transcriuBateria (bat.data(), bat.size(), fsS, a);
+                mibase::lector::ompleDesDelOrigen (res.bateria, origen, mibase::lector::Graella {});
+            }
+            if (dir.getChildFile ("bass.f32").existsAsFile())
+            {
+                const auto bx = recolloca ("bass.f32");
+                res.baix = mibase::lector::transcriuBaix (bx.data(), bx.size(), fsS, a);
+                // Els acords, amb el baix dels compassos separats de debò (els copiats podrien no coincidir)
+                auto mig = mibase::lector::baixPerMig (res.baix);
+                for (size_t m = 0; m < mig.size(); ++m)
+                    if (m / 2 >= origen.size() || origen[m / 2] != (int) (m / 2)) mig[m] = -1;
+                mibase::lector::milloraAmbBaix (a, mig);
+                mibase::lector::ompleDesDelOrigen (res.baix, origen, mibase::lector::CompasBaix {});
+            }
             res.separada = true;
             prog = 1.0f;
         }
@@ -670,7 +727,8 @@ public:
             g.drawText ("BATERIA: SENSE SEPARAR (ENCÉN «SEPARA ELS INSTRUMENTS» I TORNA A ANALITZAR)"_ca, zl.removeFromTop (16), juce::Justification::centredLeft, true);
             return;
         }
-        g.drawText ("BATERIA (BOMBO \xc2\xb7 CAIXA \xc2\xb7 CHARLES \xc2\xb7 PLATS)"_ca, zl.removeFromTop (16), juce::Justification::centredLeft, true);
+        g.drawText ("BATERIA \xc2\xb7 BAIX PER CORXERES (R = ARREL, 8 = OCTAVA, - = ALLARGA)"_ca,
+                    zl.removeFromTop (16), juce::Justification::centredLeft, true);
         const juce::Colour colors[mibase::lector::numCarrils] = { tema::accent, tema::guitarra, tema::veu, tema::sinte };
         std::set<std::string> vistesB;
         for (auto& sc : f->seccions)
@@ -702,7 +760,16 @@ public:
                         g.fillRect ((float) z.getX() + pas * cw + 0.5f, (float) z.getY() + 1.0f + c * ch, juce::jmax (1.5f, cw - 1.5f), ch - 1.0f);
                     }
             };
-            const int w = juce::jmin (130, (fila.getWidth() - 90) / 3);
+            const int w = juce::jmin (96, (fila.getWidth() - 90) / 4);
+            // el baix, a la dreta
+            const auto pb = mibase::cancons::patroBaix (*f, sc);
+            if (! pb.empty())
+            {
+                auto zb = fila.removeFromRight (juce::jmin (fila.getWidth() / 2, pb.find ('|') != std::string::npos ? 250 : 130));
+                g.setColour (tema::textMig);
+                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.5f, juce::Font::plain)));
+                g.drawText (S (pb), zb, juce::Justification::centredLeft, true);
+            }
             for (auto& comp : pat.compassos)
             {
                 dibuixaCompas (comp, fila.removeFromLeft (w).withSizeKeepingCentre (w, 18));
@@ -1313,7 +1380,7 @@ private:
         auto* f = bib.busca (fitxer);
         if (f == nullptr) return;   // s'ha tret el disc mentrestant
         mibase::cancons::aplicaAnalisi (*f, r.analisi);
-        if (r.separada) mibase::cancons::aplicaBateria (*f, r.bateria);
+        if (r.separada) { mibase::cancons::aplicaBateria (*f, r.bateria); mibase::cancons::aplicaBaix (*f, r.baix); }
         if (r.avisSeparacio.isNotEmpty()) missatge = "«"_ca + S (f->meta.titol) + "»: "_ca + r.avisSeparacio;
         const juce::File fl (S (fitxer));
         f->mida = fl.getSize();
@@ -1691,14 +1758,21 @@ private:
             for (auto& [n, p] : e.etiquetes) t += (t.isEmpty() ? "#" : "   #") + S (n);
             linia (t);
         }
-        titol ("Estructures més habituals"_ca);
+        titol ("ESTRUCTURES MÉS HABITUALS"_ca);
         for (auto& [s, p] : e.estructures) linia (S (s), pes (p));
         for (const char* part : { "Estrofa", "Pre-tornada", "Tornada", "Pont", "Intro" })
         {
             auto it = e.progressions.find (part);
             if (it == e.progressions.end() || r.getHeight() < 40) continue;
-            titol ("Progressions: "_ca + juce::String::fromUTF8 (part));
+            titol (juce::String::fromUTF8 (part) + ": progressions, bateria i baix"_ca);
             for (auto& [p, w] : it->second) linia (S (p), pes (w));
+            // 1.35: el groove de bateria i el patró de baix més habituals d'aquesta part
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
+            if (auto b = e.bateria.find (part); b != e.bateria.end() && ! b->second.empty())
+                linia ("Bateria  " + S (b->second[0].first), pes (b->second[0].second));
+            if (auto b = e.baix.find (part); b != e.baix.end() && ! b->second.empty())
+                linia ("Baix     " + S (b->second[0].first), pes (b->second[0].second));
+            g.setFont (dibuix::lletra (13.0f));
         }
     }
 

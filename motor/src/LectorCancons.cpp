@@ -105,6 +105,32 @@ namespace mibase::lector
             if (! menorAcord) return rel == 0 || rel == 5 || rel == 7;
             return rel == 2 || rel == 4 || rel == 9;
         }
+
+        std::vector<int> viterbiAcords (const std::vector<std::array<float, 24>>& punt, const std::function<double (int, int)>& extra)
+        {
+            const int numM = (int) punt.size();
+            std::vector<int> cami ((size_t) numM);
+            if (numM == 0) return cami;
+            const double canvi = 0.06;
+            std::vector<std::array<double, 24>> v ((size_t) numM);
+            std::vector<std::array<int, 24>> d ((size_t) numM);
+            for (int q = 0; q < 24; ++q) v[0][(size_t) q] = punt[0][(size_t) q] + extra (0, q);
+            for (int m = 1; m < numM; ++m)
+            {
+                int qMillor = 0;
+                for (int q = 1; q < 24; ++q) if (v[(size_t) m - 1][(size_t) q] > v[(size_t) m - 1][(size_t) qMillor]) qMillor = q;
+                for (int q = 0; q < 24; ++q)
+                {
+                    const double queda = v[(size_t) m - 1][(size_t) q], salta = v[(size_t) m - 1][(size_t) qMillor] - canvi;
+                    v[(size_t) m][(size_t) q] = std::max (queda, salta) + punt[(size_t) m][(size_t) q] + extra (m, q);
+                    d[(size_t) m][(size_t) q] = queda >= salta ? q : qMillor;
+                }
+            }
+            int q = 0;
+            for (int k = 1; k < 24; ++k) if (v[(size_t) numM - 1][(size_t) k] > v[(size_t) numM - 1][(size_t) q]) q = k;
+            for (int m = numM - 1; m >= 0; --m) { cami[(size_t) m] = q; q = d[(size_t) m][(size_t) q]; }
+            return cami;
+        }
     }
 
     // =============================================================================================================
@@ -142,6 +168,130 @@ namespace mibase::lector
             s += sc.nom + " " + std::to_string (sc.compasFi - sc.compasIni);
         }
         return s;
+    }
+
+    // =============================================================================================================
+    namespace
+    {
+        // Els acords del camí (un per mig compàs), ajuntant els iguals seguits; els mitjos compassos en silenci no en tenen.
+        void construeixAcords (Analisi& a, const std::vector<int>& cami, const std::vector<int>* baixPerMig = nullptr)
+        {
+            a.acords.clear();
+            const int numM = (int) a.puntsMig.size();
+            if (numM == 0) return;
+            const float eMaxM = *std::max_element (a.energiaMig.begin(), a.energiaMig.end());
+            std::vector<int> mitjosDe;   // per a les inversions: els mitjos compassos de cada acord
+            for (int m = 0; m < numM; ++m)
+            {
+                if (a.energiaMig[(size_t) m] < eMaxM * 1e-3f) continue;
+                const int q = cami[(size_t) m];
+                const int arrel = q % 12;
+                const bool men = q >= 12;
+                double segon = 0.0;
+                for (int k = 0; k < 24; ++k) if (k != q) segon = std::max (segon, (double) a.puntsMig[(size_t) m][(size_t) k]);
+                const double pq = a.puntsMig[(size_t) m][(size_t) q];
+                const float seg = (float) std::clamp ((pq - 0.55) * 2.0 + (pq - segon) * 5.0, 0.0, 1.0);
+                if (! a.acords.empty())
+                {
+                    auto& b = a.acords.back();
+                    if (b.arrel == arrel && b.menor == men && std::abs (b.compas + b.durada - m * 0.5) < 1e-6)
+                    {
+                        b.seguretat = (float) ((b.seguretat * b.durada + seg * 0.5) / (b.durada + 0.5));
+                        b.durada += 0.5;
+                        continue;
+                    }
+                }
+                Acord ac;
+                ac.compas = m * 0.5;
+                ac.durada = 0.5;
+                ac.arrel = arrel;
+                ac.menor = men;
+                ac.seguretat = seg;
+                a.acords.push_back (ac);
+            }
+            for (auto& ac : a.acords)
+            {
+                // Inversió: el baix toca la tercera o la quinta de l'acord en 3 de cada 4 mitjos compassos que se sap (i se'n sap almenys la meitat).
+                if (baixPerMig != nullptr)
+                {
+                    std::map<int, int> notes;
+                    int sabuts = 0;
+                    for (double c = ac.compas; c < ac.compas + ac.durada - 1e-6; c += 0.5)
+                    {
+                        const size_t m = (size_t) std::lround (c * 2.0);
+                        if (m < baixPerMig->size() && (*baixPerMig)[m] >= 0) { ++sabuts; ++notes[(*baixPerMig)[m]]; }
+                    }
+                    for (auto& [nota, n] : notes)
+                    {
+                        const int rel = ((nota - ac.arrel) % 12 + 12) % 12;
+                        const int mitjos = (int) std::lround (ac.durada * 2.0);
+                        if (sabuts > 0 && sabuts * 2 >= mitjos && n * 4 >= sabuts * 3 && (rel == (ac.menor ? 3 : 4) || rel == 7)) ac.baix = nota;
+                    }
+                }
+                ac.nom = nomAcord (ac.arrel, ac.menor, a.to, a.menor);
+                if (ac.baix >= 0)
+                {
+                    Tonalitat t;
+                    t.to = a.to;
+                    t.escala = a.menor ? 1 : 0;
+                    ac.nom += "/" + harmonia::nomTo (ac.baix, t);
+                }
+                ac.grau = grau (ac.arrel, ac.menor, a.to);
+            }
+        }
+
+        // La progressió de cada part (el tros que es repeteix: 1, 2, 4 o 8 compassos), en graus.
+        void grausSeccions (Analisi& a)
+        {
+            for (auto& s : a.seccions)
+            {
+                s.graus.clear();
+                std::vector<int> perMig;   // un acord per mig compàs (-1 si no n'hi ha)
+                for (int m = s.compasIni * 2; m < s.compasFi * 2; ++m)
+                {
+                    int q = -1;
+                    for (auto& ac : a.acords)
+                        if (m * 0.5 >= ac.compas - 1e-6 && m * 0.5 < ac.compas + ac.durada - 1e-6) { q = ac.arrel + (ac.menor ? 12 : 0); break; }
+                    perMig.push_back (q);
+                }
+                const int len = (int) perMig.size();
+                int periode = len;
+                for (int p : { 2, 4, 8, 16 })
+                {
+                    if (p >= len) break;
+                    int iguals = 0, total = 0;
+                    for (int i = p; i < len; ++i) { ++total; if (perMig[(size_t) i] == perMig[(size_t) (i - p)]) ++iguals; }
+                    if (total > 0 && iguals >= 0.75 * total) { periode = p; break; }
+                }
+                int anterior = -2;
+                for (int i = 0; i < std::min (periode, len); ++i)
+                {
+                    const int q = perMig[(size_t) i];
+                    if (q == anterior || q < 0) { anterior = q; continue; }
+                    s.graus.push_back (grau (q % 12, q >= 12, a.to));
+                    anterior = q;
+                }
+            }
+        }
+    }
+
+    void milloraAmbBaix (Analisi& a, const std::vector<int>& baixPerMig)
+    {
+        if (! a.correcte || a.puntsMig.empty()) return;
+        auto cami = viterbiAcords (a.puntsMig, [&] (int m, int q)
+        {
+            double e = diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.025 : 0.0;
+            if ((size_t) m < baixPerMig.size() && baixPerMig[(size_t) m] >= 0)
+            {
+                const int rel = ((baixPerMig[(size_t) m] - q % 12) % 12 + 12) % 12;
+                if (rel == 0) e += 0.12;                                  // el baix toca l'arrel: és l'acord
+                else if (rel == (q >= 12 ? 3 : 4) || rel == 7) e += 0.03; // una nota de l'acord: inversió possible
+                else e -= 0.03;                                           // el baix no és de l'acord
+            }
+            return e;
+        });
+        construeixAcords (a, cami, &baixPerMig);
+        grausSeccions (a);
     }
 
     // =============================================================================================================
@@ -485,30 +635,14 @@ namespace mibase::lector
             }
         }
         const double eMaxM = *std::max_element (energiaM.begin(), energiaM.end());
-        auto viterbi = [&] (const std::function<double (int)>& extra)
+        a.puntsMig.resize ((size_t) numM);
+        a.energiaMig.resize ((size_t) numM);
+        for (int m = 0; m < numM; ++m)
         {
-            const double canvi = 0.06;
-            std::vector<std::array<double, 24>> v ((size_t) numM);
-            std::vector<std::array<int, 24>> d ((size_t) numM);
-            for (int q = 0; q < 24; ++q) v[0][(size_t) q] = punt[0][(size_t) q] + extra (q);
-            for (int m = 1; m < numM; ++m)
-            {
-                int qMillor = 0;
-                for (int q = 1; q < 24; ++q) if (v[(size_t) m - 1][(size_t) q] > v[(size_t) m - 1][(size_t) qMillor]) qMillor = q;
-                for (int q = 0; q < 24; ++q)
-                {
-                    const double queda = v[(size_t) m - 1][(size_t) q], salta = v[(size_t) m - 1][(size_t) qMillor] - canvi;
-                    v[(size_t) m][(size_t) q] = std::max (queda, salta) + punt[(size_t) m][(size_t) q] + extra (q);
-                    d[(size_t) m][(size_t) q] = queda >= salta ? q : qMillor;
-                }
-            }
-            std::vector<int> cami ((size_t) numM);
-            int q = 0;
-            for (int k = 1; k < 24; ++k) if (v[(size_t) numM - 1][(size_t) k] > v[(size_t) numM - 1][(size_t) q]) q = k;
-            for (int m = numM - 1; m >= 0; --m) { cami[(size_t) m] = q; q = d[(size_t) m][(size_t) q]; }
-            return cami;
-        };
-        auto cami = viterbi ([] (int) { return 0.0; });
+            for (int q = 0; q < 24; ++q) a.puntsMig[(size_t) m][(size_t) q] = (float) punt[(size_t) m][(size_t) q];
+            a.energiaMig[(size_t) m] = (float) energiaM[(size_t) m];
+        }
+        auto cami = viterbiAcords (a.puntsMig, [] (int, int) { return 0.0; });
         if (! avanca (0.85f)) return a;
 
         // ---- 7. Tonalitat: perfil de notes + quina tríada fa de casa ----
@@ -551,38 +685,10 @@ namespace mibase::lector
             a.seguretatTon = (float) std::clamp ((cands[0].p - cands[1].p) * 6.0 + 0.3, 0.0, 1.0);
         }
         // Es repeteix el Viterbi amb una mica de preferència pels acords de la tonalitat.
-        cami = viterbi ([&] (int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.025 : 0.0; });
+        cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.025 : 0.0; });
 
         // ---- 8. Acords (ajuntant els iguals seguits; els mitjos compassos en silenci no en tenen) ----
-        for (int m = 0; m < numM; ++m)
-        {
-            if (energiaM[(size_t) m] < eMaxM * 1e-3) continue;
-            const int q = cami[(size_t) m];
-            const int arrel = q % 12;
-            const bool men = q >= 12;
-            double segon = 0.0;
-            for (int k = 0; k < 24; ++k) if (k != q) segon = std::max (segon, punt[(size_t) m][(size_t) k]);
-            const float seg = (float) std::clamp ((punt[(size_t) m][(size_t) q] - 0.55) * 2.0 + (punt[(size_t) m][(size_t) q] - segon) * 5.0, 0.0, 1.0);
-            if (! a.acords.empty())
-            {
-                auto& b = a.acords.back();
-                if (b.arrel == arrel && b.menor == men && std::abs (b.compas + b.durada - m * 0.5) < 1e-6)
-                {
-                    b.seguretat = (float) ((b.seguretat * b.durada + seg * 0.5) / (b.durada + 0.5));
-                    b.durada += 0.5;
-                    continue;
-                }
-            }
-            Acord ac;
-            ac.compas = m * 0.5;
-            ac.durada = 0.5;
-            ac.arrel = arrel;
-            ac.menor = men;
-            ac.nom = nomAcord (arrel, men, a.to, a.menor);
-            ac.grau = grau (arrel, men, a.to);
-            ac.seguretat = seg;
-            a.acords.push_back (ac);
-        }
+        construeixAcords (a, cami);
 
         // ---- 9. Per compàs: energia, cromagrama i timbre ----
         std::vector<double> eDb ((size_t) numCompassos);
@@ -785,35 +891,8 @@ namespace mibase::lector
             }
         }
 
-        // ---- 11. La progressió de cada part (el tros que es repeteix: 1, 2, 4 o 8 compassos) ----
-        for (auto& s : a.seccions)
-        {
-            std::vector<int> perMig;   // un acord per mig compàs (-1 si no n'hi ha)
-            for (int m = s.compasIni * 2; m < s.compasFi * 2; ++m)
-            {
-                int q = -1;
-                for (auto& ac : a.acords)
-                    if (m * 0.5 >= ac.compas - 1e-6 && m * 0.5 < ac.compas + ac.durada - 1e-6) { q = ac.arrel + (ac.menor ? 12 : 0); break; }
-                perMig.push_back (q);
-            }
-            const int len = (int) perMig.size();
-            int periode = len;
-            for (int p : { 2, 4, 8, 16 })
-            {
-                if (p >= len) break;
-                int iguals = 0, total = 0;
-                for (int i = p; i < len; ++i) { ++total; if (perMig[(size_t) i] == perMig[(size_t) (i - p)]) ++iguals; }
-                if (total > 0 && iguals >= 0.75 * total) { periode = p; break; }
-            }
-            int anterior = -2;
-            for (int i = 0; i < std::min (periode, len); ++i)
-            {
-                const int q = perMig[(size_t) i];
-                if (q == anterior || q < 0) { anterior = q; continue; }
-                s.graus.push_back (grau (q % 12, q >= 12, a.to));
-                anterior = q;
-            }
-        }
+        // ---- 11. La progressió de cada part ----
+        grausSeccions (a);
 
         avanca (1.0f);
         a.correcte = true;

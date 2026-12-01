@@ -1,5 +1,7 @@
 #include "mibase/BibliotecaCancons.h"
 
+#include "mibase/Harmonia.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -353,7 +355,7 @@ namespace mibase::cancons
         f.menorAlternatiu = a.menorAlternatiu;
         f.energia = a.energiaCompas;
         f.acords.clear();
-        for (auto& c : a.acords) f.acords.push_back ({ c.compas, c.durada, c.arrel, c.menor, c.seguretat });
+        for (auto& c : a.acords) f.acords.push_back ({ c.compas, c.durada, c.arrel, c.menor, c.seguretat, c.baix });
         if (! f.seccionsCorregides) f.seccions = a.seccions;
         reescriuGraus (f);
     }
@@ -369,6 +371,20 @@ namespace mibase::cancons
     void recalculaProgressions (Fitxa& f) { reescriuGraus (f); }
 
     void aplicaBateria (Fitxa& f, std::vector<lector::Graella> g) { f.bateria = std::move (g); }
+    void aplicaBaix (Fitxa& f, std::vector<lector::CompasBaix> b) { f.baix = std::move (b); }
+
+    std::string patroBaix (const Fitxa& f, const lector::Seccio& s)
+    {
+        if (f.baix.empty()) return {};
+        std::vector<int> arrels (f.baix.size() * 2, -1);
+        for (auto& a : f.acords)
+            for (double c = a.compas; c < a.compas + a.durada - 1e-6; c += 0.5)
+            {
+                const size_t m = (size_t) std::lround (c * 2.0);
+                if (m < arrels.size()) arrels[m] = a.arrel;
+            }
+        return lector::patroBaix (f.baix, arrels, s.compasIni, s.compasFi);
+    }
 
     lector::PatroBateria patroBateria (const Fitxa& f, const lector::Seccio& s)
     {
@@ -385,6 +401,32 @@ namespace mibase::cancons
             std::string s;
             for (auto& carril : g) for (auto v : carril) { s += hex[v >> 4]; s += hex[v & 15]; }
             return s;
+        }
+        // Un compàs de baix: 16 × (nota en 2 xifres hexadecimals, «ff» = silenci, i «1»/«0» si s'hi toca).
+        std::string codificaBaix (const lector::CompasBaix& b)
+        {
+            static const char* hex = "0123456789abcdef";
+            std::string s;
+            for (int k = 0; k < 16; ++k)
+            {
+                const int n = b.nota[(size_t) k] < 0 ? 255 : b.nota[(size_t) k];
+                s += hex[n >> 4]; s += hex[n & 15]; s += b.atac[(size_t) k] ? '1' : '0';
+            }
+            return s;
+        }
+        bool descodificaBaix (const std::string& s, lector::CompasBaix& b)
+        {
+            if (s.size() != 48) return false;
+            auto val = [] (char c) { return c >= '0' && c <= '9' ? c - '0' : (c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1); };
+            for (int k = 0; k < 16; ++k)
+            {
+                const int x = val (s[(size_t) k * 3]), y = val (s[(size_t) k * 3 + 1]);
+                if (x < 0 || y < 0) return false;
+                const int n = x * 16 + y;
+                b.nota[(size_t) k] = (int8_t) (n == 255 ? -1 : std::min (127, n));
+                b.atac[(size_t) k] = s[(size_t) k * 3 + 2] == '1' ? 1 : 0;
+            }
+            return true;
         }
         bool descodifica (const std::string& s, lector::Graella& g)
         {
@@ -435,7 +477,15 @@ namespace mibase::cancons
 
     std::string nomAcord (const Fitxa& f, const AcordDesat& a)
     {
-        return lector::nomAcord (a.arrel, a.menor, f.to, f.menor);
+        auto n = lector::nomAcord (a.arrel, a.menor, f.to, f.menor);
+        if (a.baix >= 0)
+        {
+            Tonalitat t;
+            t.to = f.to;
+            t.escala = f.menor ? 1 : 0;
+            n += "/" + harmonia::nomTo (a.baix, t);
+        }
+        return n;
     }
 
     std::string resum (const Fitxa& f)
@@ -476,6 +526,11 @@ namespace mibase::cancons
                 const auto p = patroBateria (f, sc);
                 if (! p.buit()) s += "\n    Bateria: " + lector::textPatro (p);
             }
+            if (! f.baix.empty())
+            {
+                const auto p = patroBaix (f, sc);
+                if (! p.empty()) s += "\n    Baix: " + p;
+            }
         }
         if (! f.estils.empty() || ! f.etiquetes.empty())
         {
@@ -491,7 +546,7 @@ namespace mibase::cancons
     {
         EstadistiquesEstil e;
         std::map<std::string, double> etiq, estr;
-        std::map<std::string, std::map<std::string, double>> prog, bat;
+        std::map<std::string, std::map<std::string, double>> prog, bat, bx;
         double pesTotal = 0.0, pesMenor = 0.0, bpmPes = 0.0;
         for (auto& f : b.cancons)
         {
@@ -542,6 +597,16 @@ namespace mibase::cancons
                     if (! t.empty()) bat[sc.nom][t] += pes;
                 }
             }
+            if (! f.baix.empty())
+            {
+                std::set<std::string> vistesBx;
+                for (auto& sc : f.seccions)
+                {
+                    if (! vistesBx.insert (sc.nom).second) continue;
+                    const auto t = patroBaix (f, sc);
+                    if (! t.empty()) bx[sc.nom][t] += pes;
+                }
+            }
         }
         if (pesTotal > 0.0) { e.bpmMitja = bpmPes / pesTotal; e.menors = pesMenor / pesTotal; }
         auto ordena = [] (const std::map<std::string, double>& m, size_t maxim)
@@ -555,6 +620,7 @@ namespace mibase::cancons
         e.estructures = ordena (estr, 5);
         for (auto& [nom, m] : prog) e.progressions[nom] = ordena (m, 6);
         for (auto& [nom, m] : bat) e.bateria[nom] = ordena (m, 4);
+        for (auto& [nom, m] : bx) e.baix[nom] = ordena (m, 4);
         return e;
     }
 
@@ -595,10 +661,15 @@ namespace mibase::cancons
                 c["menorAlt"] = f.menorAlternatiu;
                 c["energia"] = f.energia;
                 auto& ac = c["acords"] = nlohmann::json::array();
-                for (auto& a : f.acords) ac.push_back ({ a.compas, a.durada, a.arrel, a.menor, a.seguretat });
+                for (auto& a : f.acords) ac.push_back ({ a.compas, a.durada, a.arrel, a.menor, a.seguretat, a.baix });
                 auto& sc = c["seccions"] = nlohmann::json::array();
                 for (auto& s : f.seccions)
                     sc.push_back ({ { "lletra", std::string (1, s.lletra) }, { "nom", s.nom }, { "ini", s.compasIni }, { "fi", s.compasFi }, { "energia", s.energia } });
+                if (! f.baix.empty())
+                {
+                    auto& bx = c["baix"] = nlohmann::json::array();
+                    for (auto& b : f.baix) bx.push_back (codificaBaix (b));
+                }
                 if (! f.bateria.empty())
                 {
                     auto& bt = c["bateria"] = nlohmann::json::array();
@@ -653,7 +724,8 @@ namespace mibase::cancons
                     f.energia = c.value ("energia", std::vector<float> {});
                     for (auto& a : c.value ("acords", nlohmann::json::array()))
                         if (a.is_array() && a.size() >= 5)
-                            f.acords.push_back ({ a[0].get<double>(), a[1].get<double>(), a[2].get<int>(), a[3].get<bool>(), a[4].get<float>() });
+                            f.acords.push_back ({ a[0].get<double>(), a[1].get<double>(), a[2].get<int>(), a[3].get<bool>(), a[4].get<float>(),
+                                                  a.size() >= 6 ? a[5].get<int>() : -1 });
                     for (auto& s : c.value ("seccions", nlohmann::json::array()))
                     {
                         lector::Seccio sc;
@@ -664,6 +736,12 @@ namespace mibase::cancons
                         sc.compasFi = s.value ("fi", 0);
                         sc.energia = s.value ("energia", 0.0f);
                         f.seccions.push_back (sc);
+                    }
+                    for (auto& t : c.value ("baix", nlohmann::json::array()))
+                    {
+                        lector::CompasBaix b;
+                        if (t.is_string() && descodificaBaix (t.get<std::string>(), b)) f.baix.push_back (b);
+                        else { f.baix.clear(); break; }
                     }
                     for (auto& t : c.value ("bateria", nlohmann::json::array()))
                     {
