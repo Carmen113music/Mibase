@@ -57,6 +57,17 @@ namespace
     const char* nomModel = "ggml-model-htdemucs-6s-f16.bin";
     const char* urlModel = "https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-6s-f16.bin";
     juce::File fitxerModel() { return carpetaSongCreator().getChildFile ("Models").getChildFile (nomModel); }
+    // 1.37: el model per a la targeta gràfica (ONNX, HTDemucs de 4 fonts, 174 MB). El separador fa servir DirectML si hi
+    // ha una targeta amb memòria pròpia, i si no, el processador (ONNX Runtime).
+    const char* nomModelOnnx = "htdemucs.onnx";
+    const char* urlModelOnnx = "https://huggingface.co/Ghilda/htdemucs-onnx/resolve/main/htdemucs.onnx";
+    juce::File fitxerModelOnnx() { return carpetaSongCreator().getChildFile ("Models").getChildFile (nomModelOnnx); }
+    bool modelOnnxInstallat() { return fitxerModelOnnx().getSize() > 150000000; }
+   #if JUCE_WINDOWS
+    constexpr bool potOnnx = true;
+   #else
+    constexpr bool potOnnx = false;
+   #endif
     juce::File fitxerSeparador()
     {
         const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
@@ -68,7 +79,8 @@ namespace
     }
     bool modelInstallat() { return fitxerModel().getSize() > 50000000; }
     std::atomic<bool> separacioActiva { true };   // el botó «Separa els instruments» (es desa a separa.txt)
-    bool separadorDisponible() { return separacioActiva.load() && fitxerSeparador().existsAsFile() && modelInstallat(); }
+    bool algunModel() { return modelInstallat() || (potOnnx && modelOnnxInstallat()); }
+    bool separadorDisponible() { return separacioActiva.load() && fitxerSeparador().existsAsFile() && algunModel(); }
 
     /** El resultat d'analitzar una cançó (al fil de missatges). */
     struct Resultat
@@ -77,6 +89,8 @@ namespace
         std::vector<mibase::lector::Graella> bateria;
         std::vector<mibase::lector::CompasBaix> baix;
         juce::String avisSeparacio;     // buit si ha anat bé (o si no hi ha separador)
+        juce::String dispositiu;        // 1.37: amb què s'ha separat (targeta gràfica o processador)
+        double segons = 0.0;
         bool separada = false;
     };
 
@@ -196,8 +210,7 @@ namespace
             // Els trossos, amb 1,5 s de context a cada costat (Demucs separa millor si sent el que hi ha abans i després)
             const auto trossos = mibase::lector::trossosASeparar (a);
             const double durada = (double) estereo.getNumSamples() / fs;
-            struct Rang { double ini, fi; size_t a44; };   // segons a la cançó i on comença al fitxer (mostres a 44,1 kHz)
-            std::vector<Rang> rangs;
+            std::vector<RangTros> rangs;   // segons a la cançó i on comença al fitxer (mostres a 44,1 kHz)
             size_t total44 = 0;
             for (auto& t : trossos)
             {
@@ -237,13 +250,37 @@ namespace
                 }
             }
             const int fils = juce::jlimit (1, 4, juce::SystemStats::getNumCpus() - 2);
-            const juce::StringArray args { fitxerSeparador().getFullPathName(), fitxerModel().getFullPathName(),
+            // Primer el model ONNX (targeta gràfica); si falla i hi ha el de demucs.cpp, es torna a provar amb aquest.
+            std::vector<juce::File> models;
+            if (potOnnx && modelOnnxInstallat()) models.push_back (fitxerModelOnnx());
+            if (modelInstallat()) models.push_back (fitxerModel());
+            juce::int64 codi = -1;
+            for (size_t im = 0; im < models.size() && codi != 0; ++im)
+            {
+                if (im > 0) dir.getChildFile ("drums.f32").deleteFile();
+                codi = executaSeparador (models[im], entrada, dir, fils, res);
+                if (threadShouldExit()) return;
+                if (codi != 0 && im + 1 < models.size())
+                    res.avisSeparacio = "La targeta gràfica no ha anat (codi " + juce::String ((int) codi) + "): s'ha fet amb el processador";
+            }
+            if (codi != 0 || ! dir.getChildFile ("drums.f32").existsAsFile())
+            {
+                res.avisSeparacio = "El separador d'instruments ha fallat (codi " + juce::String ((int) codi) + ")";
+                return;
+            }
+            recompon (a, dir, rangs, trossos, durada, res);
+        }
+
+        // Engega MibaseSeparador amb un model i n'espera el final (llegint-ne el progrés, el dispositiu i els segons).
+        juce::int64 executaSeparador (const juce::File& model, const juce::File& entrada, const juce::File& dir, int fils, Resultat& res)
+        {
+            const juce::StringArray args { fitxerSeparador().getFullPathName(), model.getFullPathName(),
                                            entrada.getFullPathName(), dir.getFullPathName(), juce::String (fils) };
             auto p = std::make_unique<juce::ChildProcess>();
             if (! p->start (args, juce::ChildProcess::wantStdOut))
             {
                 res.avisSeparacio = "No s'ha pogut engegar el separador d'instruments";
-                return;
+                return -1;
             }
             {
                 const juce::ScopedLock l (csProces);
@@ -259,6 +296,8 @@ namespace
                 {
                     if (buf[i] != '\n') { linia += buf[i]; continue; }
                     if (linia.rfind ("PROGRES ", 0) == 0) prog = 0.2f + 0.75f * (float) std::atof (linia.c_str() + 8);
+                    else if (linia.rfind ("DISPOSITIU ", 0) == 0) res.dispositiu = S (linia.substr (11)).trim();
+                    else if (linia.rfind ("SEGONS ", 0) == 0) res.segons = std::atof (linia.c_str() + 7);
                     linia.clear();
                 }
                 if (threadShouldExit()) break;
@@ -267,14 +306,15 @@ namespace
                 const juce::ScopedLock l (csProces);
                 proces = nullptr;
             }
-            if (threadShouldExit()) { p->kill(); return; }
+            if (threadShouldExit()) { p->kill(); return -1; }
             p->waitForProcessToFinish (5000);
-            const auto codi = p->getExitCode();
-            if (codi != 0 || ! dir.getChildFile ("drums.f32").existsAsFile())
-            {
-                res.avisSeparacio = "El separador d'instruments ha fallat (codi " + juce::String ((int) codi) + ")";
-                return;
-            }
+            return (juce::int64) p->getExitCode();
+        }
+
+        struct RangTros { double ini, fi; size_t a44; };
+        void recompon (mibase::lector::Analisi& a, const juce::File& dir, const std::vector<RangTros>& rangs,
+                       const std::vector<mibase::lector::Tros>& trossos, double durada, Resultat& res)
+        {
             // Torna a posar cada tros al seu lloc de la cançó (a 22 050 Hz; la resta, silenci)
             const double fsS = 22050.0;
             const size_t llarg = (size_t) (durada * fsS) + 1;
@@ -1147,6 +1187,7 @@ public:
         analitzador.onFet = nullptr;
         baixada.reset();
         juce::File (fitxerModel().getFullPathName() + ".part").deleteFile();
+        juce::File (fitxerModelOnnx().getFullPathName() + ".part").deleteFile();
     }
 
     void mostra (Pestanya p)
@@ -1396,6 +1437,11 @@ private:
         if (f == nullptr) return;   // s'ha tret el disc mentrestant
         mibase::cancons::aplicaAnalisi (*f, r.analisi);
         if (r.separada) { mibase::cancons::aplicaBateria (*f, r.bateria); mibase::cancons::aplicaBaix (*f, r.baix); }
+        if (r.dispositiu.isNotEmpty())
+        {
+            darrerDispositiu = r.dispositiu + " \xc2\xb7 "_ca + juce::String (r.segons, 1).replaceCharacter ('.', ',') + " s";
+            missatge = "Separat amb: "_ca + darrerDispositiu;
+        }
         if (r.avisSeparacio.isNotEmpty()) missatge = "«"_ca + S (f->meta.titol) + "»: "_ca + r.avisSeparacio;
         const juce::File fl (S (fitxer));
         f->mida = fl.getSize();
@@ -1556,6 +1602,7 @@ private:
     {
         if (cancons.empty()) return;
         juce::String t;
+        if (darrerDispositiu.isNotEmpty()) t << "(Separació d'instruments: "_ca << darrerDispositiu << " per cançó)\n\n"_ca;
         for (auto& c : cancons)
             if (const auto* f = bib.busca (c)) t += S (mibase::cancons::resum (*f)) + "\n\n";
         juce::SystemClipboard::copyTextToClipboard (t.trimEnd());
@@ -1569,7 +1616,7 @@ private:
         juce::Component::SafePointer<Contingut> qui;
         void progress (juce::URL::DownloadTask*, juce::int64 baixat, juce::int64 total) override
         {
-            const int pc = total > 0 ? (int) (100 * baixat / total) : (int) (baixat / 550000);
+            const int pc = total > 0 ? (int) (100 * baixat / total) : (int) (baixat / 1740000);
             juce::MessageManager::callAsync ([q = qui, pc] { if (q != nullptr && pc != q->percentBaixada) { q->percentBaixada = pc; q->actualitzaSeparador(); } });
         }
         void finished (juce::URL::DownloadTask* t, bool ok) override
@@ -1593,16 +1640,17 @@ private:
             btSeparador.setButtonText ("Baixant el model: "_ca + juce::String (juce::jlimit (0, 99, percentBaixada)) + " %");
             btSeparador.setToggleState (false, juce::dontSendNotification);
         }
-        else if (! modelInstallat())
+        else if (! algunModel())
         {
-            btSeparador.setButtonText ("Instal·la la separació d'instruments (55 MB)"_ca);
+            btSeparador.setButtonText (potOnnx ? "Instal·la la separació d'instruments (174 MB)"_ca : "Instal·la la separació d'instruments (55 MB)"_ca);
             btSeparador.setToggleState (false, juce::dontSendNotification);
             btSeparador.setTooltip ("Baixa el model Demucs (55 MB, llicència MIT). Amb la separació, el Lector separa bateria, baix, veu i "
                                     "guitarra de cada cançó i en treu la bateria en MIDI. Va més lent (un o diversos minuts per cançó)."_ca);
         }
         else
         {
-            btSeparador.setButtonText ("Separa els instruments"_ca);
+            btSeparador.setButtonText (potOnnx && ! modelOnnxInstallat() ? "Separa els instruments (sense la targeta gràfica)"_ca
+                                                                         : "Separa els instruments"_ca);
             btSeparador.setToggleState (separacioActiva.load(), juce::dontSendNotification);
             btSeparador.setTooltip ("Encès: cada cançó es separa en instruments i se'n treu la bateria en MIDI (més lent). "
                                     "Apagat: només acords, tempo i estructura (ràpid)."_ca);
@@ -1613,23 +1661,32 @@ private:
     void clicSeparador()
     {
         if (! fitxerSeparador().existsAsFile() || baixada != nullptr) return;
-        if (modelInstallat())
+        if (potOnnx && modelInstallat() && ! modelOnnxInstallat())
         {
-            separacioActiva = ! separacioActiva.load();
-            carpetaSongCreator().createDirectory();
-            carpetaSongCreator().getChildFile ("separa.txt").replaceWithText (separacioActiva ? "1" : "0");
-            actualitzaSeparador();
-            missatge = separacioActiva ? "Separació d'instruments encesa (les cançons noves en trauran la bateria)"_ca
-                                       : "Separació d'instruments apagada (anàlisi ràpida)"_ca;
-            if (separacioActiva) ofereixSeparar();
-            repaint();
+            // 1.37: ja hi ha el model antic (processador): s'ofereix també el de la targeta gràfica
+            juce::PopupMenu m;
+            m.addItem (1, separacioActiva ? "Apaga la separació"_ca : "Encén la separació"_ca);
+            m.addItem (2, "Baixa el model per a la targeta gràfica (174 MB, molt més ràpid)"_ca);
+            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btSeparador), [sp = juce::Component::SafePointer<Contingut> (this)] (int r)
+            {
+                if (sp == nullptr) return;
+                if (r == 1) sp->commutaSeparacio();
+                else if (r == 2) sp->comencaBaixada();
+            });
+            return;
+        }
+        if (algunModel())
+        {
+            commutaSeparacio();
             return;
         }
         juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Separació d'instruments"_ca,
-            "Es baixarà el model Demucs v4 de 6 instruments (55 MB, llicència MIT) de huggingface.co.\n\n"
-            "Després, cada cançó que analitzi el Lector se separarà en bateria, baix, veu, guitarra, piano i la resta, "
-            "i se'n traurà la bateria en MIDI. Va en segon pla i amb prioritat baixa, però és lent: d'un a diversos minuts "
-            "per cançó segons l'ordinador. Es pot apagar quan vulguis."_ca,
+            (potOnnx ? "Es baixarà el model Demucs v4 per a la targeta gràfica (174 MB) de huggingface.co.\n\n"_ca
+                     : "Es baixarà el model Demucs v4 de 6 instruments (55 MB) de huggingface.co.\n\n"_ca) +
+            "Després, cada cançó que analitzi el Lector se separarà en bateria, baix, veu i la resta, "
+            "i se'n traurà la bateria i el baix en MIDI. Va en segon pla i amb prioritat baixa. Amb una targeta gràfica "
+            "(NVIDIA, AMD...) va molt més de pressa; sense, pot trigar uns minuts per cançó. Es pot apagar quan vulguis.\n\n"
+            "Els pesos de Demucs són de Meta: per a ús personal, sense vendre res."_ca,
             "Baixa'l"_ca, "Cancel·la"_ca, this,
             juce::ModalCallbackFunction::create ([sp = juce::Component::SafePointer<Contingut> (this)] (int r)
             {
@@ -1637,16 +1694,29 @@ private:
             }));
     }
 
+    void commutaSeparacio()
+    {
+        separacioActiva = ! separacioActiva.load();
+        carpetaSongCreator().createDirectory();
+        carpetaSongCreator().getChildFile ("separa.txt").replaceWithText (separacioActiva ? "1" : "0");
+        actualitzaSeparador();
+        missatge = separacioActiva ? "Separació d'instruments encesa (les cançons noves en trauran la bateria i el baix)"_ca
+                                   : "Separació d'instruments apagada (anàlisi ràpida)"_ca;
+        if (separacioActiva) ofereixSeparar();
+        repaint();
+    }
+
     void comencaBaixada()
     {
-        const auto desti = fitxerModel();
+        const auto desti = potOnnx ? fitxerModelOnnx() : fitxerModel();
+        baixantA = desti;
         desti.getParentDirectory().createDirectory();
         const juce::File part (desti.getFullPathName() + ".part");
         part.deleteFile();
         oient = std::make_unique<OientBaixada>();
         oient->qui = this;
         percentBaixada = 0;
-        baixada = juce::URL (urlModel).downloadToFile (part, juce::URL::DownloadTaskOptions().withListener (oient.get()));
+        baixada = juce::URL (potOnnx ? urlModelOnnx : urlModel).downloadToFile (part, juce::URL::DownloadTaskOptions().withListener (oient.get()));
         if (baixada == nullptr) missatge = "No s'ha pogut començar a baixar el model (hi ha connexió?)"_ca;
         actualitzaSeparador();
         repaint();
@@ -1655,9 +1725,9 @@ private:
     void baixadaAcabada (bool bo)
     {
         baixada.reset();
-        const auto desti = fitxerModel();
+        const auto desti = baixantA;
         const juce::File part (desti.getFullPathName() + ".part");
-        if (! bo || part.getSize() < 50000000)
+        if (! bo || part.getSize() < (desti.getFileName() == nomModelOnnx ? 150000000 : 50000000))
         {
             part.deleteFile();
             missatge = "No s'ha pogut baixar el model. Mira la connexió i torna-ho a provar."_ca;
@@ -1906,6 +1976,8 @@ private:
     std::unique_ptr<juce::URL::DownloadTask> baixada;
     std::unique_ptr<OientBaixada> oient;
     int percentBaixada = -1;
+    juce::String darrerDispositiu;   // 1.37: amb què s'ha separat l'última cançó i quant ha trigat
+    juce::File baixantA;
     Boto btTreuDisc { "Treu-lo", std::nullopt, Boto::Estil::Secundari };
     Boto btCopia { "Copia el resultat del disc", std::nullopt, Boto::Estil::Secundari };
     Boto btReanalitzaDisc { "Torna a analitzar el disc", std::nullopt, Boto::Estil::Secundari };   // 1.36

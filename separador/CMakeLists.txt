@@ -44,3 +44,13 @@ if(MSVC)
 else()
     target_compile_options(MibaseSeparador PRIVATE -O3 -mavx2 -mfma -ffast-math -fno-finite-math-only -w)
 endif()
+
+# 1.37: ONNX Runtime amb DirectML (la targeta gràfica). Només a Windows: la CI hi posa el paquet NuGet a MIBASE_ORT_DIR
+# (Microsoft.ML.OnnxRuntime.DirectML, MIT) i MibaseSeparador.exe va amb onnxruntime.dll i DirectML.dll al costat.
+set(MIBASE_ORT_DIR "" CACHE PATH "Carpeta del paquet Microsoft.ML.OnnxRuntime.DirectML (desempaquetat)")
+if(WIN32 AND MIBASE_ORT_DIR)
+    target_include_directories(MibaseSeparador PRIVATE ${MIBASE_ORT_DIR}/build/native/include)
+    target_link_libraries(MibaseSeparador PRIVATE ${MIBASE_ORT_DIR}/runtimes/win-x64/native/onnxruntime.lib dxgi)
+    target_compile_definitions(MibaseSeparador PRIVATE MIBASE_ORT)
+    message(STATUS "MibaseSeparador amb ONNX Runtime + DirectML: ${MIBASE_ORT_DIR}")
+endif()

@@ -149,5 +149,27 @@ namespace
             for (auto& sc : a.seccions) if (sc.nom == "Pont") ++ponts;
             comprova (ponts <= 3, "no tot són ponts (" + std::to_string (ponts) + ")");
         });
+
+        prova ("1.37 Lector: estrofa i tornada amb els mateixos acords (només canvia la intensitat)", [=]
+        {
+            const std::vector<std::pair<int, bool>> igual { D, A, Bm, G, D, A, G, G };
+            const auto so = fes (11025.0, 118.0, {
+                { "Estrofa", igual, 0.45f, false, 1 }, { "Tornada", igual, 1.0f, true, 2 }, { "Estrofa", igual, 0.45f, false, 3 },
+                { "Tornada", igual, 1.0f, true, 4 }, { "C", c, 0.6f, false, 5 }, { "Tornada", igual, 1.0f, true, 6 } });
+            const auto a = lector::analitza (so.so.data(), so.so.size(), 11025.0);
+            comprova (a.correcte, "s'analitza");
+            if (! a.correcte) return;
+            std::printf ("      %s\n", lector::textEstructura (a).c_str());
+            int nomsBe = 0, mostres = 0;
+            for (auto& sc : a.seccions)
+                for (int k = sc.compasIni; k < sc.compasFi; ++k)
+                {
+                    const double t = lector::iniciDeCompas (a, k) + 0.2;
+                    if (t >= so.fi) continue;
+                    ++mostres;
+                    if (valorA (so.nomAt, t) == sc.nom) ++nomsBe;
+                }
+            comprova (nomsBe >= mostres * 7 / 10, "estrofa i tornada separades per la força: " + std::to_string (nomsBe) + " de " + std::to_string (mostres));
+        });
     }
 }

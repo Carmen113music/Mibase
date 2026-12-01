@@ -7,6 +7,8 @@
 #include <Eigen/Dense>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
+#include <stdexcept>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -44,6 +46,85 @@ static void reflect_padding(Eigen::MatrixXf &padded_mix,
             mix.block(0, N - 1 - i, 2, 1);
     }
 }
+
+// Mibase (1.37): la part final (màscara + iSTFT + suma de la branca temporal), separada perquè també la faci servir
+// la xarxa externa (ONNX Runtime). És el mateix codi que hi havia al final de model_inference.
+static void mibase_postprocessa(const struct demucscpp::demucs_model &model,
+                                struct demucscpp::demucs_segment_buffers &buffers,
+                                struct demucscpp::stft_buffers &stft_buf,
+                                Eigen::Tensor4dXf &x_4d, std::vector<Eigen::MatrixXf> &xt_3d)
+{
+    int nb_out_sources = model.is_4sources ? 4 : 6;
+    // If `cac` is True, `m` is actually a full spectrogram and `z` is ignored.
+    // undo complex-as-channels by splitting the 2nd dim of x_4d into (2, 2)
+    for (int source = 0; source < nb_out_sources; ++source)
+    {
+        Eigen::Tensor3dXcf x_target = Eigen::Tensor3dXcf(
+            2, buffers.x.dimension(1), buffers.x.dimension(2));
+
+        // in the CaC case, we're simply unstacking the complex
+        // spectrogram from the channel dimension
+        for (int i = 0; i < buffers.z.dimension(0); ++i)
+        {
+            // limiting to j-1 because we're dropping 2049 to 2048 bins
+            for (int j = 0; j < buffers.z.dimension(1) - 1; ++j)
+            {
+                for (int k = 0; k < buffers.z.dimension(2); ++k)
+                {
+                    // buffers.x(2*i, j, k) = buffers.z(i, j, k).real();
+                    // buffers.x(2*i + 1, j, k) = buffers.z(i, j, k).imag();
+                    x_target(i, j, k) =
+                        std::complex<float>(x_4d(source, 2 * i, j, k),
+                                            x_4d(source, 2 * i + 1, j, k));
+                }
+            }
+        }
+
+        // need to re-pad 2: 2 + le on spectrogram
+        // opposite of this
+        // buffers.z = stft_buf.spec.slice(Eigen::array<int, 3>{0, 0, 2},
+        //         Eigen::array<int, 3>{2, (int)stft_buf.spec.dimension(1),
+        //         (int)stft_buf.spec.dimension(2) - 4});
+        // Add padding to spectrogram
+
+        Eigen::array<std::pair<int, int>, 3> paddings = {
+            std::make_pair(0, 0), std::make_pair(0, 1), std::make_pair(2, 2)};
+        Eigen::Tensor3dXcf x_target_padded =
+            x_target.pad(paddings, std::complex<float>(0.0f, 0.0f));
+
+        stft_buf.spec = x_target_padded;
+
+        demucscpp::istft(stft_buf);
+
+        // now we have waveform from istft(x), the frequency branch
+        // that we need to sum with xt, the time branch
+        Eigen::MatrixXf padded_waveform = stft_buf.waveform;
+
+        // undo the reflect pad 1d by copying padded_mix into mix
+        // from range buffers.pad:buffers.pad + buffers.segment_samples
+        Eigen::MatrixXf unpadded_waveform =
+            padded_waveform.block(0, buffers.pad, 2, buffers.segment_samples);
+
+        // sum with xt
+        // choose a different source to sum with in case
+        // they're in different orders...
+        unpadded_waveform += xt_3d[source];
+
+
+        // copy target waveform into all 4 dims of targets_out
+        for (int j = 0; j < 2; ++j)
+        {
+            for (int k = 0; k < buffers.mix.cols(); ++k)
+            {
+                buffers.targets_out(source, j, k) = unpadded_waveform(j, k);
+            }
+        }
+    }
+}
+
+std::function<bool(const Eigen::MatrixXf &, const Eigen::Tensor3dXf &, Eigen::Tensor4dXf &,
+                   std::vector<Eigen::MatrixXf> &)>
+    demucscpp::xarxa_externa;
 
 void demucscpp::model_inference(
     const struct demucscpp::demucs_model &model,
@@ -112,6 +193,18 @@ void demucscpp::model_inference(
     //  x = (x - mean) / (1e-5 + std)
 
     // Compute mean and standard deviation using Eigen
+    // Mibase (1.37): si hi ha una xarxa externa (ONNX Runtime, amb la targeta gràfica), fa ella la xarxa.
+    if (demucscpp::xarxa_externa)
+    {
+        const int nb = model.is_4sources ? 4 : 6;
+        Eigen::Tensor4dXf x_4d(nb, 4, buffers.x.dimension(1), buffers.x.dimension(2));
+        std::vector<Eigen::MatrixXf> xt_3d((size_t)nb, Eigen::MatrixXf(2, buffers.mix.cols()));
+        if (!demucscpp::xarxa_externa(buffers.mix, buffers.x, x_4d, xt_3d))
+            throw std::runtime_error("La xarxa externa ha fallat");
+        mibase_postprocessa(model, buffers, stft_buf, x_4d, xt_3d);
+        return;
+    }
+
     Eigen::Tensor<float, 0> mean_tensor = buffers.x.mean();
     float mean = mean_tensor(0);
     float variance = demucscpp::calculate_variance(buffers.x, mean);
@@ -404,74 +497,7 @@ void demucscpp::model_inference(
         }
     }
 
-    // If `cac` is True, `m` is actually a full spectrogram and `z` is ignored.
-    // undo complex-as-channels by splitting the 2nd dim of x_4d into (2, 2)
-    for (int source = 0; source < nb_out_sources; ++source)
-    {
-        Eigen::Tensor3dXcf x_target = Eigen::Tensor3dXcf(
-            2, buffers.x.dimension(1), buffers.x.dimension(2));
-
-        // in the CaC case, we're simply unstacking the complex
-        // spectrogram from the channel dimension
-        for (int i = 0; i < buffers.z.dimension(0); ++i)
-        {
-            // limiting to j-1 because we're dropping 2049 to 2048 bins
-            for (int j = 0; j < buffers.z.dimension(1) - 1; ++j)
-            {
-                for (int k = 0; k < buffers.z.dimension(2); ++k)
-                {
-                    // buffers.x(2*i, j, k) = buffers.z(i, j, k).real();
-                    // buffers.x(2*i + 1, j, k) = buffers.z(i, j, k).imag();
-                    x_target(i, j, k) =
-                        std::complex<float>(x_4d(source, 2 * i, j, k),
-                                            x_4d(source, 2 * i + 1, j, k));
-                }
-            }
-        }
-
-        // need to re-pad 2: 2 + le on spectrogram
-        // opposite of this
-        // buffers.z = stft_buf.spec.slice(Eigen::array<int, 3>{0, 0, 2},
-        //         Eigen::array<int, 3>{2, (int)stft_buf.spec.dimension(1),
-        //         (int)stft_buf.spec.dimension(2) - 4});
-        // Add padding to spectrogram
-
-        Eigen::array<std::pair<int, int>, 3> paddings = {
-            std::make_pair(0, 0), std::make_pair(0, 1), std::make_pair(2, 2)};
-        Eigen::Tensor3dXcf x_target_padded =
-            x_target.pad(paddings, std::complex<float>(0.0f, 0.0f));
-
-        stft_buf.spec = x_target_padded;
-
-        demucscpp::istft(stft_buf);
-
-        // now we have waveform from istft(x), the frequency branch
-        // that we need to sum with xt, the time branch
-        Eigen::MatrixXf padded_waveform = stft_buf.waveform;
-
-        // undo the reflect pad 1d by copying padded_mix into mix
-        // from range buffers.pad:buffers.pad + buffers.segment_samples
-        Eigen::MatrixXf unpadded_waveform =
-            padded_waveform.block(0, buffers.pad, 2, buffers.segment_samples);
-
-        // sum with xt
-        // choose a different source to sum with in case
-        // they're in different orders...
-        unpadded_waveform += xt_3d[source];
-
-        ss << "mix: " << buffers.mix.rows() << ", " << buffers.mix.cols();
-        cb(current_progress + segment_progress, ss.str());
-        ss.str("");
-
-        // copy target waveform into all 4 dims of targets_out
-        for (int j = 0; j < 2; ++j)
-        {
-            for (int k = 0; k < buffers.mix.cols(); ++k)
-            {
-                buffers.targets_out(source, j, k) = unpadded_waveform(j, k);
-            }
-        }
-    }
+    mibase_postprocessa(model, buffers, stft_buf, x_4d, xt_3d);
 }
 
 void demucscpp_v3::model_v3_inference(

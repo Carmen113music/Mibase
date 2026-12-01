@@ -772,7 +772,8 @@ namespace mibase::lector
                 for (int t = 0; t < 3; ++t) dt += std::abs (p.timbre[(size_t) t] - q.timbre[(size_t) t]);
                 const double de = std::abs (p.energia - q.energia);
                 // al quadrat: dues frases que comparteixen 3 acords de 4 (estrofa i tornada sovint) no són la mateixa
-                return 0.6 * acords * acords + 0.25 * (1.0 - std::min (1.0, 2.5 * de)) + 0.15 * (1.0 - std::min (1.0, 3.0 * dt));
+                // 1.37: la intensitat pesa més (en Roger: l'estrofa, el pont i la tornada es distingeixen sobretot per la força)
+                return 0.5 * acords * acords + 0.35 * (1.0 - std::min (1.0, 3.0 * de)) + 0.15 * (1.0 - std::min (1.0, 3.0 * dt));
             };
             // On comencen les frases: el desplaçament (0–3 compassos) amb què les frases es repeteixen més
             int millorO = 0;

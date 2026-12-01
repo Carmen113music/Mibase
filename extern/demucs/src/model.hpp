@@ -659,6 +659,14 @@ Eigen::Tensor3dXf demucs_inference(const struct demucs_model &model,
                                    const Eigen::MatrixXf &full_audio,
                                    ProgressCallback cb);
 
+// Mibase (1.37): si s'hi posa una funció, la xarxa (codificadors, transformer i descodificadors) la fa ella
+// (ONNX Runtime). Rep la barreja del segment (2 × mostres) i l'espectrograma complex-com-a-canals (4 × 2048 × trames),
+// tots dos sense normalitzar, i ha d'omplir x_4d (fonts × 4 × 2048 × trames) i xt_3d (fonts × 2 × mostres), ja
+// desnormalitzats (com els dona la xarxa abans de la màscara). Torna false si falla.
+extern std::function<bool(const Eigen::MatrixXf &, const Eigen::Tensor3dXf &, Eigen::Tensor4dXf &,
+                          std::vector<Eigen::MatrixXf> &)>
+    xarxa_externa;
+
 void model_inference(const struct demucs_model &model,
                      struct demucscpp::demucs_segment_buffers &buffers,
                      struct demucscpp::stft_buffers &stft_buf,
