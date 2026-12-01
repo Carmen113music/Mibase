@@ -538,6 +538,8 @@ namespace mibase::lector
                 const double midi = 69.0 + 12.0 * std::log2 (f / 440.0);
                 pc[(size_t) k] = (((int) std::lround (midi)) % 12 + 12) % 12;
                 pes[(size_t) k] = (float) std::max (0.0, 1.0 - 2.0 * std::abs (midi - std::round (midi)));
+                // 1.36: la veu (melodia) sol anar per sobre dels acords: els aguts compten menys
+                if (f > 450.0) pes[(size_t) k] *= (float) std::max (0.35, 1.0 - 0.65 * std::log2 (f / 450.0) / 2.0);
             }
             const int kB = (int) (200.0 * nC / fs), kM = (int) (2000.0 * nC / fs);
             for (int t = 0; t < numC; ++t)
@@ -630,7 +632,7 @@ namespace mibase::lector
             {
                 double dot = 0.0;
                 for (int j = 0; j < 12; ++j) dot += cn[(size_t) j] * pl[(size_t) q][(size_t) j];
-                if (bMax > 0.0) dot += 0.08 * b[(size_t) (q % 12)] / bMax;
+                if (bMax > 0.0) dot += 0.12 * b[(size_t) (q % 12)] / bMax;   // 1.36: el baix pesa més (abans 0,08)
                 punt[(size_t) m][(size_t) q] = dot;
             }
         }
@@ -768,7 +770,8 @@ namespace mibase::lector
                 double dt = 0.0;
                 for (int t = 0; t < 3; ++t) dt += std::abs (p.timbre[(size_t) t] - q.timbre[(size_t) t]);
                 const double de = std::abs (p.energia - q.energia);
-                return 0.6 * acords + 0.25 * (1.0 - std::min (1.0, 2.5 * de)) + 0.15 * (1.0 - std::min (1.0, 3.0 * dt));
+                // al quadrat: dues frases que comparteixen 3 acords de 4 (estrofa i tornada sovint) no són la mateixa
+                return 0.6 * acords * acords + 0.25 * (1.0 - std::min (1.0, 2.5 * de)) + 0.15 * (1.0 - std::min (1.0, 3.0 * dt));
             };
             // On comencen les frases: el desplaçament (0–3 compassos) amb què les frases es repeteixen més
             int millorO = 0;
@@ -788,23 +791,38 @@ namespace mibase::lector
             }
             auto frases = fesFrases (millorO);
 
-            // Grups: una frase va al grup amb què s'assembla més (mitjana), si s'hi assembla prou
-            std::vector<int> grupDe (frases.size(), -1);
-            int grups = 0;
-            for (size_t x = 0; x < frases.size(); ++x)
+            // Grups (agrupament jeràrquic per mitjanes): s'ajunten els dos grups que més s'assemblen, mentre la
+            // semblança mitjana sigui prou alta. No depèn de l'ordre de les frases (més estable que anar-les posant d'una en una).
+            std::vector<int> grupDe (frases.size());
             {
-                int millor = -1;
-                double ms = 0.0;
-                for (int g = 0; g < grups; ++g)
+                const size_t nf = frases.size();
+                std::vector<std::vector<double>> S (nf, std::vector<double> (nf, 1.0));
+                for (size_t x = 0; x < nf; ++x)
+                    for (size_t y = x + 1; y < nf; ++y) S[x][y] = S[y][x] = sembla (frases[x], frases[y]);
+                std::vector<std::vector<size_t>> clusters;
+                for (size_t x = 0; x < nf; ++x) clusters.push_back ({ x });
+                for (;;)
                 {
-                    double s2 = 0.0;
-                    int q = 0;
-                    for (size_t y = 0; y < x; ++y) if (grupDe[y] == g) { s2 += sembla (frases[x], frases[y]); ++q; }
-                    s2 /= std::max (1, q);
-                    if (s2 > ms) { ms = s2; millor = g; }
+                    double millor = 0.0;
+                    size_t ca = 0, cb = 0;
+                    for (size_t p1 = 0; p1 < clusters.size(); ++p1)
+                        for (size_t p2 = p1 + 1; p2 < clusters.size(); ++p2)
+                        {
+                            double m = 0.0;
+                            for (auto x : clusters[p1]) for (auto y : clusters[p2]) m += S[x][y];
+                            m /= (double) (clusters[p1].size() * clusters[p2].size());
+                            if (m > millor) { millor = m; ca = p1; cb = p2; }
+                        }
+                    if (millor < 0.66) break;
+                    clusters[ca].insert (clusters[ca].end(), clusters[cb].begin(), clusters[cb].end());
+                    clusters.erase (clusters.begin() + (long) cb);
                 }
-                grupDe[x] = (millor >= 0 && ms >= 0.66) ? millor : grups++;
+                // numerats per ordre d'aparició
+                std::sort (clusters.begin(), clusters.end(), [] (const auto& p1, const auto& p2) { return *std::min_element (p1.begin(), p1.end()) < *std::min_element (p2.begin(), p2.end()); });
+                for (size_t c = 0; c < clusters.size(); ++c) for (auto x : clusters[c]) grupDe[x] = (int) c;
             }
+            int grups = 0;
+            for (int g : grupDe) grups = std::max (grups, g + 1);
 
             // Intro i final: les primeres (o últimes) frases que són del mateix grup que altres però molt més fluixes
             // (la intro que fa els acords de l'estrofa o de la tornada sense bateria) van a part.
@@ -851,16 +869,17 @@ namespace mibase::lector
                         if (seq[k].grup == y) ++ny;
                         if (k + 1 < seq.size() && seq[k].grup == x && seq[k + 1].grup == y) ++xy;
                     }
-                    // la x sempre va seguida de la y i la y sempre ve de la x (la x pot quedar sola al final de la cançó)
-                    const bool xFinal = seq.back().grup == x;
-                    if (xy >= 2 && xy == ny && (xy == nx || (xFinal && xy == nx - 1)) && seq[i + 1].fi - seq[i].ini <= 16)
+                    // la x sempre va seguida de la y i la y sempre ve de la x
+                    // (o gairebé sempre: una intro o un final poden fer només una de les dues frases)
+                    const bool quasiSempre = xy * 4 >= std::max (nx, ny) * 3;
+                    if (xy >= 2 && quasiSempre && seq[i + 1].fi - seq[i].ini <= 16)
                     {
                         const int nou = grups++;
                         std::vector<Unitat> r;
                         for (size_t k = 0; k < seq.size(); ++k)
                         {
                             if (k + 1 < seq.size() && seq[k].grup == x && seq[k + 1].grup == y) { r.push_back ({ seq[k].ini, seq[k + 1].fi, nou }); ++k; }
-                            else r.push_back ({ seq[k].ini, seq[k].fi, seq[k].grup == x ? nou : seq[k].grup });
+                            else r.push_back ({ seq[k].ini, seq[k].fi, seq[k].grup });
                         }
                         seq.swap (r);
                         canvi = true;

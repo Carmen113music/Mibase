@@ -102,16 +102,22 @@ namespace
         const std::vector<std::pair<int, bool>> pont { G, A, G, A };
         const std::vector<std::pair<int, bool>> c { Fsm, G, D, D };
 
-        prova ("1.36 Lector amb una cançó «de veritat»: acords (amb C#m i F#) i estructura", [=]
+        for (int variant = 0; variant < 3; ++variant)
+        prova (("1.36 Lector amb una cançó «de veritat» (variant " + std::to_string (variant + 1) + "): acords (amb C#m i F#) i estructura").c_str(), [=]
         {
-            const auto so = fes (11025.0, 120.0, {
-                { "Intro", tornada, 0.55f, false, 1 }, { "Estrofa", estrofa, 0.6f, false, 2 }, { "Pont", pont, 0.75f, false, 3 },
-                { "Tornada", tornada, 1.0f, true, 4 }, { "Estrofa", estrofa, 0.65f, false, 5 }, { "Pont", pont, 0.75f, false, 6 },
-                { "Tornada", tornada, 1.0f, true, 7 }, { "C", c, 0.7f, false, 8 }, { "Tornada", tornada, 1.0f, true, 9 } });
-            const auto a = lector::analitza (so.so.data(), so.so.size(), 11025.0);
+            // tres variants (veu diferent, tempo i freqüència de mostreig diferents) perquè no depengui de la sort
+            const double fsV = variant == 1 ? 22050.0 : 11025.0, bpmV = variant == 2 ? 132.0 : 120.0;
+            const unsigned k = (unsigned) variant * 11;
+            auto so = fes (fsV, bpmV, {
+                { "Intro", tornada, 0.55f, false, 1 + k }, { "Estrofa", estrofa, 0.6f, false, 2 + k }, { "Pont", pont, 0.75f, false, 3 + k },
+                { "Tornada", tornada, 1.0f, true, 4 + k }, { "Estrofa", estrofa, 0.65f, false, 5 + k }, { "Pont", pont, 0.75f, false, 6 + k },
+                { "Tornada", tornada, 1.0f, true, 7 + k }, { "C", c, 0.7f, false, 8 + k }, { "Tornada", tornada, 1.0f, true, 9 + k } });
+            double fsA = fsV;
+            if (fsV > 12000.0) so.so = lector::redueix (so.so.data(), so.so.size(), fsV, fsA);
+            const auto a = lector::analitza (so.so.data(), so.so.size(), fsA);
             comprova (a.correcte, "s'analitza");
             if (! a.correcte) return;
-            std::printf ("      %.1f bpm, %s\n      %s\n", a.bpm, lector::nomTonalitat (a.to, a.menor).c_str(), lector::textEstructura (a).c_str());
+            std::printf ("      %.1f bpm, %s, primer compàs %.3f s\n      %s\n", a.bpm, lector::nomTonalitat (a.to, a.menor).c_str(), a.iniciCompas, lector::textEstructura (a).c_str());
             comprova (a.to == 2 && ! a.menor, "Re major");
             // acords per temps (cada mig compàs de l'anàlisi)
             int bons = 0, total = 0, foraTon = 0, foraTonBons = 0;
