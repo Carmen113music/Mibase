@@ -111,7 +111,7 @@ namespace mibase::lector
             const int numM = (int) punt.size();
             std::vector<int> cami ((size_t) numM);
             if (numM == 0) return cami;
-            const double canvi = 0.06;
+            const double canvi = 0.05;   // 1.36: abans 0,06 (ajuntava acords curts amb el del costat)
             std::vector<std::array<double, 24>> v ((size_t) numM);
             std::vector<std::array<int, 24>> d ((size_t) numM);
             for (int q = 0; q < 24; ++q) v[0][(size_t) q] = punt[0][(size_t) q] + extra (0, q);
@@ -280,7 +280,7 @@ namespace mibase::lector
         if (! a.correcte || a.puntsMig.empty()) return;
         auto cami = viterbiAcords (a.puntsMig, [&] (int m, int q)
         {
-            double e = diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.025 : 0.0;
+            double e = diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0;
             if ((size_t) m < baixPerMig.size() && baixPerMig[(size_t) m] >= 0)
             {
                 const int rel = ((baixPerMig[(size_t) m] - q % 12) % 12 + 12) % 12;
@@ -685,7 +685,7 @@ namespace mibase::lector
             a.seguretatTon = (float) std::clamp ((cands[0].p - cands[1].p) * 6.0 + 0.3, 0.0, 1.0);
         }
         // Es repeteix el Viterbi amb una mica de preferència pels acords de la tonalitat.
-        cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.025 : 0.0; });
+        cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0; });
 
         // ---- 8. Acords (ajuntant els iguals seguits; els mitjos compassos en silenci no en tenen) ----
         construeixAcords (a, cami);
@@ -723,171 +723,246 @@ namespace mibase::lector
             }
         }
 
-        // ---- 10. Estructura: semblança entre compassos, canvis de part i parts iguals ----
+        // ---- 10. Estructura per frases (1.36) ----
+        // Les cançons van per frases de 4 compassos. Es comparen frases (sobretot pels acords, i també per l'energia
+        // i el timbre: la segona estrofa té una altra lletra però els mateixos acords), les iguals reben la mateixa
+        // lletra i les seguides amb la mateixa lletra fan una sola part.
         {
             const int N = numCompassos;
-            auto sembla = [&] (int i, int j)
-            {
-                double dc = 0.0;
-                for (int k = 0; k < 12; ++k) dc += carac[(size_t) i][(size_t) k] * carac[(size_t) j][(size_t) k];
-                double dt = 0.0;
-                for (int k = 12; k < 15; ++k) dt += std::abs (carac[(size_t) i][(size_t) k] - carac[(size_t) j][(size_t) k]);
-                const double de = std::abs (carac[(size_t) i][15] - carac[(size_t) j][15]);
-                return dc - 1.2 * dt - 1.0 * de;   // 1 = iguals
-            };
-            std::vector<std::vector<float>> S ((size_t) N, std::vector<float> ((size_t) N));
-            for (int i = 0; i < N; ++i)
-                for (int j = i; j < N; ++j)
-                    S[(size_t) i][(size_t) j] = S[(size_t) j][(size_t) i] = (float) sembla (i, j);
-
-            // Novetat amb un nucli de tauler d'escacs de 4+4 compassos.
+            std::vector<int> tok ((size_t) N * 2, -1);   // l'acord de cada mig compàs
+            for (auto& ac : a.acords)
+                for (double c = ac.compas; c < ac.compas + ac.durada - 1e-6; c += 0.5)
+                {
+                    const size_t m = (size_t) std::lround (c * 2.0);
+                    if (m < tok.size()) tok[m] = ac.arrel + (ac.menor ? 12 : 0);
+                }
             const int L = 4;
-            std::vector<double> nov ((size_t) N + 1, 0.0);
-            for (int b = 1; b < N; ++b)
+            struct Frase { int ini; double acordsIguals = 0; double energia = 0; std::array<double, 3> timbre {}; };
+            auto fesFrases = [&] (int o)
             {
-                double s = 0.0;
-                int q = 0;
-                for (int i = std::max (0, b - L); i < std::min (N, b + L); ++i)
-                    for (int j = std::max (0, b - L); j < std::min (N, b + L); ++j)
+                std::vector<Frase> f;
+                for (int b = o; b + L <= N; b += L)
+                {
+                    Frase x;
+                    x.ini = b;
+                    for (int k = b; k < b + L; ++k)
                     {
-                        if (i == j) continue;
-                        const bool mateixCostat = (i < b) == (j < b);
-                        s += mateixCostat ? S[(size_t) i][(size_t) j] : -S[(size_t) i][(size_t) j];
-                        ++q;
+                        x.energia += a.energiaCompas[(size_t) k] / L;
+                        for (int t = 0; t < 3; ++t) x.timbre[(size_t) t] += carac[(size_t) k][(size_t) (12 + t)] / L;
                     }
-                nov[(size_t) b] = q > 0 ? s / q : 0.0;
-            }
-            // Pics: màxims locals clars, separats almenys 4 compassos, preferint els múltiples de 4.
-            std::vector<double> ordenat (nov.begin() + 1, nov.begin() + N);
-            std::sort (ordenat.begin(), ordenat.end());
-            const double llindar = std::max (0.05, ordenat[(size_t) (ordenat.size() * 3 / 4)]);
-            std::vector<int> candidats;
-            for (int b = 2; b <= N - 2; ++b)
-                if (nov[(size_t) b] >= llindar && nov[(size_t) b] >= nov[(size_t) b - 1] && nov[(size_t) b] >= nov[(size_t) b + 1])
-                    candidats.push_back (b);
-            std::sort (candidats.begin(), candidats.end(), [&] (int p, int q)
-            {
-                const double bp = nov[(size_t) p] * (p % 4 == 0 ? 1.15 : 1.0), bq = nov[(size_t) q] * (q % 4 == 0 ? 1.15 : 1.0);
-                return bp > bq;
-            });
-            std::vector<int> limits;
-            for (int c : candidats)
-            {
-                bool lluny = c >= 2 && N - c >= 2;
-                for (int l : limits) lluny = lluny && std::abs (l - c) >= 4;
-                if (lluny) limits.push_back (c);
-            }
-            limits.push_back (0);
-            limits.push_back (N);
-            std::sort (limits.begin(), limits.end());
-            limits.erase (std::unique (limits.begin(), limits.end()), limits.end());
-
-            // Les parts iguals: es comparen compàs a compàs (alineades a l'inici) i es fa la mitjana.
-            struct Tros { int ini, fi; int grup = -1; double energia = 0.0; };
-            std::vector<Tros> trossos;
-            for (size_t i = 0; i + 1 < limits.size(); ++i)
-            {
-                Tros t { limits[i], limits[i + 1] };
-                for (int k = t.ini; k < t.fi; ++k) t.energia += a.energiaCompas[(size_t) k];
-                t.energia /= (t.fi - t.ini);
-                trossos.push_back (t);
-            }
-            auto semblaTros = [&] (const Tros& p, const Tros& q)
-            {
-                const int lp = p.fi - p.ini, lq = q.fi - q.ini;
-                const int l = std::min (lp, lq);
-                double s = 0.0;
-                for (int k = 0; k < l; ++k) s += S[(size_t) (p.ini + k)][(size_t) (q.ini + k)];
-                s /= l;
-                const double proporcio = (double) l / std::max (lp, lq);
-                return s - 0.25 * (1.0 - proporcio);
+                    f.push_back (x);
+                }
+                return f;
             };
+            auto sembla = [&] (const Frase& p, const Frase& q)
+            {
+                int iguals = 0, sabuts = 0;
+                for (int m = 0; m < L * 2; ++m)
+                {
+                    const int x = tok[(size_t) (p.ini * 2 + m)], y = tok[(size_t) (q.ini * 2 + m)];
+                    if (x < 0 && y < 0) continue;
+                    ++sabuts;
+                    if (x == y) ++iguals;
+                }
+                const double acords = sabuts > 0 ? (double) iguals / sabuts : 1.0;
+                double dt = 0.0;
+                for (int t = 0; t < 3; ++t) dt += std::abs (p.timbre[(size_t) t] - q.timbre[(size_t) t]);
+                const double de = std::abs (p.energia - q.energia);
+                return 0.6 * acords + 0.25 * (1.0 - std::min (1.0, 2.5 * de)) + 0.15 * (1.0 - std::min (1.0, 3.0 * dt));
+            };
+            // On comencen les frases: el desplaçament (0–3 compassos) amb què les frases es repeteixen més
+            int millorO = 0;
+            double millorP = -1.0;
+            for (int o = 0; o < L && N - o >= 2 * L; ++o)
+            {
+                const auto f = fesFrases (o);
+                double p = 0.0;
+                for (size_t x = 0; x < f.size(); ++x)
+                {
+                    double mx = 0.0;
+                    for (size_t y = 0; y < f.size(); ++y) if (x != y) mx = std::max (mx, sembla (f[x], f[y]));
+                    p += mx;
+                }
+                p /= std::max<size_t> (1, f.size());
+                if (p > millorP + 0.02) { millorP = p; millorO = o; }
+            }
+            auto frases = fesFrases (millorO);
+
+            // Grups: una frase va al grup amb què s'assembla més (mitjana), si s'hi assembla prou
+            std::vector<int> grupDe (frases.size(), -1);
             int grups = 0;
-            std::vector<int> representant;
-            for (auto& t : trossos)
+            for (size_t x = 0; x < frases.size(); ++x)
             {
                 int millor = -1;
                 double ms = 0.0;
                 for (int g = 0; g < grups; ++g)
                 {
-                    double s = 0.0;
+                    double s2 = 0.0;
                     int q = 0;
-                    for (auto& u : trossos) if (u.grup == g) { s += semblaTros (t, u); ++q; }
-                    s /= std::max (1, q);
-                    if (s > ms) { ms = s; millor = g; }
+                    for (size_t y = 0; y < x; ++y) if (grupDe[y] == g) { s2 += sembla (frases[x], frases[y]); ++q; }
+                    s2 /= std::max (1, q);
+                    if (s2 > ms) { ms = s2; millor = g; }
                 }
-                if (millor >= 0 && ms > 0.62) t.grup = millor;
-                else t.grup = grups++;
+                grupDe[x] = (millor >= 0 && ms >= 0.66) ? millor : grups++;
             }
-            // Dos trossos seguits del mateix grup són una sola part (es tornen a ajuntar).
-            std::vector<Tros> parts;
-            for (auto& t : trossos)
+
+            // Intro i final: les primeres (o últimes) frases que són del mateix grup que altres però molt més fluixes
+            // (la intro que fa els acords de l'estrofa o de la tornada sense bateria) van a part.
             {
-                if (! parts.empty() && parts.back().grup == t.grup)
+                auto energiaGrup = [&] (int g, size_t sense0, size_t sense1)
                 {
-                    auto& p = parts.back();
-                    p.energia = (p.energia * (p.fi - p.ini) + t.energia * (t.fi - t.ini)) / (t.fi - p.ini);
-                    p.fi = t.fi;
+                    double e = 0.0;
+                    int q = 0;
+                    for (size_t y = 0; y < frases.size(); ++y) if (grupDe[y] == g && (y < sense0 || y >= sense1)) { e += frases[y].energia; ++q; }
+                    return q > 0 ? e / q : -1.0;
+                };
+                size_t k = 0;
+                while (k + 2 < frases.size() && k < 2)
+                {
+                    const double eg = energiaGrup (grupDe[k], 0, k + 1);
+                    if (eg < 0.0 || frases[k].energia > eg - 0.12) break;
+                    ++k;
                 }
-                else parts.push_back (t);
+                for (size_t y = 0; y < k; ++y) grupDe[y] = -3;
+                size_t f = frases.size();
+                while (f > k + 2 && frases.size() - f < 2)
+                {
+                    const double eg = energiaGrup (grupDe[f - 1], f - 1, frases.size());
+                    if (eg < 0.0 || frases[f - 1].energia > eg - 0.12) break;
+                    --f;
+                }
+                for (size_t y = f; y < frases.size(); ++y) grupDe[y] = -4;
             }
-            // Lletres en ordre d'aparició.
+            // Les parts de 8 compassos són dues frases diferents que sempre van juntes («X Y»): s'ajunten en un sol grup.
+            struct Unitat { int ini, fi, grup; };
+            std::vector<Unitat> seq;
+            for (size_t x = 0; x < frases.size(); ++x) seq.push_back ({ frases[x].ini, frases[x].ini + L, grupDe[x] });
+            for (bool canvi = true; canvi;)
+            {
+                canvi = false;
+                for (size_t i = 0; i + 1 < seq.size() && ! canvi; ++i)
+                {
+                    const int x = seq[i].grup, y = seq[i + 1].grup;
+                    if (x == y || x < 0 || y < 0) continue;
+                    int nx = 0, ny = 0, xy = 0;
+                    for (size_t k = 0; k < seq.size(); ++k)
+                    {
+                        if (seq[k].grup == x) ++nx;
+                        if (seq[k].grup == y) ++ny;
+                        if (k + 1 < seq.size() && seq[k].grup == x && seq[k + 1].grup == y) ++xy;
+                    }
+                    // la x sempre va seguida de la y i la y sempre ve de la x (la x pot quedar sola al final de la cançó)
+                    const bool xFinal = seq.back().grup == x;
+                    if (xy >= 2 && xy == ny && (xy == nx || (xFinal && xy == nx - 1)) && seq[i + 1].fi - seq[i].ini <= 16)
+                    {
+                        const int nou = grups++;
+                        std::vector<Unitat> r;
+                        for (size_t k = 0; k < seq.size(); ++k)
+                        {
+                            if (k + 1 < seq.size() && seq[k].grup == x && seq[k + 1].grup == y) { r.push_back ({ seq[k].ini, seq[k + 1].fi, nou }); ++k; }
+                            else r.push_back ({ seq[k].ini, seq[k].fi, seq[k].grup == x ? nou : seq[k].grup });
+                        }
+                        seq.swap (r);
+                        canvi = true;
+                    }
+                }
+            }
+
+            // Les parts: les unitats seguides del mateix grup; el que hi ha abans de la primera frase, una part a part
+            struct Tros { int ini, fi; int grup = -1; double energia = 0.0; };
+            std::vector<Tros> parts;
+            if (millorO > 0) parts.push_back ({ 0, millorO, -2, 0.0 });   // grup propi (-2): el compàs o compassos d'entrada
+            for (auto& u : seq)
+            {
+                if (! parts.empty() && parts.back().grup == u.grup) parts.back().fi = u.fi;
+                else parts.push_back ({ u.ini, u.fi, u.grup, 0.0 });
+            }
+            if (parts.empty()) parts.push_back ({ 0, N, 0, 0.0 });
+            parts.back().fi = N;   // els compassos que sobren al final, amb l'última part
+            for (auto& p : parts)
+            {
+                for (int k = p.ini; k < p.fi; ++k) p.energia += a.energiaCompas[(size_t) k];
+                p.energia /= std::max (1, p.fi - p.ini);
+            }
+
+            // Lletres en ordre d'aparició
             std::map<int, char> lletra;
             for (auto& p : parts) if (! lletra.count (p.grup)) lletra[p.grup] = (char) ('A' + (int) lletra.size());
 
-            // Noms suposats.
+            // Noms suposats
             std::map<int, int> vegades;
             std::map<int, double> energia;
-            std::map<int, int> primeraVegada;
-            for (size_t i = 0; i < parts.size(); ++i)
+            std::map<int, int> primeraVegada, compassos;
+            for (size_t k = 0; k < parts.size(); ++k)
             {
-                ++vegades[parts[i].grup];
-                energia[parts[i].grup] += parts[i].energia;
-                if (! primeraVegada.count (parts[i].grup)) primeraVegada[parts[i].grup] = (int) i;
+                const int g = parts[k].grup;
+                ++vegades[g];
+                energia[g] += parts[k].energia * (parts[k].fi - parts[k].ini);
+                compassos[g] += parts[k].fi - parts[k].ini;
+                if (! primeraVegada.count (g)) primeraVegada[g] = (int) k;
             }
-            for (auto& [g, e] : energia) e /= vegades[g];
-            // Un grup que només surt al principi i al final és la intro i el final (s'assemblen sovint), no una estrofa.
-            std::set<int> extrems;
-            if (parts.size() > 2 && parts.front().grup == parts.back().grup && vegades[parts.front().grup] == 2) extrems.insert (parts.front().grup);
+            for (auto& [g, e] : energia) e /= std::max (1, compassos[g]);
+            const int nParts = (int) parts.size();
+            // Tornada: es repeteix i és la que té més energia (si empaten, la que més compassos ocupa)
             int tornada = -1;
             for (auto& [g, v] : vegades)
             {
-                if (v < 2 || extrems.count (g)) continue;
-                const bool esIntro = primeraVegada[g] == 0 && parts.size() > 2;
-                if (esIntro && vegades.size() > 2) continue;
-                if (tornada < 0 || energia[g] > energia[tornada] + 0.02 || (std::abs (energia[g] - energia[tornada]) <= 0.02 && v > vegades[tornada]))
+                if (v < 2 || g < 0) continue;
+                if (v == 2 && nParts > 2 && parts.front().grup == g && parts.back().grup == g) continue;
+                if (tornada < 0 || energia[g] > energia[tornada] + 0.03 || (std::abs (energia[g] - energia[tornada]) <= 0.03 && compassos[g] > compassos[tornada]))
                     tornada = g;
             }
+            // Estrofa: es repeteix, no és la tornada i surt abans
             int estrofa = -1;
             for (auto& [g, v] : vegades)
             {
-                if (v < 2 || g == tornada || extrems.count (g)) continue;
+                if (v < 2 || g == tornada || g < 0) continue;
+                if (v == 2 && nParts > 2 && parts.front().grup == g && parts.back().grup == g) continue;   // intro i final iguals
                 if (estrofa < 0 || primeraVegada[g] < primeraVegada[estrofa]) estrofa = g;
             }
-            std::map<int, std::string> nomGrup;
-            for (size_t i = 0; i < parts.size(); ++i)
+            // Pont (pre-tornada): es repeteix i sol anar just abans de la tornada
+            int pont = -1;
+            for (auto& [g, v] : vegades)
             {
-                const int g = parts[i].grup;
+                if (v < 2 || g == tornada || g == estrofa || g < 0) continue;
+                int abans = 0;
+                for (int k = 0; k + 1 < nParts; ++k) if (parts[(size_t) k].grup == g && parts[(size_t) k + 1].grup == tornada) ++abans;
+                if (abans * 2 >= v && (pont < 0 || abans > 0)) pont = g;
+            }
+            const int primeraTornada = tornada >= 0 ? primeraVegada[tornada] : nParts;
+            int ultimaTornada = -1;
+            for (int k = 0; k < nParts; ++k) if (parts[(size_t) k].grup == tornada) ultimaTornada = k;
+            std::map<int, std::string> nomGrup;
+            for (int k = 0; k < nParts; ++k)
+            {
+                const int g = parts[(size_t) k].grup;
                 std::string nom;
-                if (g == tornada) nom = "Tornada";
+                const int llarg = parts[(size_t) k].fi - parts[(size_t) k].ini;
+                const bool tornadaFluixa = g == tornada && vegades[g] > 1
+                                           && (llarg * vegades[g] < compassos[g] || parts[(size_t) k].energia < energia[tornada] - 0.05);
+                const bool comLaPrimera = k > 0 && g == parts[0].grup && vegades[g] == 2;
+                if (g == -3 || (g == -2 && k == 0)) nom = "Intro";
+                else if (g == -4) nom = "Final";
+                else if (k == 0 && nParts > 2 && (g < 0 || vegades[g] == 1 || tornadaFluixa || (g != estrofa && vegades[g] == 2 && parts.back().grup == g)))
+                    nom = "Intro";   // també la tornada fluixa del principi, o el mateix tros que el final
+                else if (k == nParts - 1 && nParts > 2 && k > ultimaTornada && (vegades[g] == 1 || comLaPrimera)) nom = "Final";
+                else if (g == tornada) nom = "Tornada";
                 else if (g == estrofa) nom = "Estrofa";
-                else if ((vegades[g] == 1 || extrems.count (g)) && i == 0) nom = "Intro";
-                else if ((vegades[g] == 1 || extrems.count (g)) && i + 1 == parts.size()) nom = "Final";
-                else if (vegades[g] >= 2 && i + 1 < parts.size() && parts[i + 1].grup == tornada && parts[i].fi - parts[i].ini <= 4)
-                    nom = "Pre-tornada";
-                else if (vegades[g] == 1) nom = "Pont";
+                else if (g == pont) nom = "Pont";
+                else if (vegades[g] == 1 && k > primeraTornada) nom = "C";            // la part diferent de la segona meitat
+                else if (vegades[g] == 1 && k < primeraTornada && estrofa < 0) nom = "Estrofa";
                 else
                 {
                     if (! nomGrup.count (g)) nomGrup[g] = std::string ("Part ") + lletra[g];
                     nom = nomGrup[g];
                 }
-                Seccio s;
-                s.lletra = lletra[g];
-                s.nom = nom;
-                s.compasIni = parts[i].ini;
-                s.compasFi = parts[i].fi;
-                s.energia = (float) parts[i].energia;
-                a.seccions.push_back (s);
+                Seccio sc;
+                sc.lletra = lletra[g];
+                sc.nom = nom;
+                sc.compasIni = parts[(size_t) k].ini;
+                sc.compasFi = parts[(size_t) k].fi;
+                sc.energia = (float) parts[(size_t) k].energia;
+                a.seccions.push_back (sc);
             }
         }
 

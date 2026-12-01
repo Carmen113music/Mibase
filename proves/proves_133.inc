@@ -197,13 +197,13 @@ namespace
         const Part final { "Final", { Am }, 4, 0.4f, false };
         provaCanco ("1.33 Lector: cançó en A menor a 124 bpm (11 kHz)", 11025.0, 124.0, 9, true,
                     { intro, estrofa, tornada, estrofa, tornada, pont, tornada, final },
-                    { "Intro", "Estrofa", "Tornada", "Estrofa", "Tornada", "Pont", "Tornada", "Final" });
+                    { "Intro", "Estrofa", "Tornada", "Estrofa", "Tornada", "C", "Tornada", "Final" });
 
         Part finalIgual = intro;
         finalIgual.nom = "Final";
         provaCanco ("1.33 Lector: a 44,1 kHz i amb el final igual que la intro", 44100.0, 124.0, 9, true,
                     { intro, estrofa, tornada, estrofa, tornada, pont, tornada, finalIgual },
-                    { "Intro", "Estrofa", "Tornada", "Estrofa", "Tornada", "Pont", "Tornada", "Final" });
+                    { "Intro", "Estrofa", "Tornada", "Estrofa", "Tornada", "C", "Tornada", "Final" });
 
         // G major, 92 bpm, a 44,1 kHz: Estrofa · Tornada · Estrofa · Tornada · Tornada
         const std::pair<int, bool> Gm { 7, false }, D { 2, false }, Em { 4, true }, Cm { 0, false };

@@ -47,7 +47,8 @@ namespace
         return c[(size_t) std::max (0, l - 'A') % 7];
     }
 
-    const char* nomsParts[] = { "Intro", "Estrofa", "Pre-tornada", "Tornada", "Pont", "Solo", "Interludi", "Final" };
+    // 1.36: els noms d'en Roger: el «Pont» és el que va abans de la tornada i la «C», la part diferent de la segona meitat.
+    const char* nomsParts[] = { "Intro", "Estrofa", "Pont", "Tornada", "C", "Solo", "Interludi", "Final" };
 
     juce::String textBpm (double v) { return juce::String (v, 1).replaceCharacter ('.', ','); }
 
@@ -1068,12 +1069,23 @@ public:
         llistaCancons.setModel (&modelCancons);
         preparaLlista (llistaDiscs, 44);
         preparaLlista (llistaCancons, 40);
-        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador })
+        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc })
             addChildComponent (c);
         for (auto* b : { &btAfegeixDisc, &btTreuDisc, &btCopia, &btEstilNou, &btReanomena, &btEsborraEstil }) b->setMidaText (12.5f);
         btAfegeixDisc.onClick = [this] { triaDisc(); };
         btTreuDisc.onClick = [this] { treuDisc(); };
         btCopia.onClick = [this] { copiaResultat(); };
+        btReanalitzaDisc.setMidaText (12.5f);
+        btReanalitzaDisc.setTooltip ("Torna a analitzar totes les cançons del disc (es mantenen els estils, les etiquetes, les revisions i les correccions de tempo, tonalitat i parts)"_ca);
+        btReanalitzaDisc.onClick = [this]
+        {
+            for (auto& c : cancons)
+                if (auto* f = bib.busca (c)) { f->analitzada = false; f->error.clear(); analitzador.afegeix (f->fitxer); }
+            missatge = "Es tornen a analitzar "_ca + juce::String ((int) cancons.size()) + " cançons"_ca;
+            fitxa.actualitza();
+            llistaCancons.repaint();
+            repaint();
+        };
         btSeparador.setMidaText (12.0f);
         btSeparador.setLlum (tema::accent);
         btSeparador.onClick = [this] { clicSeparador(); };
@@ -1142,7 +1154,7 @@ public:
         actual = p;
         pestanyes.setTriat ((int) p);
         const bool lector = p == Pestanya::Lector, estils = p == Pestanya::Estils;
-        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador }) c->setVisible (lector);
+        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc }) c->setVisible (lector);
         for (auto* c : std::initializer_list<juce::Component*> { &llistaEstils, &btEstilNou, &btReanomena, &btEsborraEstil }) c->setVisible (estils);
         if (estils) llistaEstils.updateContent();
         if (lector) fitxa.actualitza();
@@ -1178,7 +1190,7 @@ public:
         g.drawHorizontalLine (baix.getY(), 0.0f, (float) getWidth());
         g.setFont (dibuix::lletra (12.5f));
         auto r = baix.reduced (18, 0);
-        if (actual == Pestanya::Lector) r.removeFromRight (btCopia.getWidth() + 10);
+        if (actual == Pestanya::Lector) r.removeFromRight (btCopia.getWidth() + btReanalitzaDisc.getWidth() + 20);
         const int pend = analitzador.pendents();
         juce::String t;
         if (pend > 0)
@@ -1226,7 +1238,10 @@ public:
             buit.setBounds (mig.reduced (24));
             r.removeFromLeft (12);
             fitxa.setBounds (r.withTrimmedTop (-18));
-            btCopia.setBounds (zonaEstat.reduced (18, 4).removeFromRight (btCopia.ampladaIdeal()));
+            auto zb = zonaEstat.reduced (18, 4);
+            btCopia.setBounds (zb.removeFromRight (btCopia.ampladaIdeal()));
+            zb.removeFromRight (8);
+            btReanalitzaDisc.setBounds (zb.removeFromRight (btReanalitzaDisc.ampladaIdeal()));
         }
         else if (actual == Pestanya::Estils)
         {
@@ -1760,7 +1775,7 @@ private:
         }
         titol ("ESTRUCTURES MÉS HABITUALS"_ca);
         for (auto& [s, p] : e.estructures) linia (S (s), pes (p));
-        for (const char* part : { "Estrofa", "Pre-tornada", "Tornada", "Pont", "Intro" })
+        for (const char* part : { "Estrofa", "Pont", "Tornada", "C", "Intro" })
         {
             auto it = e.progressions.find (part);
             if (it == e.progressions.end() || r.getHeight() < 40) continue;
@@ -1893,6 +1908,7 @@ private:
     int percentBaixada = -1;
     Boto btTreuDisc { "Treu-lo", std::nullopt, Boto::Estil::Secundari };
     Boto btCopia { "Copia el resultat del disc", std::nullopt, Boto::Estil::Secundari };
+    Boto btReanalitzaDisc { "Torna a analitzar el disc", std::nullopt, Boto::Estil::Secundari };   // 1.36
     Boto btEstilNou { "Estil nou...", dibuix::Icona::Mes, Boto::Estil::Secundari };
     Boto btReanomena { "Canvia el nom...", std::nullopt, Boto::Estil::Secundari };
     Boto btEsborraEstil { "Esborra", std::nullopt, Boto::Estil::Secundari };

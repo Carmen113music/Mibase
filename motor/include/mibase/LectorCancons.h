@@ -17,8 +17,9 @@
       - Acords: el cromagrama (quanta energia té cada nota) de cada mig compàs, comparat amb acords majors i menors;
         es prefereix no canviar d'acord a cada moment (Viterbi).
       - Tonalitat: el perfil de notes de tota la cançó (Krumhansl) + quina tríada hi fa de casa (major o relativa menor).
-      - Estructura: es comparen els compassos entre ells (acords + timbre + energia), es busquen els canvis de part i
-        les parts iguals reben la mateixa lletra. Els noms (Intro, Estrofa, Tornada, Pont, Final) són una suposició. */
+      - Estructura (1.36): per frases de 4 compassos, comparades sobretot pels acords (i per l'energia i el timbre);
+        les frases iguals reben la mateixa lletra, les que sempre van juntes fan una sola part, i la intro o el final
+        molt més fluixos van a part. Els noms (Intro, Estrofa, Pont, Tornada, C, Final) són una suposició. */
 namespace mibase::lector
 {
     struct Acord
@@ -36,7 +37,7 @@ namespace mibase::lector
     struct Seccio
     {
         char lletra = 'A';
-        std::string nom;         // «Intro», «Estrofa», «Tornada», «Pre-tornada», «Pont», «Final», «Part C»…
+        std::string nom;         // «Intro», «Estrofa», «Pont» (abans de la tornada), «Tornada», «C», «Final», «Part C»…
         int compasIni = 0, compasFi = 0;   // [ini, fi) en compassos
         float energia = 0.0f;    // 0..1 (mitjana dels compassos)
         std::vector<std::string> graus;   // la progressió que es repeteix a la part («vi IV I V»)
