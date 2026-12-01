@@ -52,15 +52,19 @@ namespace
         Comptador (int fils) : prog ((size_t) fils, 0.0f) {}
 
     protected:
+        // Els fils de demucs.cpp hi escriuen alhora: cada fil fa la seva línia
+        // i el càlcul del progrés va amb un forrellat (abans, el text compartit
+        // es corrompia i el programa petava de tant en tant).
         int overflow (int c) override
         {
-            if (c == '\n') { linia(); actual.clear(); }
+            thread_local std::string actual;
+            if (c == '\n') { std::lock_guard<std::mutex> l (forrellat); linia (actual); actual.clear(); }
             else if (c != EOF) actual += (char) c;
             return c;
         }
 
     private:
-        void linia()
+        void linia (const std::string& actual)
         {
             const auto t = actual.find ("[THREAD ");
             const auto p = actual.find ('(');
@@ -82,7 +86,7 @@ namespace
         }
 
         std::vector<float> prog;
-        std::string actual;
+        std::mutex forrellat;
         float darrer = 0.0f;
     };
 
