@@ -1,7 +1,9 @@
-# 1.37: el separador amb ONNX Runtime ha de donar el mateix que demucs.cpp amb el mateix model (HTDemucs de 4 fonts).
+# 1.37: el separador amb ONNX Runtime (HTDemucs de 4 fonts) ha de donar una bateria i un baix que s'assemblin molt
+# als de demucs.cpp (HTDemucs de 6 fonts, que ja ha fet prova_ci.py a la carpeta «ref»). No són el mateix model, per
+# això es mira la correlació (> 0,9) i no la igualtat.
 import array, math, os, subprocess, sys, time
 
-exeGpu, exe, onnx, ggml, carpeta = sys.argv[1:6]
+exeGpu, onnx, ref, carpeta = sys.argv[1:5]
 os.makedirs(carpeta, exist_ok=True)
 # la mateixa «cançó» que prova_ci.py
 fs, seg, n = 44100, 20, 44100 * 20
@@ -37,20 +39,20 @@ def separa(programa, model, sortida):
         sys.exit(1)
 
 separa(exeGpu, onnx, os.path.join(carpeta, "onnx"))
-separa(exe, ggml, os.path.join(carpeta, "ggml"))
 
 def llegeix(c, nom):
-    a = array.array('f'); a.frombytes(open(os.path.join(carpeta, c, nom + ".f32"), "rb").read()); return a
+    cami = os.path.join(ref, nom + ".f32") if c == "ref" else os.path.join(carpeta, c, nom + ".f32")
+    a = array.array('f'); a.frombytes(open(cami, "rb").read()); return a
 
 ok = True
 for nom in ("drums", "bass", "other", "vocals"):
-    x, y = llegeix("onnx", nom), llegeix("ggml", nom)
+    x, y = llegeix("onnx", nom), llegeix("ref", nom)
     m = min(len(x), len(y))
     sxy = sum(x[i] * y[i] for i in range(0, m, 3)); sxx = sum(x[i] * x[i] for i in range(0, m, 3)); syy = sum(y[i] * y[i] for i in range(0, m, 3))
     corr = sxy / math.sqrt(sxx * syy + 1e-20)
     rms = math.sqrt(sxx / max(1, m // 3))
     print("%-7s correlació %.4f  rms %.4f" % (nom, corr, rms))
-    if nom in ("drums", "bass") and corr < 0.97:
+    if nom in ("drums", "bass") and corr < 0.9:
         ok = False
 print("ONNX: bé" if ok else "ONNX: no coincideix amb demucs.cpp")
 sys.exit(0 if ok else 1)

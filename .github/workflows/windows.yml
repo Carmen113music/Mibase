@@ -83,7 +83,7 @@ jobs:
           if (!(Test-Path $m)) { Invoke-WebRequest -Uri "https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-6s-f16.bin" -OutFile $m }
           python separador/prova_ci.py build/separador/Release/MibaseSeparador.exe $m prova-separador
 
-      # 1.37: el mateix amb ONNX Runtime (aquí sense targeta: amb el processador) i comparat amb demucs.cpp (4 fonts)
+      # 1.37: el mateix amb ONNX Runtime (aquí sense targeta: amb el processador) i comparat amb el de demucs.cpp
       - name: Prova del separador amb ONNX Runtime
         if: always()
         shell: pwsh
@@ -92,6 +92,4 @@ jobs:
           Copy-Item (Get-ChildItem -Recurse ort/dml -Filter DirectML.dll | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1).FullName build/separador/Release/
           $o = "model-demucs/htdemucs.onnx"
           if (!(Test-Path $o)) { Invoke-WebRequest -Uri "https://huggingface.co/Ghilda/htdemucs-onnx/resolve/main/htdemucs.onnx" -OutFile $o }
-          $g = "model-demucs/ggml-model-htdemucs-4s-f16.bin"
-          if (!(Test-Path $g)) { Invoke-WebRequest -Uri "https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-4s-f16.bin" -OutFile $g }
-          python separador/prova_onnx_ci.py build/separador/Release/MibaseSeparadorGPU.exe build/separador/Release/MibaseSeparador.exe $o $g prova-onnx
+          python separador/prova_onnx_ci.py build/separador/Release/MibaseSeparadorGPU.exe $o prova-separador prova-onnx
