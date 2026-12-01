@@ -30,7 +30,9 @@ add_executable(MibaseSeparador
 target_include_directories(MibaseSeparador PRIVATE ${DEMUCS})
 target_link_libraries(MibaseSeparador PRIVATE Eigen3::Eigen)
 target_compile_features(MibaseSeparador PRIVATE cxx_std_17)
-target_compile_definitions(MibaseSeparador PRIVATE NDEBUG EIGEN_DONT_PARALLELIZE)
+# Índexs d'Eigen de 32 bits: demucs.cpp fa servir Eigen::array<int, N>, i a Windows, si no coincideixen, no compila.
+# Els tensors més grans (6 fonts × 2 canals × 20 minuts) caben de sobres en un int.
+target_compile_definitions(MibaseSeparador PRIVATE NDEBUG EIGEN_DONT_PARALLELIZE EIGEN_DEFAULT_DENSE_INDEX_TYPE=int)
 if(WIN32)
     target_link_libraries(MibaseSeparador PRIVATE shell32)
 endif()
