@@ -7,6 +7,7 @@
 #include <cmath>
 #include <map>
 #include <numeric>
+#include <cstdlib>
 #include <set>
 
 namespace mibase::lector
@@ -787,7 +788,20 @@ namespace mibase::lector
                     p += mx;
                 }
                 p /= std::max<size_t> (1, f.size());
-                if (p > millorP + 0.02) { millorP = p; millorO = o; }
+                // les parts canvien a l'inici d'una frase: salts d'energia i de timbre entre el compàs d'abans i el primer
+                double salt = 0.0;
+                int q = 0;
+                for (auto& x : f)
+                {
+                    if (x.ini == 0) continue;
+                    const auto& c0 = carac[(size_t) x.ini - 1];
+                    const auto& c1 = carac[(size_t) x.ini];
+                    salt += std::abs (c1[15] - c0[15]) + std::abs (c1[12] - c0[12]) + std::abs (c1[13] - c0[13]) + std::abs (c1[14] - c0[14]);
+                    ++q;
+                }
+                if (q > 0) salt /= q;
+                p += 0.5 * salt + (o == 0 ? 0.01 : 0.0);
+                if (p > millorP) { millorP = p; millorO = o; }
             }
             auto frases = fesFrases (millorO);
 
