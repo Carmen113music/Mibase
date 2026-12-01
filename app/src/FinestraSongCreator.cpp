@@ -68,19 +68,19 @@ namespace
    #else
     constexpr bool potOnnx = false;
    #endif
-    juce::File fitxerSeparador()
+    juce::File fitxerSeparador (bool gpu = false)
     {
         const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
        #if JUCE_WINDOWS
-        return exe.getSiblingFile ("MibaseSeparador.exe");
+        return exe.getSiblingFile (gpu ? "MibaseSeparadorGPU.exe" : "MibaseSeparador.exe");
        #else
-        return exe.getSiblingFile ("MibaseSeparador");
+        return exe.getSiblingFile (gpu ? "MibaseSeparadorGPU" : "MibaseSeparador");
        #endif
     }
     bool modelInstallat() { return fitxerModel().getSize() > 50000000; }
     std::atomic<bool> separacioActiva { true };   // el botó «Separa els instruments» (es desa a separa.txt)
-    bool algunModel() { return modelInstallat() || (potOnnx && modelOnnxInstallat()); }
-    bool separadorDisponible() { return separacioActiva.load() && fitxerSeparador().existsAsFile() && algunModel(); }
+    bool algunModel() { return (modelInstallat() && fitxerSeparador().existsAsFile()) || (potOnnx && modelOnnxInstallat() && fitxerSeparador (true).existsAsFile()); }
+    bool separadorDisponible() { return separacioActiva.load() && algunModel(); }
 
     /** El resultat d'analitzar una cançó (al fil de missatges). */
     struct Resultat
@@ -252,8 +252,8 @@ namespace
             const int fils = juce::jlimit (1, 4, juce::SystemStats::getNumCpus() - 2);
             // Primer el model ONNX (targeta gràfica); si falla i hi ha el de demucs.cpp, es torna a provar amb aquest.
             std::vector<juce::File> models;
-            if (potOnnx && modelOnnxInstallat()) models.push_back (fitxerModelOnnx());
-            if (modelInstallat()) models.push_back (fitxerModel());
+            if (potOnnx && modelOnnxInstallat() && fitxerSeparador (true).existsAsFile()) models.push_back (fitxerModelOnnx());
+            if (modelInstallat() && fitxerSeparador().existsAsFile()) models.push_back (fitxerModel());
             juce::int64 codi = -1;
             for (size_t im = 0; im < models.size() && codi != 0; ++im)
             {
@@ -274,7 +274,8 @@ namespace
         // Engega MibaseSeparador amb un model i n'espera el final (llegint-ne el progrés, el dispositiu i els segons).
         juce::int64 executaSeparador (const juce::File& model, const juce::File& entrada, const juce::File& dir, int fils, Resultat& res)
         {
-            const juce::StringArray args { fitxerSeparador().getFullPathName(), model.getFullPathName(),
+            const bool gpu = model.hasFileExtension ("onnx");
+            const juce::StringArray args { fitxerSeparador (gpu).getFullPathName(), model.getFullPathName(),
                                            entrada.getFullPathName(), dir.getFullPathName(), juce::String (fils) };
             auto p = std::make_unique<juce::ChildProcess>();
             if (! p->start (args, juce::ChildProcess::wantStdOut))

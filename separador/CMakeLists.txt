@@ -45,12 +45,26 @@ else()
     target_compile_options(MibaseSeparador PRIVATE -O3 -mavx2 -mfma -ffast-math -fno-finite-math-only -w)
 endif()
 
-# 1.37: ONNX Runtime amb DirectML (la targeta gràfica). Només a Windows: la CI hi posa el paquet NuGet a MIBASE_ORT_DIR
-# (Microsoft.ML.OnnxRuntime.DirectML, MIT) i MibaseSeparador.exe va amb onnxruntime.dll i DirectML.dll al costat.
+# 1.37: MibaseSeparadorGPU — el mateix programa amb ONNX Runtime + DirectML (la targeta gràfica). Només a Windows: la
+# CI hi posa el paquet NuGet a MIBASE_ORT_DIR (Microsoft.ML.OnnxRuntime.DirectML, MIT) i va amb onnxruntime.dll i
+# DirectML.dll al costat. És un programa a part perquè, si alguna cosa d'ONNX Runtime falla, el normal continuï anant.
 set(MIBASE_ORT_DIR "" CACHE PATH "Carpeta del paquet Microsoft.ML.OnnxRuntime.DirectML (desempaquetat)")
 if(WIN32 AND MIBASE_ORT_DIR)
-    target_include_directories(MibaseSeparador PRIVATE ${MIBASE_ORT_DIR}/build/native/include)
-    target_link_libraries(MibaseSeparador PRIVATE ${MIBASE_ORT_DIR}/runtimes/win-x64/native/onnxruntime.lib dxgi)
-    target_compile_definitions(MibaseSeparador PRIVATE MIBASE_ORT)
-    message(STATUS "MibaseSeparador amb ONNX Runtime + DirectML: ${MIBASE_ORT_DIR}")
+    add_executable(MibaseSeparadorGPU
+        MibaseSeparador.cpp
+        ${DEMUCS}/crosstransformer.cpp
+        ${DEMUCS}/dsp.cpp
+        ${DEMUCS}/encdec.cpp
+        ${DEMUCS}/layers.cpp
+        ${DEMUCS}/lstm.cpp
+        ${DEMUCS}/model_apply.cpp
+        ${DEMUCS}/model_inference.cpp
+        ${DEMUCS}/model_load.cpp)
+    target_include_directories(MibaseSeparadorGPU PRIVATE ${DEMUCS} ${MIBASE_ORT_DIR}/build/native/include)
+    target_link_libraries(MibaseSeparadorGPU PRIVATE Eigen3::Eigen Threads::Threads shell32 dxgi
+                          ${MIBASE_ORT_DIR}/runtimes/win-x64/native/onnxruntime.lib)
+    target_compile_features(MibaseSeparadorGPU PRIVATE cxx_std_17)
+    target_compile_definitions(MibaseSeparadorGPU PRIVATE NDEBUG EIGEN_DONT_PARALLELIZE EIGEN_DEFAULT_DENSE_INDEX_TYPE=int MIBASE_ORT)
+    target_compile_options(MibaseSeparadorGPU PRIVATE /O2 /bigobj /arch:AVX2 /fp:fast /utf-8 /W0)
+    message(STATUS "MibaseSeparadorGPU amb ONNX Runtime + DirectML: ${MIBASE_ORT_DIR}")
 endif()

@@ -1,7 +1,7 @@
 # 1.37: el separador amb ONNX Runtime ha de donar el mateix que demucs.cpp amb el mateix model (HTDemucs de 4 fonts).
 import array, math, os, subprocess, sys, time
 
-exe, onnx, ggml, carpeta = sys.argv[1:5]
+exeGpu, exe, onnx, ggml, carpeta = sys.argv[1:6]
 os.makedirs(carpeta, exist_ok=True)
 # la mateixa «cançó» que prova_ci.py
 fs, seg, n = 44100, 20, 44100 * 20
@@ -27,17 +27,17 @@ for v in L:
 entrada = os.path.join(carpeta, "entrada.f32")
 open(entrada, "wb").write(inter.tobytes())
 
-def separa(model, sortida):
+def separa(programa, model, sortida):
     t = time.time()
-    p = subprocess.run([exe, model, entrada, sortida, "2"], capture_output=True, text=True)
+    p = subprocess.run([programa, model, entrada, sortida, "2"], capture_output=True, text=True)
     print("\n".join(l for l in p.stdout.splitlines() if not l.startswith("PROGRES")))
     print(p.stderr[-600:])
     print("Codi %d, %.1f s" % (p.returncode, time.time() - t))
     if p.returncode != 0:
         sys.exit(1)
 
-separa(onnx, os.path.join(carpeta, "onnx"))
-separa(ggml, os.path.join(carpeta, "ggml"))
+separa(exeGpu, onnx, os.path.join(carpeta, "onnx"))
+separa(exe, ggml, os.path.join(carpeta, "ggml"))
 
 def llegeix(c, nom):
     a = array.array('f'); a.frombytes(open(os.path.join(carpeta, c, nom + ".f32"), "rb").read()); return a
