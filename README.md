@@ -681,6 +681,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.45.0** — Song Creator, arreglat: la llista de la pestanya **Estils** es quedava a sobre de les altres pestanyes. A la fitxa de cada cançó, la bateria i el baix ja no es trepitgen (el baix té l'espai que necessita i la bateria s'encabeix al que queda).
 - **1.44.0** — Song Creator: **fitxa d'estil** a la pestanya Estils (tempos, tonalitats, estructures, i per part llargada, progressions, bateria, baix i veu), amb **m'agrada / no** a cada element. El patró del baix diu la nota que ve d'abans entre parèntesis («(R)»).
 - **1.43.0** — Song Creator: **estadístiques de la veu** per part (intervals, registre, notes de l'escala, contratemps, frases; mai la melodia). **Biblioteca més petita**: el fitxer es desa sense sagnats, els compassos de bateria i baix que són còpia d'un altre es desen com una referència i l'energia amb 3 decimals (una cançó típica passa d'uns 60 kB a uns 24 kB, amb la veu inclosa). Els fitxers d'abans es continuen llegint.
 - **1.42.0** — **Separació més ràpida**: la primera vegada que la targeta gràfica passa la comprovació (el primer tros també amb el processador), Mibase se'n recorda i a les cançons següents ja no la torna a fer; si canvies de targeta o d'actualització del controlador, es torna a comprovar (fitxer `htdemucs.onnx.comprovada`, al costat del model). **Mida de la interfície**: Fitxer > Mida de la interfície (de 80 % a 120 %), per veure-ho tot més petit i aprofitar l'espai, o més gran.

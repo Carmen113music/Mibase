@@ -811,16 +811,22 @@ public:
                         g.fillRect ((float) z.getX() + pas * cw + 0.5f, (float) z.getY() + 1.0f + c * ch, juce::jmax (1.5f, cw - 1.5f), ch - 1.0f);
                     }
             };
-            const int w = juce::jmin (96, (fila.getWidth() - 90) / 4);
-            // el baix, a la dreta
+            // 1.45: primer el baix a la dreta (amplada del text), i la bateria s'encabeix al que queda (abans es trepitjaven)
             const auto pb = mibase::cancons::patroBaix (*f, sc);
+            const auto lletraBaix = juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.5f, juce::Font::plain));
+            const int quadres = (int) pat.compassos.size() + (pat.teRedoble ? 1 : 0);
             if (! pb.empty())
             {
-                auto zb = fila.removeFromRight (juce::jmin (fila.getWidth() / 2, pb.find ('|') != std::string::npos ? 250 : 130));
+                const int ample = (int) std::ceil (juce::GlyphArrangement::getStringWidth (lletraBaix, S (pb))) + 6;
+                const int maxim = fila.getWidth() - quadres * 54 - (pat.teRedoble ? 54 : 0) - 12;   // la bateria, com a mínim 48 per compàs
+                auto zb = fila.removeFromRight (juce::jlimit (60, juce::jmax (60, maxim), ample));
+                fila.removeFromRight (12);
                 g.setColour (tema::textMig);
-                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.5f, juce::Font::plain)));
+                g.setFont (lletraBaix);
                 g.drawText (S (pb), zb, juce::Justification::centredLeft, true);
             }
+            const int lloc = fila.getWidth() - 6 * quadres - (pat.teRedoble ? 54 : 0);
+            const int w = juce::jlimit (24, 96, lloc / juce::jmax (1, quadres));
             for (auto& comp : pat.compassos)
             {
                 dibuixaCompas (comp, fila.removeFromLeft (w).withSizeKeepingCentre (w, 18));
@@ -1216,6 +1222,7 @@ public:
         for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc }) c->setVisible (lector);
         for (auto* c : std::initializer_list<juce::Component*> { &llistaEstils, &btEstilNou, &btReanomena, &btEsborraEstil }) c->setVisible (estils);
         if (estils) { llistaEstils.updateContent(); omplFitxaEstil(); }
+        llistaFitxaEstil.setVisible (estils && ! filesEstil.empty());   // 1.45: abans es quedava a sobre de les altres pestanyes
         if (lector) fitxa.actualitza();
         buit.setVisible (lector && discs.empty());
         resized();
