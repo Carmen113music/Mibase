@@ -429,6 +429,8 @@ namespace
     }
 }
 
+#include "PanellCrear.h"   // 1.47
+
 // =====================================================================================================================
 /** El quadre d'afegir un disc: estil(s), etiquetes per a tot el disc i quines cançons hi entren. */
 class PanellAfegeixDisc : public juce::Component
@@ -1198,6 +1200,8 @@ public:
         };
         fitxa.onEstilNou = [this] (std::function<void (const std::string&)> fet) { demanaEstilNou (std::move (fet)); };
 
+        addChildComponent (crear);
+        crear.onMissatge = [this] (const juce::String& t) { missatge = t; repaint(); };
         // ---- Estils ----
         modelEstils.files = [this] { return (int) bib.estils.size(); };
         modelEstils.pinta = [this] (int r, juce::Graphics& g, int w, int h, bool sel) { pintaEstil (r, g, w, h, sel); };
@@ -1254,6 +1258,8 @@ public:
         for (auto* c : std::initializer_list<juce::Component*> { &llistaEstils, &btEstilNou, &btReanomena, &btEsborraEstil }) c->setVisible (estils);
         if (estils) { llistaEstils.updateContent(); omplFitxaEstil(); }
         llistaFitxaEstil.setVisible (estils && ! filesEstil.empty());   // 1.45: abans es quedava a sobre de les altres pestanyes
+        crear.setVisible (p == Pestanya::Crear);
+        if (p == Pestanya::Crear) crear.actualitza();
         if (lector) fitxa.actualitza();
         buit.setVisible (lector && discs.empty());
         resized();
@@ -1277,7 +1283,6 @@ public:
             g.drawText ("CANÇONS"_ca, llistaCancons.getX(), llistaCancons.getY() - 20, 200, 16, juce::Justification::centredLeft);
         }
         else if (actual == Pestanya::Estils) pintaFitxaEstil (g);
-        else pintaCrear (g);
 
         // barra de baix: el que fa el Lector i l'últim missatge
         auto baix = zonaEstat;
@@ -1355,7 +1360,7 @@ public:
             zonaEstil = r.withTrimmedTop (-18);
             llistaFitxaEstil.setBounds (zonaEstil.reduced (1).withTrimmedTop (84));
         }
-        else zonaCrear = r;
+        else { zonaCrear = r; crear.setBounds (r); }
         if (afegir != nullptr) afegir->setBounds (getLocalBounds());
     }
 
@@ -2101,6 +2106,7 @@ private:
     }
 
     Biblioteca bib;
+    PanellCrear crear { bib };   // 1.47: la pestanya Crear
     Segmentat pestanyes { juce::StringArray { "Crear", "Estils", "Lector" } };
     Pestanya actual = Pestanya::Lector;
     juce::String missatge;

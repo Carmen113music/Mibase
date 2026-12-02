@@ -612,10 +612,11 @@ namespace mibase::cancons
                 tons[f.nomTonalitat()] += pes;
             }
             for (auto& sc : f.seccions)
-                if (sc.compasFi > sc.compasIni) llarg[sc.nom][std::to_string (sc.compasFi - sc.compasIni)] += pes;
+                if (sc.compasFi - sc.compasIni > 2) llarg[sc.nom][std::to_string (sc.compasFi - sc.compasIni)] += pes;
             std::string s;
             for (auto& sc : f.seccions)
             {
+                if (sc.compasFi - sc.compasIni <= 2) continue;   // 1.47: els trossets de 2 compassos o menys no compten (soroll de l'anàlisi)
                 // les parts seguides amb el mateix nom compten com una
                 if (! s.empty() && s.size() >= sc.nom.size() && s.compare (s.size() - sc.nom.size(), sc.nom.size(), sc.nom) == 0) continue;
                 if (! s.empty()) s += " \xC2\xB7 ";
