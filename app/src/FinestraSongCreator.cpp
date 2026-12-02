@@ -1366,12 +1366,36 @@ public:
 
 private:
     // ---------------------------------------------------------------------------------------------------------------
+    // La còpia de seguretat bona més nova (còpia, seguretat 1..3)
+    std::pair<juce::File, std::optional<Biblioteca>> millorCopia()
+    {
+        std::vector<juce::File> v;
+        const auto d = carpetaSongCreator();
+        for (auto n : { juce::String ("biblioteca (còpia).json"_ca), juce::String ("biblioteca (seguretat 1).json"), juce::String ("biblioteca (seguretat 2).json"),
+                        juce::String ("biblioteca (seguretat 3).json") })
+            if (d.getChildFile (n).existsAsFile()) v.push_back (d.getChildFile (n));
+        std::sort (v.begin(), v.end(), [] (const juce::File& a, const juce::File& b) { return a.getLastModificationTime() > b.getLastModificationTime(); });
+        for (auto& c : v)
+            if (auto b = mibase::cancons::llegeix (U (c.loadFileAsString())); b && ! b->cancons.empty()) return { c, std::move (b) };
+        return { {}, std::nullopt };
+    }
+
     void carrega()
     {
         const auto f = fitxerBiblioteca();
         if (f.existsAsFile())
         {
             if (auto b = mibase::cancons::llegeix (U (f.loadFileAsString()))) bib = std::move (*b);
+            else if (auto [copia, bc] = millorCopia(); bc)
+            {
+                // 1.47: la biblioteca no es pot llegir (per exemple, plena de zeros després d'un reinici): es carrega la còpia
+                // de seguretat més nova que sigui bona, i la dolenta es guarda a part
+                f.copyFileTo (f.getSiblingFile ("biblioteca (malmesa " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S") + ").json"));
+                bib = std::move (*bc);
+                missatge = "La biblioteca no es podia llegir: s'ha carregat la còpia de seguretat del "_ca
+                         + copia.getLastModificationTime().formatted ("%d/%m a les %H:%M") + " (" + copia.getFileName() + ")";
+                desa();
+            }
             else
             {
                 // un fitxer malmès no s'esborra: es guarda a part, amb la data (1.47: abans es podia trepitjar una còpia anterior)
@@ -1403,16 +1427,47 @@ private:
             for (int i = 0; i < mibase::mix::numEstils; ++i) bib.estils.push_back (mibase::mix::nomEstil ((mibase::mix::Estil) i));
     }
 
+    // 1.47: desar amb seguretat. Un reinici de l'ordinador mentre es desava va deixar biblioteca.json de la mida bona però
+    // ple de zeros. Ara: (1) s'escriu a un fitxer temporal i es força a disc (flush = FlushFileBuffers a Windows);
+    // (2) es torna a llegir i es comprova que és una biblioteca bona; (3) només llavors substitueix l'anterior.
+    // A més, la primera vegada de cada sessió, l'anterior (si és bona) passa a les còpies de seguretat (se'n guarden 3).
+    static bool fitxerBo (const juce::File& f)
+    {
+        if (! f.existsAsFile() || f.getSize() < 2) return false;
+        return mibase::cancons::llegeix (U (f.loadFileAsString())).has_value();
+    }
+
     void desa()
     {
         const auto dir = carpetaSongCreator();
         dir.createDirectory();
         const auto f = fitxerBiblioteca();
-        if (! copiaFeta && f.existsAsFile()) { f.copyFileTo (f.getSiblingFile ("biblioteca (còpia).json"_ca)); copiaFeta = true; }
+        if (! copiaFeta && fitxerBo (f))
+        {
+            auto seg = [&] (int n) { return f.getSiblingFile ("biblioteca (seguretat " + juce::String (n) + ").json"); };
+            seg (3).deleteFile();
+            seg (2).moveFileTo (seg (3));
+            seg (1).moveFileTo (seg (2));
+            f.copyFileTo (seg (1));
+            f.copyFileTo (f.getSiblingFile ("biblioteca (còpia).json"_ca));
+            copiaFeta = true;
+        }
         const auto tmp = f.getSiblingFile ("biblioteca.json.tmp");
-        if (tmp.replaceWithText (S (mibase::cancons::desa (bib)), false, false, "\n"))
-            tmp.moveFileTo (f);
-        else missatge = "No s'ha pogut desar la biblioteca a "_ca + f.getFullPathName();
+        const auto text = mibase::cancons::desa (bib);
+        bool be = false;
+        {
+            tmp.deleteFile();
+            juce::FileOutputStream out (tmp);
+            if (out.openedOk())
+            {
+                be = out.write (text.data(), text.size());
+                out.flush();   // a disc de debò
+                be = be && out.getStatus().wasOk();
+            }
+        }
+        if (be && tmp.getSize() == (juce::int64) text.size() && fitxerBo (tmp) && tmp.moveFileTo (f)) return;
+        missatge = "No s'ha pogut desar la biblioteca a "_ca + f.getFullPathName() + " (la d'abans no s'ha tocat)"_ca;
+        repaint();
     }
 
     // ---- Lector ------------------------------------------------------------------------------------------------------
