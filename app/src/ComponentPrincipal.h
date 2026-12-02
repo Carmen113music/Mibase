@@ -18,6 +18,8 @@ public:
     ComponentPrincipal (ServeiAudio& s, Historial& h)
         : servei (s), historial (h), recents (s.getAjustos()), capcalera (s), inici (s.getAjustos(), recents, h)
     {
+        // 1.42: mida de la interfície (Fitxer > Mida de la interfície): tot més petit per aprofitar l'espai, o més gran
+        juce::Desktop::getInstance().setGlobalScaleFactor ((float) juce::jlimit (70, 130, s.getAjustos().getIntValue ("interficie.mida", 100)) / 100.0f);
         addAndMakeVisible (capcalera);
         capcalera.onPantalla = [this] (Capcalera::Pantalla p) { mostra (p); };
         capcalera.onFitxer = [this] (juce::Component& on) { menuFitxer (on); };
@@ -266,6 +268,13 @@ private:
         m.addItem (8, "Exporta la mescla (WAV)…"_ca, hiHaProjecte);
         m.addSeparator();
         m.addItem (10, "Preferències (targeta d'àudio, MIDI i latència)…"_ca);
+        {
+            juce::PopupMenu mida;
+            const int ara = servei.getAjustos().getIntValue ("interficie.mida", 100);
+            for (int pc : { 80, 85, 90, 95, 100, 110, 120 })
+                mida.addItem (100 + pc, juce::String (pc) + " %" + (pc == 100 ? " (normal)" : ""), true, pc == ara);
+            m.addSubMenu ("Mida de la interfície"_ca, mida);
+        }
         m.addSeparator();
         m.addItem (9, "Surt");
 
@@ -283,7 +292,14 @@ private:
                 case 8: if (estudi) estudi->exportaMescla(); break;
                 case 9: juce::JUCEApplication::getInstance()->systemRequestedQuit(); break;
                 case 10: obrePreferencies(); break;
-                default: break;
+                default:
+                    if (r >= 170 && r <= 230)   // mida de la interfície (100 + %)
+                    {
+                        servei.getAjustos().setValue ("interficie.mida", r - 100);
+                        servei.getAjustos().saveIfNeeded();
+                        juce::Desktop::getInstance().setGlobalScaleFactor ((float) (r - 100) / 100.0f);
+                    }
+                    break;
             }
         });
     }
