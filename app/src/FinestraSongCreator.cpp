@@ -88,6 +88,7 @@ namespace
         mibase::lector::Analisi analisi;
         std::vector<mibase::lector::Graella> bateria;
         std::vector<mibase::lector::CompasBaix> baix;
+        std::map<std::string, mibase::lector::EstadistiquesVeu> veu;   // 1.43
         juce::String avisSeparacio;     // buit si ha anat bé (o si no hi ha separador)
         juce::String dispositiu;        // 1.37: amb què s'ha separat (targeta gràfica o processador)
         double segons = 0.0;
@@ -350,6 +351,12 @@ namespace
                     if (m / 2 >= origen.size() || origen[m / 2] != (int) (m / 2)) mig[m] = -1;
                 mibase::lector::milloraAmbBaix (a, mig);
                 mibase::lector::ompleDesDelOrigen (res.baix, origen, mibase::lector::CompasBaix {});
+            }
+            // 1.43: com canta la veu de cada part (només estadístiques; la melodia no es guarda)
+            if (dir.getChildFile ("vocals.f32").existsAsFile())
+            {
+                const auto vx = recolloca ("vocals.f32");
+                res.veu = mibase::lector::estadistiquesVeu (mibase::lector::transcriuVeu (vx.data(), vx.size(), fsS, a), a);
             }
             res.separada = true;
             prog = 1.0f;
@@ -1437,7 +1444,7 @@ private:
         auto* f = bib.busca (fitxer);
         if (f == nullptr) return;   // s'ha tret el disc mentrestant
         mibase::cancons::aplicaAnalisi (*f, r.analisi);
-        if (r.separada) { mibase::cancons::aplicaBateria (*f, r.bateria); mibase::cancons::aplicaBaix (*f, r.baix); }
+        if (r.separada) { mibase::cancons::aplicaBateria (*f, r.bateria); mibase::cancons::aplicaBaix (*f, r.baix); mibase::cancons::aplicaVeu (*f, r.veu); }
         if (r.dispositiu.isNotEmpty())
         {
             darrerDispositiu = r.dispositiu + " \xc2\xb7 "_ca + juce::String (r.segons, 1).replaceCharacter ('.', ',') + " s";
@@ -1850,7 +1857,7 @@ private:
         {
             auto it = e.progressions.find (part);
             if (it == e.progressions.end() || r.getHeight() < 40) continue;
-            titol (juce::String::fromUTF8 (part) + ": progressions, bateria i baix"_ca);
+            titol (juce::String::fromUTF8 (part) + ": progressions, bateria, baix i veu"_ca);
             for (auto& [p, w] : it->second) linia (S (p), pes (w));
             // 1.35: el groove de bateria i el patró de baix més habituals d'aquesta part
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
@@ -1858,6 +1865,9 @@ private:
                 linia ("Bateria  " + S (b->second[0].first), pes (b->second[0].second));
             if (auto b = e.baix.find (part); b != e.baix.end() && ! b->second.empty())
                 linia ("Baix     " + S (b->second[0].first), pes (b->second[0].second));
+            // 1.43: com hi canta la veu (sumant totes les cançons)
+            if (auto v = e.veu.find (part); v != e.veu.end() && ! v->second.buida())
+                linia ("Veu      " + S (mibase::lector::textVeu (v->second, false)));
             g.setFont (dibuix::lletra (13.0f));
         }
     }

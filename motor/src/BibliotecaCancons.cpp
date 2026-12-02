@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cctype>
 #include <set>
@@ -372,6 +373,16 @@ namespace mibase::cancons
 
     void aplicaBateria (Fitxa& f, std::vector<lector::Graella> g) { f.bateria = std::move (g); }
     void aplicaBaix (Fitxa& f, std::vector<lector::CompasBaix> b) { f.baix = std::move (b); }
+    void aplicaVeu (Fitxa& f, std::map<std::string, lector::EstadistiquesVeu> v) { f.veu = std::move (v); }
+
+    std::map<std::string, lector::EstadistiquesVeu> veuDelGrup (const Biblioteca& b, const std::string& grup)
+    {
+        std::map<std::string, lector::EstadistiquesVeu> r;
+        for (auto& f : b.cancons)
+            if (f.meta.grup == grup)
+                for (auto& [part, e] : f.veu) r[part].suma (e);
+        return r;
+    }
 
     std::string patroBaix (const Fitxa& f, const lector::Seccio& s)
     {
@@ -427,6 +438,34 @@ namespace mibase::cancons
                 b.atac[(size_t) k] = s[(size_t) k * 3 + 2] == '1' ? 1 : 0;
             }
             return true;
+        }
+
+        // 1.43: un compàs igual que un d'anterior es desa com «@n» (n = el primer igual): la majoria són còpies
+        // (les parts que no se separen fan servir els compassos de la primera vegada), i el fitxer queda molt més petit.
+        template <typename T, typename F>
+        std::vector<std::string> ambReferencies (const std::vector<T>& v, F codi)
+        {
+            std::vector<std::string> r;
+            std::map<std::string, size_t> vist;
+            for (size_t i = 0; i < v.size(); ++i)
+            {
+                auto c = codi (v[i]);
+                if (auto it = vist.find (c); it != vist.end()) r.push_back ("@" + std::to_string (it->second));
+                else { vist[c] = i; r.push_back (std::move (c)); }
+            }
+            return r;
+        }
+        template <typename T, typename F>
+        bool llegeixAmbReferencia (const std::string& t, const std::vector<T>& llegits, T& sortida, F descodi)
+        {
+            if (! t.empty() && t[0] == '@')
+            {
+                const size_t k = (size_t) std::strtoul (t.c_str() + 1, nullptr, 10);
+                if (k >= llegits.size()) return false;
+                sortida = llegits[k];
+                return true;
+            }
+            return descodi (t, sortida);
         }
         bool descodifica (const std::string& s, lector::Graella& g)
         {
@@ -531,6 +570,8 @@ namespace mibase::cancons
                 const auto p = patroBaix (f, sc);
                 if (! p.empty()) s += "\n    Baix: " + p;
             }
+            if (auto it = f.veu.find (sc.nom); it != f.veu.end() && ! it->second.buida())
+                s += "\n    Veu: " + lector::textVeu (it->second, f.menor);
         }
         if (! f.estils.empty() || ! f.etiquetes.empty())
         {
@@ -597,6 +638,11 @@ namespace mibase::cancons
                     if (! t.empty()) bat[sc.nom][t] += pes;
                 }
             }
+            if (! f.veu.empty())
+            {
+                ++e.ambVeu;
+                for (auto& [part, v] : f.veu) e.veu[part].suma (v);
+            }
             if (! f.baix.empty())
             {
                 std::set<std::string> vistesBx;
@@ -627,7 +673,7 @@ namespace mibase::cancons
     std::string desa (const Biblioteca& b)
     {
         nlohmann::json j;
-        j["versio"] = 1;
+        j["versio"] = 2;   // 1.43: compacte (sense sagnat), compassos repetits com a «@n» i la veu
         j["estils"] = b.estils;
         j["estilsDeGrup"] = b.estilsDeGrup;
         auto& cs = j["cancons"] = nlohmann::json::array();
@@ -659,21 +705,32 @@ namespace mibase::cancons
                 c["segTon"] = f.seguretatTon;
                 c["toAlt"] = f.toAlternatiu;
                 c["menorAlt"] = f.menorAlternatiu;
-                c["energia"] = f.energia;
+                {
+                    std::vector<float> en;   // amb 3 decimals n'hi ha prou (el fitxer és molt més petit)
+                    for (float v : f.energia) en.push_back (std::round (v * 1000.0f) / 1000.0f);
+                    c["energia"] = en;
+                }
                 auto& ac = c["acords"] = nlohmann::json::array();
-                for (auto& a : f.acords) ac.push_back ({ a.compas, a.durada, a.arrel, a.menor, a.seguretat, a.baix });
+                for (auto& a : f.acords) ac.push_back ({ a.compas, a.durada, a.arrel, a.menor, std::round (a.seguretat * 100.0f) / 100.0f, a.baix });
                 auto& sc = c["seccions"] = nlohmann::json::array();
                 for (auto& s : f.seccions)
                     sc.push_back ({ { "lletra", std::string (1, s.lletra) }, { "nom", s.nom }, { "ini", s.compasIni }, { "fi", s.compasFi }, { "energia", s.energia } });
                 if (! f.baix.empty())
                 {
                     auto& bx = c["baix"] = nlohmann::json::array();
-                    for (auto& b : f.baix) bx.push_back (codificaBaix (b));
+                    for (auto& t : ambReferencies (f.baix, codificaBaix)) bx.push_back (t);
                 }
                 if (! f.bateria.empty())
                 {
                     auto& bt = c["bateria"] = nlohmann::json::array();
-                    for (auto& g : f.bateria) bt.push_back (codifica (g));
+                    for (auto& t : ambReferencies (f.bateria, codifica)) bt.push_back (t);
+                }
+                if (! f.veu.empty())
+                {
+                    auto& v = c["veu"] = nlohmann::json::object();
+                    for (auto& [part, e] : f.veu)
+                        v[part] = nlohmann::json::array ({ e.notes, e.frases, e.setzenesFrases, e.compassos, e.notaMin, e.notaMax,
+                                                           e.intervals, e.graus, e.posicio, e.registre });
                 }
                 c["bpmCorregit"] = f.bpmCorregit;
                 c["tonCorregida"] = f.tonCorregida;
@@ -681,7 +738,7 @@ namespace mibase::cancons
             }
             cs.push_back (c);
         }
-        return j.dump (1);
+        return j.dump();
     }
 
     std::optional<Biblioteca> llegeix (const std::string& text)
@@ -740,15 +797,30 @@ namespace mibase::cancons
                     for (auto& t : c.value ("baix", nlohmann::json::array()))
                     {
                         lector::CompasBaix b;
-                        if (t.is_string() && descodificaBaix (t.get<std::string>(), b)) f.baix.push_back (b);
+                        if (t.is_string() && llegeixAmbReferencia (t.get<std::string>(), f.baix, b, descodificaBaix)) f.baix.push_back (b);
                         else { f.baix.clear(); break; }
                     }
                     for (auto& t : c.value ("bateria", nlohmann::json::array()))
                     {
                         lector::Graella g {};
-                        if (t.is_string() && descodifica (t.get<std::string>(), g)) f.bateria.push_back (g);
+                        if (t.is_string() && llegeixAmbReferencia (t.get<std::string>(), f.bateria, g, descodifica)) f.bateria.push_back (g);
                         else { f.bateria.clear(); break; }
                     }
+                    if (c.contains ("veu") && c["veu"].is_object())
+                        for (auto& [part, v] : c["veu"].items())
+                        {
+                            if (! v.is_array() || v.size() < 10) continue;
+                            lector::EstadistiquesVeu e;
+                            e.notes = v[0].get<int>(); e.frases = v[1].get<int>(); e.setzenesFrases = v[2].get<int>(); e.compassos = v[3].get<int>();
+                            e.notaMin = v[4].get<int>(); e.notaMax = v[5].get<int>();
+                            auto copia = [] (const nlohmann::json& a, auto& dest)
+                            {
+                                if (! a.is_array()) return;
+                                for (size_t i = 0; i < dest.size() && i < a.size(); ++i) dest[i] = a[i].get<int>();
+                            };
+                            copia (v[6], e.intervals); copia (v[7], e.graus); copia (v[8], e.posicio); copia (v[9], e.registre);
+                            f.veu[part] = e;
+                        }
                     f.bpmCorregit = c.value ("bpmCorregit", false);
                     f.tonCorregida = c.value ("tonCorregida", false);
                     f.seccionsCorregides = c.value ("seccionsCorregides", false);

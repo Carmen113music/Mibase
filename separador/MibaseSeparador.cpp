@@ -127,7 +127,7 @@ namespace
 namespace
 {
     // La targeta amb més memòria pròpia (a un portàtil, la NVIDIA i no la Intel). -1 si no n'hi ha cap (només WARP).
-    int triaTargeta (std::string& nom)
+    int triaTargeta (std::string& nom, std::string& clau)
     {
         IDXGIFactory1* f = nullptr;
         if (FAILED (CreateDXGIFactory1 (__uuidof (IDXGIFactory1), (void**) &f)) || f == nullptr) return -1;
@@ -146,6 +146,11 @@ namespace
                 const auto u8 = std::filesystem::path (std::wstring (d.Description)).u8string();
                 nom.assign (u8.begin(), u8.end());
                 nom += " (" + std::to_string ((unsigned long long) (d.DedicatedVideoMemory >> 20)) + " MB)";
+                // la targeta i la versió del controlador: si canvien, es torna a comprovar
+                LARGE_INTEGER umd {};
+                a->CheckInterfaceSupport (__uuidof (IDXGIDevice), &umd);
+                clau = std::to_string (d.VendorId) + "-" + std::to_string (d.DeviceId) + "-" + std::to_string (d.SubSysId) + "-"
+                     + std::to_string (d.Revision) + "-" + std::to_string ((long long) umd.QuadPart);
             }
             a->Release();
         }
@@ -173,18 +178,32 @@ namespace
                 std::fprintf (stdout, "ARRANJAMENT %d\n", canviats);
                 std::fflush (stdout);
             }
-            std::string nomTargeta;
-            const int t = triaTargeta (nomTargeta);
+            std::string nomTargeta, clau;
+            const int t = triaTargeta (nomTargeta, clau);
             if (t >= 0)
             {
                 try
                 {
                     targeta = t;
-                    sessio = obreDml (model, GraphOptimizationLevel::ORT_ENABLE_ALL);
-                    dispositiu = "Targeta grafica (DirectML): " + nomTargeta;
                     nomDeLaTargeta = nomTargeta;
                     fitxer = model;
                     ambTargeta = true;
+                    clauTargeta = clau + "-ort" + OrtGetApiBase()->GetVersionString() + "-model" + std::to_string (arreglat.size());
+                    // 1.42: si aquesta targeta ja va passar la comprovació, no es torna a fer (es guanya el tros fet amb el processador)
+                    const int desat = nivellComprovat();
+                    if (desat >= 0)
+                    {
+                        sessio = obreDml (model, nivells[desat].first);
+                        verificat = true;
+                        nivellUsat = desat;
+                        dispositiu = "Targeta grafica (DirectML" + std::string (desat > 0 ? std::string (", optimitzacio ") + nivells[desat].second : "")
+                                   + "): " + nomTargeta;
+                        std::fprintf (stdout, "VERIFICACIO ja feta (optimitzacio %s)\n", nivells[desat].second);
+                        std::fflush (stdout);
+                        return true;
+                    }
+                    sessio = obreDml (model, GraphOptimizationLevel::ORT_ENABLE_ALL);
+                    dispositiu = "Targeta grafica (DirectML): " + nomTargeta;
                     return true;
                 }
                 catch (const std::exception& e)
@@ -224,7 +243,29 @@ namespace
             return std::make_unique<Ort::Session> (env, std::filesystem::u8path (model).wstring().c_str(), so);
         }
 
-        std::string fitxer, nomDeLaTargeta, arreglat;
+        std::string fitxer, nomDeLaTargeta, arreglat, clauTargeta;
+        int nivellUsat = 0;
+        static constexpr std::pair<GraphOptimizationLevel, const char*> nivells[3] = {
+            { GraphOptimizationLevel::ORT_ENABLE_ALL, "completa" },
+            { GraphOptimizationLevel::ORT_ENABLE_BASIC, "basica" },
+            { GraphOptimizationLevel::ORT_DISABLE_ALL, "cap" } };
+
+        // On es recorda que la targeta ha passat la comprovació: «<model>.comprovada», una línia «clau nivell».
+        std::filesystem::path fitxerComprovada() const { return std::filesystem::u8path (fitxer + ".comprovada"); }
+        int nivellComprovat() const
+        {
+            std::ifstream f (fitxerComprovada());
+            std::string c;
+            int n = -1;
+            if (f >> c >> n && c == clauTargeta && n >= 0 && n < 3) return n;
+            return -1;
+        }
+        void desaComprovada (int n) const
+        {
+            if (clauTargeta.empty()) return;
+            std::ofstream f (fitxerComprovada(), std::ios::trunc);
+            if (n >= 0) f << clauTargeta << " " << n << "\n";
+        }
         int targeta = -1;
         bool ambTargeta = false, verificat = false;
 
@@ -296,11 +337,10 @@ namespace
                         // (algunes fusions de DirectML donen resultats dolents en targetes o controladors concrets).
                         if (! (v >= 0.95) && targeta >= 0)
                         {
-                            const std::pair<GraphOptimizationLevel, const char*> nivells[2] = {
-                                { GraphOptimizationLevel::ORT_ENABLE_BASIC, "basica" },
-                                { GraphOptimizationLevel::ORT_DISABLE_ALL, "cap" } };
-                            for (auto& [nivell, nom] : nivells)
+                            for (int ni = 1; ni < 3; ++ni)
                             {
+                                const auto nivell = nivells[ni].first;
+                                const char* nom = nivells[ni].second;
                                 try
                                 {
                                     auto se = obreDml (fitxer, nivell);
@@ -311,6 +351,7 @@ namespace
                                     if (vs >= 0.95)
                                     {
                                         v = vs;
+                                        nivellUsat = ni;
                                         sessio = std::move (se);
                                         r = std::move (rs);
                                         dispositiu = "Targeta grafica (DirectML, optimitzacio " + std::string (nom) + "): " + nomDeLaTargeta;
@@ -324,6 +365,7 @@ namespace
                                 }
                             }
                         }
+                        if (targeta >= 0) desaComprovada (v >= 0.95 ? nivellUsat : -1);
                         if (! (v >= 0.95))
                         {
                             char t[200];

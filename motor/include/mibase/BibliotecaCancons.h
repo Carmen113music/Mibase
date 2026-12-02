@@ -3,6 +3,7 @@
 #include "mibase/LectorBaix.h"
 #include "mibase/LectorBateria.h"
 #include "mibase/LectorCancons.h"
+#include "mibase/LectorVeu.h"
 
 #include <map>
 #include <optional>
@@ -57,6 +58,8 @@ namespace mibase::cancons
         std::vector<lector::Graella> bateria;
         // 1.35: el baix a MIDI (un compàs per compàs; buit si no s'ha pogut separar)
         std::vector<lector::CompasBaix> baix;
+        // 1.43: com canta la veu a cada part (estadístiques, mai la melodia); buit si no s'ha pogut separar
+        std::map<std::string, lector::EstadistiquesVeu> veu;
 
         // Correccions a mà (manen sobre l'anàlisi)
         bool bpmCorregit = false, tonCorregida = false, seccionsCorregides = false;
@@ -89,6 +92,8 @@ namespace mibase::cancons
     void aplicaBateria (Fitxa& f, std::vector<lector::Graella> g);
     /** 1.35: posa el baix transcrit. */
     void aplicaBaix (Fitxa& f, std::vector<lector::CompasBaix> b);
+    /** 1.43: posa les estadístiques de la veu. */
+    void aplicaVeu (Fitxa& f, std::map<std::string, lector::EstadistiquesVeu> v);
     /** El patró del baix d'una part de la fitxa, respecte dels seus acords («R - R - 5 - R 8»; buit si no n'hi ha). */
     std::string patroBaix (const Fitxa& f, const lector::Seccio& s);
     /** El patró de bateria d'una part de la fitxa (buit si no hi ha bateria). */
@@ -124,8 +129,12 @@ namespace mibase::cancons
         std::map<std::string, std::vector<std::pair<std::string, double>>> bateria;        // 1.34: part → patró de bateria (text) → pes
         int ambBateria = 0;                                         // cançons amb la bateria transcrita
         std::map<std::string, std::vector<std::pair<std::string, double>>> baix;           // 1.35: part → patró del baix → pes
+        std::map<std::string, lector::EstadistiquesVeu> veu;                               // 1.43: part → com canta (sumat)
+        int ambVeu = 0;
     };
     EstadistiquesEstil estadistiques (const Biblioteca& b, const std::string& estil);
+    /** 1.43: com canta un grup (totes les seves cançons analitzades amb la veu), per part. */
+    std::map<std::string, lector::EstadistiquesVeu> veuDelGrup (const Biblioteca& b, const std::string& grup);
 
     std::string desa (const Biblioteca& b);
     std::optional<Biblioteca> llegeix (const std::string& json);

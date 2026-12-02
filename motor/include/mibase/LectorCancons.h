@@ -70,6 +70,9 @@ namespace mibase::lector
         std::vector<std::array<float, 24>> puntsMig;
         std::vector<float> energiaMig;
 
+        // 1.41: el timbre de cada compàs (vegeu LectorEstructura.h), amb què es calcula l'estructura.
+        std::vector<std::array<double, 11>> tretsCompas;
+
         int numCompassos() const { return (int) energiaCompas.size(); }
     };
 
