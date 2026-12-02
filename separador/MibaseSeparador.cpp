@@ -168,13 +168,10 @@ namespace
             {
                 try
                 {
-                    Ort::SessionOptions so;
-                    so.DisableMemPattern();
-                    so.SetExecutionMode (ExecutionMode::ORT_SEQUENTIAL);
-                    so.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_ENABLE_ALL);
-                    Ort::ThrowOnError (OrtSessionOptionsAppendExecutionProvider_DML (so, t));
-                    sessio = std::make_unique<Ort::Session> (env, w.c_str(), so);
+                    targeta = t;
+                    sessio = obreDml (model, GraphOptimizationLevel::ORT_ENABLE_ALL);
                     dispositiu = "Targeta grafica (DirectML): " + nomTargeta;
+                    nomDeLaTargeta = nomTargeta;
                     fitxer = model;
                     ambTargeta = true;
                     return true;
@@ -210,8 +207,19 @@ namespace
             return std::make_unique<Ort::Session> (env, std::filesystem::u8path (model).wstring().c_str(), so);
         }
 
-        std::string fitxer;
+        std::string fitxer, nomDeLaTargeta;
+        int targeta = -1;
         bool ambTargeta = false, verificat = false;
+
+        std::unique_ptr<Ort::Session> obreDml (const std::string& model, GraphOptimizationLevel nivell)
+        {
+            Ort::SessionOptions so;
+            so.DisableMemPattern();
+            so.SetExecutionMode (ExecutionMode::ORT_SEQUENTIAL);
+            so.SetGraphOptimizationLevel (nivell);
+            Ort::ThrowOnError (OrtSessionOptionsAppendExecutionProvider_DML (so, targeta));
+            return std::make_unique<Ort::Session> (env, std::filesystem::u8path (model).wstring().c_str(), so);
+        }
 
         std::vector<Ort::Value> corre (Ort::Session& se, int64_t N, int64_t F, int64_t T)
         {
@@ -263,8 +271,41 @@ namespace
                     {
                         auto cpu = obreCpu (fitxer);
                         auto rc = corre (*cpu, N, F, T);
-                        const double v = semblanca (r[1], rc[1]);
-                        std::fprintf (stdout, "VERIFICACIO %.3f\n", v);
+                        double v = semblanca (r[1], rc[1]);
+                        std::fprintf (stdout, "VERIFICACIO %.3f (optimitzacio completa)\n", v);
+                        std::fflush (stdout);
+                        // Si la targeta no coincideix, es torna a provar amb menys optimitzacions del graf
+                        // (algunes fusions de DirectML donen resultats dolents en targetes o controladors concrets).
+                        if (! (v >= 0.95) && targeta >= 0)
+                        {
+                            const std::pair<GraphOptimizationLevel, const char*> nivells[2] = {
+                                { GraphOptimizationLevel::ORT_ENABLE_BASIC, "basica" },
+                                { GraphOptimizationLevel::ORT_DISABLE_ALL, "cap" } };
+                            for (auto& [nivell, nom] : nivells)
+                            {
+                                try
+                                {
+                                    auto se = obreDml (fitxer, nivell);
+                                    auto rs = corre (*se, N, F, T);
+                                    const double vs = semblanca (rs[1], rc[1]);
+                                    std::fprintf (stdout, "VERIFICACIO %.3f (optimitzacio %s)\n", vs, nom);
+                                    std::fflush (stdout);
+                                    if (vs >= 0.95)
+                                    {
+                                        v = vs;
+                                        sessio = std::move (se);
+                                        r = std::move (rs);
+                                        dispositiu = "Targeta grafica (DirectML, optimitzacio " + std::string (nom) + "): " + nomDeLaTargeta;
+                                        std::fprintf (stdout, "DISPOSITIU %s\n", dispositiu.c_str());
+                                        break;
+                                    }
+                                }
+                                catch (const std::exception& e)
+                                {
+                                    std::fprintf (stderr, "DirectML (%s): %s\n", nom, e.what());
+                                }
+                            }
+                        }
                         if (! (v >= 0.95))
                         {
                             char t[200];

@@ -677,6 +677,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.39.0** — Separació: si la targeta gràfica no coincideix amb el processador, es torna a provar a la targeta amb menys optimitzacions (bàsica i cap) abans de passar al processador; el missatge diu quina ha funcionat.
 - **1.38.0** — Song Creator: l'estructura torna a com era a la 1.36 (el pes extra de la intensitat de la 1.37 trossejava les cançons en parts de 4 compassos). La separació amb la targeta gràfica es **comprova amb el processador** al primer tros i, si no coincideix, continua amb el processador. El separador normal ja no peta de tant en tant (el comptador de progrés amb diversos fils).
 - **1.37.0** — Song Creator: **separació amb la targeta gràfica** (ONNX Runtime + DirectML, amb el processador si no n'hi ha; el model nou és de 174 MB) i el Lector diu amb què ha separat i quant ha trigat. L'**estructura** dona més pes a la **intensitat** (estrofa i tornada amb els mateixos acords però amb una altra força es distingeixen).
 - **1.36.0** — Song Creator, el Lector: **estructura per frases** (comparades pels acords; estrofes amb una altra lletra reconegudes, frases que van juntes en una sola part, intro i final fluixos a part), **noms d'en Roger** (Pont = abans de la tornada, C = la part diferent), **acords** que canvien amb més facilitat, menys càstig als de fora de la tonalitat, menys pes de la veu i més del baix, i botó **Torna a analitzar el disc**.
