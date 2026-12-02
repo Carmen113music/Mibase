@@ -249,7 +249,7 @@ private:
         songCreator = std::make_unique<FinestraSongCreator> (p, [sp = juce::Component::SafePointer<ComponentPrincipal> (this)]
         {
             if (sp != nullptr) sp->songCreator = nullptr;
-        });
+        }, [this] (std::shared_ptr<const mibase::bateria::Mostra> m) { servei.escoltaSo (std::move (m)); });
     }
 
     void menuFitxer (juce::Component& on)
