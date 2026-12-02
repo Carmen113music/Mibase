@@ -60,6 +60,8 @@ namespace mibase::cancons
         std::vector<lector::CompasBaix> baix;
         // 1.43: com canta la veu a cada part (estadístiques, mai la melodia); buit si no s'ha pogut separar
         std::map<std::string, lector::EstadistiquesVeu> veu;
+        // 1.49: on comença cada compàs a l'àudio (segons) i on acaba l'últim (per a «Escolta»); buit a les fitxes d'abans
+        std::vector<double> compassos;
 
         // Correccions a mà (manen sobre l'anàlisi)
         bool bpmCorregit = false, tonCorregida = false, seccionsCorregides = false;
@@ -74,6 +76,8 @@ namespace mibase::cancons
         std::vector<Fitxa> cancons;
         std::vector<std::string> estils;                       // la llista d'estils (en ordre)
         std::map<std::string, std::vector<std::string>> estilsDeGrup;   // el darrer estil triat per a cada grup
+        // 1.44: el que en Roger ha marcat de cada estil: estil → element (vegeu ElementEstil::clau) → +1 m'agrada, -1 no
+        std::map<std::string, std::map<std::string, int>> preferencies;
 
         Fitxa* busca (const std::string& fitxer);
         const Fitxa* busca (const std::string& fitxer) const;
@@ -89,6 +93,8 @@ namespace mibase::cancons
     /** Posa a la fitxa el que ha trobat el Lector (si hi havia correccions de tempo o tonalitat, es mantenen). */
     void aplicaAnalisi (Fitxa& f, const lector::Analisi& a);
     /** 1.34: posa la bateria transcrita (de la pista separada). */
+    /** 1.49: els inicis dels compassos d'una anàlisi (n + 1: l'últim és el final). */
+    std::vector<double> iniciCompassos (const lector::Analisi& a);
     void aplicaBateria (Fitxa& f, std::vector<lector::Graella> g);
     /** 1.35: posa el baix transcrit. */
     void aplicaBaix (Fitxa& f, std::vector<lector::CompasBaix> b);
@@ -131,10 +137,31 @@ namespace mibase::cancons
         std::map<std::string, std::vector<std::pair<std::string, double>>> baix;           // 1.35: part → patró del baix → pes
         std::map<std::string, lector::EstadistiquesVeu> veu;                               // 1.43: part → com canta (sumat)
         int ambVeu = 0;
+        // 1.44: per a la fitxa d'estil
+        std::vector<std::pair<std::string, double>> tempos;                                // «120–129» → pes
+        std::vector<std::pair<std::string, double>> tonalitats;                            // «A menor» → pes
+        std::map<std::string, std::vector<std::pair<std::string, double>>> llargades;      // part → «8» (compassos) → pes
     };
     EstadistiquesEstil estadistiques (const Biblioteca& b, const std::string& estil);
     /** 1.43: com canta un grup (totes les seves cançons analitzades amb la veu), per part. */
     std::map<std::string, lector::EstadistiquesVeu> veuDelGrup (const Biblioteca& b, const std::string& grup);
+
+    /** 1.44: la fitxa d'estil, element per element (el que el generador farà servir), amb el que en Roger hi ha marcat.
+        Categories: «Tempo», «Tonalitat», «Estructura» i, per part, «Llargada», «Progressió», «Bateria», «Baix» i «Veu»
+        (la veu només s'ensenya: no es marca). */
+    struct ElementEstil
+    {
+        std::string categoria, part, text;
+        double pes = 0.0;
+        int preferencia = 0;       // +1 m'agrada, -1 no, 0 res
+        bool marcable = true;
+        std::string clau;          // «categoria|part|text»
+    };
+    std::vector<ElementEstil> elementsEstil (const Biblioteca& b, const std::string& estil);
+    /** Marca un element d'un estil (+1, -1, o 0 per treure la marca). */
+    void marcaPreferencia (Biblioteca& b, const std::string& estil, const std::string& clau, int valor);
+    /** Canvia el nom d'un estil a les cançons, a la llista, als grups i a les preferències. */
+    void reanomenaEstil (Biblioteca& b, const std::string& vell, const std::string& nou);
 
     std::string desa (const Biblioteca& b);
     std::optional<Biblioteca> llegeix (const std::string& json);
