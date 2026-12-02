@@ -38,6 +38,7 @@
 
 #ifdef MIBASE_ORT
  #include <onnxruntime_cxx_api.h>
+ #include "ArreglaOnnx.h"
  #include <dml_provider_factory.h>
  #include <dxgi1_4.h>
  #include <chrono>
@@ -162,6 +163,16 @@ namespace
         bool obre (const std::string& model)
         {
             const auto w = std::filesystem::u8path (model).wstring();
+            // 1.40: els Split del model, canviats per Slice (DirectML s'equivoca amb els Split d'aquest model)
+            {
+                std::ifstream f (std::filesystem::u8path (model), std::ios::binary);
+                std::ostringstream ss;
+                ss << f.rdbuf();
+                int canviats = 0;
+                arreglat = mibase::onnx::arreglaSplit (ss.str(), canviats);
+                std::fprintf (stdout, "ARRANJAMENT %d\n", canviats);
+                std::fflush (stdout);
+            }
             std::string nomTargeta;
             const int t = triaTargeta (nomTargeta);
             if (t >= 0)
@@ -186,10 +197,16 @@ namespace
                 Ort::SessionOptions so;
                 so.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_ENABLE_ALL);
                 so.SetIntraOpNumThreads (std::max (1, (int) std::thread::hardware_concurrency() - 2));
-                sessio = std::make_unique<Ort::Session> (env, w.c_str(), so);
                 dispositiu = "Processador (ONNX Runtime)";
-                // Per a la prova de la CI (sense targeta): fa igualment la comprovació, processador contra processador
-                if (std::getenv ("MIBASE_VERIFICA") != nullptr) { fitxer = model; ambTargeta = true; }
+                // Per a la prova de la CI (sense targeta): el model arreglat amb el processador, comprovat amb l'original
+                if (std::getenv ("MIBASE_VERIFICA") != nullptr)
+                {
+                    sessio = std::make_unique<Ort::Session> (env, arreglat.data(), arreglat.size(), so);
+                    fitxer = model;
+                    ambTargeta = true;
+                }
+                else
+                    sessio = std::make_unique<Ort::Session> (env, w.c_str(), so);
                 return true;
             }
             catch (const std::exception& e)
@@ -207,7 +224,7 @@ namespace
             return std::make_unique<Ort::Session> (env, std::filesystem::u8path (model).wstring().c_str(), so);
         }
 
-        std::string fitxer, nomDeLaTargeta;
+        std::string fitxer, nomDeLaTargeta, arreglat;
         int targeta = -1;
         bool ambTargeta = false, verificat = false;
 
@@ -218,7 +235,8 @@ namespace
             so.SetExecutionMode (ExecutionMode::ORT_SEQUENTIAL);
             so.SetGraphOptimizationLevel (nivell);
             Ort::ThrowOnError (OrtSessionOptionsAppendExecutionProvider_DML (so, targeta));
-            return std::make_unique<Ort::Session> (env, std::filesystem::u8path (model).wstring().c_str(), so);
+            (void) model;
+            return std::make_unique<Ort::Session> (env, arreglat.data(), arreglat.size(), so);
         }
 
         std::vector<Ort::Value> corre (Ort::Session& se, int64_t N, int64_t F, int64_t T)

@@ -677,6 +677,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.40.0** — Separació amb la targeta gràfica: DirectML s'equivocava amb el model (a la 1050 i a la 3060). És un error conegut de DirectML amb els nodes Split d'aquest model: ara `MibaseSeparadorGPU` els canvia per Slice (fan el mateix) en obrir el model, al teu ordinador; no cal baixar res de nou. La prova de la CI comprova que el model arreglat dona el mateix que l'original.
 - **1.39.0** — Separació: si la targeta gràfica no coincideix amb el processador, es torna a provar a la targeta amb menys optimitzacions (bàsica i cap) abans de passar al processador; el missatge diu quina ha funcionat.
 - **1.38.0** — Song Creator: l'estructura torna a com era a la 1.36 (el pes extra de la intensitat de la 1.37 trossejava les cançons en parts de 4 compassos). La separació amb la targeta gràfica es **comprova amb el processador** al primer tros i, si no coincideix, continua amb el processador. El separador normal ja no peta de tant en tant (el comptador de progrés amb diversos fils).
 - **1.37.0** — Song Creator: **separació amb la targeta gràfica** (ONNX Runtime + DirectML, amb el processador si no n'hi ha; el model nou és de 174 MB) i el Lector diu amb què ha separat i quant ha trigat. L'**estructura** dona més pes a la **intensitat** (estrofa i tornada amb els mateixos acords però amb una altra força es distingeixen).
