@@ -7,6 +7,7 @@
 #include "Tema.h"
 
 #include <mibase/BibliotecaCancons.h>
+#include <mibase/EscoltaPart.h>
 #include <mibase/LectorBaix.h>
 #include <mibase/LectorBateria.h>
 #include <mibase/LectorCancons.h>
@@ -631,6 +632,10 @@ public:
     std::function<void (const juce::String&)> onCanvi;   // s'ha canviat alguna cosa (es desa)
     std::function<void()> onReanalitza;
     std::function<void (std::function<void (const std::string&)>)> onEstilNou;
+    // 1.49: «Escolta» una part (índex de la secció); quina sona ara (-1 = cap); què s'hi sent
+    std::function<void (int)> onEscolta;
+    std::function<int()> seccioSonant;
+    bool escOriginal = true, escBateria = true, escBaix = true;
 
     PanellFitxa()
     {
@@ -692,6 +697,8 @@ public:
         g.fillAll (tema::lateral);
         g.setColour (tema::linia);
         g.drawRect (getLocalBounds());
+        zonesPlay.clear();
+        for (auto& z : zXips) z = {};
         auto* f = fitxa ? fitxa() : nullptr;
         if (f == nullptr)
         {
@@ -813,20 +820,52 @@ public:
         }
         g.drawText ("BATERIA \xc2\xb7 BAIX PER CORXERES (R = ARREL, 8 = OCTAVA, - = ALLARGA)"_ca,
                     zl.removeFromTop (16), juce::Justification::centredLeft, true);
+        {
+            // 1.49: què se sent amb el botó d'escoltar de cada part
+            auto lx = zl.removeFromTop (24).withTrimmedTop (3);
+            g.setColour (tema::suau);
+            g.setFont (dibuix::lletra (11.0f, true));
+            g.drawText ("ESCOLTA:", lx.removeFromLeft (64), juce::Justification::centredLeft, false);
+            const char* noms[3] = { "Original", "Bateria", "Baix" };
+            const bool actius[3] = { escOriginal, escBateria, escBaix };
+            for (int k = 0; k < 3; ++k)
+            {
+                g.setFont (dibuix::lletra (11.5f));
+                const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), noms[k])) + 18;
+                zXips[k] = lx.removeFromLeft (w).withSizeKeepingCentre (w, 18);
+                lx.removeFromLeft (6);
+                const auto zr = zXips[k].toFloat();
+                g.setColour (actius[k] ? tema::accent.withAlpha (0.25f) : juce::Colour (0xff121216));
+                g.fillRoundedRectangle (zr, 9.0f);
+                g.setColour (actius[k] ? tema::accent : tema::linia);
+                g.drawRoundedRectangle (zr.reduced (0.5f), 9.0f, 1.0f);
+                g.setColour (actius[k] ? tema::text : tema::suau);
+                g.drawText (noms[k], zXips[k], juce::Justification::centred, false);
+            }
+        }
         const juce::Colour colors[mibase::lector::numCarrils] = { tema::accent, tema::guitarra, tema::veu, tema::sinte };
         std::set<std::string> vistesB;
         for (auto& sc : f->seccions)
         {
-            if (! vistesB.insert (sc.nom).second || zl.getHeight() < 22) continue;
+            if (! vistesB.insert (sc.nom).second || zl.getHeight() < 20) continue;
             const auto pat = mibase::cancons::patroBateria (*f, sc);
             if (pat.buit()) continue;
-            auto fila = zl.removeFromTop (24);
+            auto fila = zl.removeFromTop (22);
             g.setColour (colorLletra (sc.lletra));
             g.fillRoundedRectangle (fila.removeFromLeft (4).toFloat().reduced (0.0f, 4.0f), 1.5f);
-            fila.removeFromLeft (8);
+            fila.removeFromLeft (6);
+            {
+                // 1.49: escolta aquesta part (la primera vegada que surt)
+                const int idx = (int) (&sc - f->seccions.data());
+                const auto zp = fila.removeFromLeft (20).withSizeKeepingCentre (20, 20);
+                const bool sona = seccioSonant && seccioSonant() == idx;
+                zonesPlay.push_back ({ zp, idx });
+                dibuix::pintaIcona (g, sona ? dibuix::Icona::Atura : dibuix::Icona::Play, zp.toFloat().reduced (2.0f), sona ? tema::accent : tema::textMig);
+                fila.removeFromLeft (6);
+            }
             g.setColour (tema::text);
             g.setFont (dibuix::lletra (12.5f, true));
-            g.drawText (S (sc.nom), fila.removeFromLeft (92), juce::Justification::centredLeft, true);
+            g.drawText (S (sc.nom), fila.removeFromLeft (86), juce::Justification::centredLeft, true);
             auto dibuixaCompas = [&] (const mibase::lector::Graella& gr, juce::Rectangle<int> z)
             {
                 const float cw = (float) z.getWidth() / 16.0f, ch = 4.0f;
@@ -920,18 +959,29 @@ public:
         int s = -1;
         if (auto* f = fitxa ? fitxa() : nullptr)
             for (size_t i = 0; i < f->seccions.size(); ++i) if (zonaSeccio (i).contains (e.getPosition())) s = (int) i;
-        if (s != seccioSobre) { seccioSobre = s; setMouseCursor (s >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); repaint(); }
+        bool boto = false;
+        for (auto& [z, i] : zonesPlay) boto = boto || z.contains (e.getPosition());
+        for (auto& z : zXips) boto = boto || z.contains (e.getPosition());
+        if (s != seccioSobre) { seccioSobre = s; repaint(); }
+        setMouseCursor (s >= 0 || boto ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     }
     void mouseExit (const juce::MouseEvent&) override { if (seccioSobre >= 0) { seccioSobre = -1; repaint(); } }
     void mouseDown (const juce::MouseEvent& e) override
     {
         auto* f = fitxa ? fitxa() : nullptr;
         if (f == nullptr) return;
+        for (auto& [z, i] : zonesPlay)
+            if (z.contains (e.getPosition())) { if (onEscolta) onEscolta (i); return; }
+        bool* opcions[3] = { &escOriginal, &escBateria, &escBaix };
+        for (int k = 0; k < 3; ++k)
+            if (zXips[k].contains (e.getPosition())) { *opcions[k] = ! *opcions[k]; repaint(); return; }
         for (size_t i = 0; i < f->seccions.size(); ++i)
             if (zonaSeccio (i).contains (e.getPosition())) { menuSeccio ((int) i); return; }
     }
 
 private:
+    std::vector<std::pair<juce::Rectangle<int>, int>> zonesPlay;   // 1.49
+    juce::Rectangle<int> zXips[3];
     juce::Rectangle<int> zonaFranja() const { return zEstructura.withTrimmedTop (20).withHeight (62); }
     juce::Rectangle<int> zonaProgressions() const { return zEstructura.withTrimmedTop (92); }
     juce::Rectangle<int> zonaSeccio (size_t i) const
@@ -1079,6 +1129,8 @@ private:
         const auto s = f->seccions[(size_t) i];
         juce::PopupMenu m;
         m.addSectionHeader ("Part " + juce::String::charToString ((juce::juce_wchar) s.lletra) + " (compassos " + juce::String (s.compasIni + 1) + "-" + juce::String (s.compasFi) + ")");
+        m.addItem (70, seccioSonant && seccioSonant() == i ? "Atura" : "Escolta aquesta part");   // 1.49
+        m.addSeparator();
         for (int k = 0; k < 8; ++k) m.addItem (1 + k, juce::String::fromUTF8 (nomsParts[k]), true, s.nom == nomsParts[k]);
         m.addSeparator();
         m.addItem (50, "Només aquesta (les altres "_ca + juce::String::charToString ((juce::juce_wchar) s.lletra) + " no canvien)", true, nomesAquesta);
@@ -1092,6 +1144,7 @@ private:
             if (f == nullptr || i >= (int) f->seccions.size()) return;
             auto& sc = f->seccions;
             if (r == 50) { nomesAquesta = ! nomesAquesta; menuSeccio (i); return; }
+            if (r == 70) { if (onEscolta) onEscolta (i); return; }
             if (r == 60 && i > 0)
             {
                 sc[(size_t) i - 1].compasFi = sc[(size_t) i].compasFi;
@@ -1141,6 +1194,9 @@ private:
 class FinestraSongCreator::Contingut : public juce::Component, private juce::Timer
 {
 public:
+    // 1.49: per fer sonar l'«Escolta» (el servei d'àudio; nullptr atura)
+    std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta;
+
     Contingut()
     {
         carrega();
@@ -1153,7 +1209,13 @@ public:
         modelDiscs.tria = [this] (int r) { discTriat = r; omplCancons(); };
         modelCancons.files = [this] { return (int) cancons.size(); };
         modelCancons.pinta = [this] (int r, juce::Graphics& g, int w, int h, bool sel) { pintaCanco (r, g, w, h, sel); };
-        modelCancons.tria = [this] (int r) { cancoTriada = r >= 0 && r < (int) cancons.size() ? cancons[(size_t) r] : std::string(); fitxa.actualitza(); };
+        modelCancons.tria = [this] (int r)
+        {
+            const auto nova = r >= 0 && r < (int) cancons.size() ? cancons[(size_t) r] : std::string();
+            if (nova != cancoTriada) aturaEscolta();
+            cancoTriada = nova;
+            fitxa.actualitza();
+        };
         llistaDiscs.setModel (&modelDiscs);
         llistaCancons.setModel (&modelCancons);
         preparaLlista (llistaDiscs, 44);
@@ -1198,6 +1260,8 @@ public:
                 llistaCancons.repaint();
             }
         };
+        fitxa.onEscolta = [this] (int i) { escoltaPart (i); };
+        fitxa.seccioSonant = [this] { return sonantSeccio; };
         fitxa.onEstilNou = [this] (std::function<void (const std::string&)> fet) { demanaEstilNou (std::move (fet)); };
 
         addChildComponent (crear);
@@ -1243,6 +1307,7 @@ public:
 
     ~Contingut() override
     {
+        aturaEscolta();
         analitzador.onFet = nullptr;
         baixada.reset();
         juce::File (fitxerModel().getFullPathName() + ".part").deleteFile();
@@ -1470,6 +1535,119 @@ private:
         repaint();
     }
 
+    // ---- Escolta (1.49) ---------------------------------------------------------------------------------------------
+    void aturaEscolta()
+    {
+        ++generacioEscolta;
+        if (sonantSeccio >= 0 && escolta) escolta (nullptr);
+        sonantSeccio = -1;
+        fitxa.repaint();
+    }
+
+    void escoltaPart (int i)
+    {
+        auto* f = bib.busca (cancoTriada);
+        if (f == nullptr || i < 0 || i >= (int) f->seccions.size()) return;
+        if (sonantSeccio == i && sonantFitxer == cancoTriada) { aturaEscolta(); missatge = {}; repaint(); return; }
+        aturaEscolta();
+        const bool orig = fitxa.escOriginal, bat = fitxa.escBateria, bx = fitxa.escBaix;
+        if (! orig && ! bat && ! bx) { missatge = "Tria què vols escoltar: l'original, la bateria o el baix"_ca; repaint(); return; }
+        if (! orig && f->bateria.empty() && f->baix.empty())
+        {
+            missatge = "Aquesta cançó no té la bateria ni el baix (no s'han separat): escolta l'original"_ca;
+            repaint();
+            return;
+        }
+        const int gen = generacioEscolta;
+        sonantFitxer = cancoTriada;
+        sonantSeccio = i;
+        sonantFins = 0;
+        const bool calTemps = f->compassos.empty();
+        missatge = calTemps ? "Preparant l'escolta (el primer cop es tornen a llegir els temps de la cançó: uns segons)..."_ca
+                            : "Preparant l'escolta..."_ca;
+        repaint();
+        fitxa.repaint();
+        juce::Thread::launch ([sp = juce::Component::SafePointer<Contingut> (this), copia = *f, i, orig, bat, bx, gen, calTemps]() mutable
+        {
+            juce::AudioFormatManager fm;
+            fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (juce::File (S (copia.fitxer))));
+            std::vector<double> nous;
+            juce::String error;
+            if (r != nullptr && calTemps)
+            {
+                // les fitxes d'abans de la 1.49 no tenen on comença cada compàs: es torna a fer l'anàlisi (sense separar)
+                const auto llarg = r->lengthInSamples;
+                juce::AudioBuffer<float> b (2, (int) llarg);
+                r->read (&b, 0, (int) llarg, 0, true, true);
+                std::vector<float> mono ((size_t) llarg);
+                for (int k = 0; k < (int) llarg; ++k) mono[(size_t) k] = 0.5f * (b.getSample (0, k) + b.getSample (1, k));
+                double fsN = r->sampleRate;
+                auto petit = mibase::lector::redueix (mono.data(), mono.size(), r->sampleRate, fsN);
+                const auto a = mibase::lector::analitza (petit.data(), petit.size(), fsN);
+                if (a.correcte && a.numCompassos() > 0) nous = mibase::cancons::iniciCompassos (a);
+                copia.compassos = nous;
+            }
+            const auto& s = copia.seccions[(size_t) i];
+            const double fs = r != nullptr ? r->sampleRate : 44100.0;
+            auto m = mibase::cancons::sonaPart (copia, s.compasIni, s.compasFi, fs, bat, bx);
+            if (orig)
+            {
+                if (r == nullptr) error = "No es pot llegir el fitxer original"_ca;
+                else
+                {
+                    const double t0 = mibase::cancons::segonsCompas (copia, s.compasIni), t1 = mibase::cancons::segonsCompas (copia, s.compasFi);
+                    const auto ini = (juce::int64) std::llround (t0 * fs);
+                    const int n = (int) std::llround ((t1 - t0 + 0.4) * fs);
+                    juce::AudioBuffer<float> b (2, juce::jmax (1, n));
+                    b.clear();
+                    r->read (&b, 0, n, ini, true, true);
+                    if (m == nullptr)
+                    {
+                        m = std::make_shared<mibase::bateria::Mostra>();
+                        m->fs = fs;
+                        m->L.assign ((size_t) n, 0.0f);
+                        m->R = m->L;
+                    }
+                    const float guany = (bat || bx) ? 0.6f : 1.0f;   // amb la transcripció a sobre, l'original una mica més fluix
+                    for (int k = 0; k < n && k < (int) m->L.size(); ++k)
+                    {
+                        m->L[(size_t) k] += guany * b.getSample (0, k);
+                        m->R[(size_t) k] += guany * b.getSample (1, k);
+                    }
+                }
+            }
+            if (m != nullptr)
+            {
+                float pic = 0.0f;
+                for (size_t k = 0; k < m->L.size(); ++k) pic = std::max ({ pic, std::abs (m->L[k]), std::abs (m->R[k]) });
+                if (pic > 0.95f) for (size_t k = 0; k < m->L.size(); ++k) { m->L[k] *= 0.95f / pic; m->R[k] *= 0.95f / pic; }
+            }
+            const double segons = m != nullptr ? (double) m->L.size() / fs : 0.0;
+            juce::MessageManager::callAsync ([sp, m, nous, error, gen, segons, fitxer = copia.fitxer, nom = s.nom, ini = s.compasIni, fi = s.compasFi]
+            {
+                if (sp == nullptr) return;
+                auto& c = *sp;
+                if (! nous.empty())
+                    if (auto* f = c.bib.busca (fitxer)) { f->compassos = nous; c.desa(); }
+                if (gen != c.generacioEscolta) return;   // mentrestant s'ha aturat o se n'ha triat una altra
+                if (m == nullptr || error.isNotEmpty())
+                {
+                    c.sonantSeccio = -1;
+                    c.missatge = error.isNotEmpty() ? error : "No hi ha res a escoltar en aquesta part"_ca;
+                }
+                else
+                {
+                    if (c.escolta) c.escolta (m);
+                    c.sonantFins = juce::jmax<juce::uint32> (1, juce::Time::getMillisecondCounter() + (juce::uint32) (segons * 1000.0));
+                    c.missatge = "Escoltant: "_ca + S (nom) + " (compassos " + juce::String (ini + 1) + "-" + juce::String (fi) + "). Torna a clicar per aturar-ho."_ca;
+                }
+                c.fitxa.repaint();
+                c.repaint();
+            });
+        });
+    }
+
     // ---- Lector ------------------------------------------------------------------------------------------------------
     void omplDiscs()
     {
@@ -1558,6 +1736,11 @@ private:
 
     void timerCallback() override
     {
+        if (sonantSeccio >= 0 && sonantFins != 0 && juce::Time::getMillisecondCounter() > sonantFins)
+        {
+            sonantSeccio = -1;
+            fitxa.repaint();
+        }
         // mentre analitza, es repinta l'estat i la llista (el percentatge)
         const int pend = analitzador.pendents();
         if (pend > 0 || pendentsAbans > 0)
@@ -2185,6 +2368,10 @@ private:
     Segmentat pestanyes { juce::StringArray { "Crear", "Estils", "Lector" } };
     Pestanya actual = Pestanya::Lector;
     juce::String missatge;
+    // 1.49: l'«Escolta»
+    std::string sonantFitxer;
+    int sonantSeccio = -1, generacioEscolta = 0;
+    juce::uint32 sonantFins = 0;   // 0 = encara s'està preparant
     juce::Rectangle<int> zonaEstat, zonaEstil, zonaCrear;
     bool copiaFeta = false;
 
@@ -2220,12 +2407,14 @@ private:
 };
 
 // =====================================================================================================================
-FinestraSongCreator::FinestraSongCreator (Pestanya inicial, std::function<void()> enTancar)
+FinestraSongCreator::FinestraSongCreator (Pestanya inicial, std::function<void()> enTancar,
+                                          std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta)
     : juce::DocumentWindow ("Song Creator", tema::fons, juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton),
       tancar (std::move (enTancar))
 {
     setUsingNativeTitleBar (true);
     contingut = new Contingut();
+    contingut->escolta = std::move (escolta);
     setContentOwned (contingut, true);
     setResizable (true, false);
     setResizeLimits (1000, 600, 4000, 3000);

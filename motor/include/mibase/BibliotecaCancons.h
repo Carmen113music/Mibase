@@ -60,6 +60,8 @@ namespace mibase::cancons
         std::vector<lector::CompasBaix> baix;
         // 1.43: com canta la veu a cada part (estadístiques, mai la melodia); buit si no s'ha pogut separar
         std::map<std::string, lector::EstadistiquesVeu> veu;
+        // 1.49: on comença cada compàs a l'àudio (segons) i on acaba l'últim (per a «Escolta»); buit a les fitxes d'abans
+        std::vector<double> compassos;
 
         // Correccions a mà (manen sobre l'anàlisi)
         bool bpmCorregit = false, tonCorregida = false, seccionsCorregides = false;
@@ -91,6 +93,8 @@ namespace mibase::cancons
     /** Posa a la fitxa el que ha trobat el Lector (si hi havia correccions de tempo o tonalitat, es mantenen). */
     void aplicaAnalisi (Fitxa& f, const lector::Analisi& a);
     /** 1.34: posa la bateria transcrita (de la pista separada). */
+    /** 1.49: els inicis dels compassos d'una anàlisi (n + 1: l'últim és el final). */
+    std::vector<double> iniciCompassos (const lector::Analisi& a);
     void aplicaBateria (Fitxa& f, std::vector<lector::Graella> g);
     /** 1.35: posa el baix transcrit. */
     void aplicaBaix (Fitxa& f, std::vector<lector::CompasBaix> b);

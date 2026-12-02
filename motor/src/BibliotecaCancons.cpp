@@ -358,7 +358,16 @@ namespace mibase::cancons
         f.acords.clear();
         for (auto& c : a.acords) f.acords.push_back ({ c.compas, c.durada, c.arrel, c.menor, c.seguretat, c.baix });
         if (! f.seccionsCorregides) f.seccions = a.seccions;
+        f.compassos = iniciCompassos (a);
         reescriuGraus (f);
+    }
+
+    std::vector<double> iniciCompassos (const lector::Analisi& a)
+    {
+        std::vector<double> r;
+        if (a.temps.empty()) return r;
+        for (int k = 0; k <= a.numCompassos(); ++k) r.push_back (lector::iniciDeCompas (a, k));
+        return r;
     }
 
     void corregeixTonalitat (Fitxa& f, int to, bool menor)
@@ -778,6 +787,12 @@ namespace mibase::cancons
                 auto& sc = c["seccions"] = nlohmann::json::array();
                 for (auto& s : f.seccions)
                     sc.push_back ({ { "lletra", std::string (1, s.lletra) }, { "nom", s.nom }, { "ini", s.compasIni }, { "fi", s.compasFi }, { "energia", s.energia } });
+                if (! f.compassos.empty())
+                {
+                    std::vector<long long> ms;   // en mil·lisegons
+                    for (double t : f.compassos) ms.push_back (std::llround (t * 1000.0));
+                    c["compassos"] = ms;
+                }
                 if (! f.baix.empty())
                 {
                     auto& bx = c["baix"] = nlohmann::json::array();
@@ -897,6 +912,8 @@ namespace mibase::cancons
                     f.menorAlternatiu = boolea (c, "menorAlt", false);
                     if (c.contains ("energia") && c["energia"].is_array())
                         for (auto& x : c["energia"]) f.energia.push_back ((float) num (x));
+                    if (c.contains ("compassos") && c["compassos"].is_array())
+                        for (auto& x : c["compassos"]) f.compassos.push_back (num (x) / 1000.0);
                     if (c.contains ("acords") && c["acords"].is_array())
                         for (auto& a : c["acords"])
                             if (a.is_array() && a.size() >= 5)
