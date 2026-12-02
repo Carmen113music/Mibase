@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <cctype>
 #include <set>
 
@@ -355,8 +356,11 @@ namespace mibase::cancons
         f.toAlternatiu = a.toAlternatiu;
         f.menorAlternatiu = a.menorAlternatiu;
         f.energia = a.energiaCompas;
-        f.acords.clear();
-        for (auto& c : a.acords) f.acords.push_back ({ c.compas, c.durada, c.arrel, c.menor, c.seguretat, c.baix });
+        if (! f.acordsCorregits)
+        {
+            f.acords.clear();
+            for (auto& c : a.acords) f.acords.push_back ({ c.compas, c.durada, c.arrel, c.menor, c.seguretat, c.baix });
+        }
         if (! f.seccionsCorregides) f.seccions = a.seccions;
         f.compassos = iniciCompassos (a);
         reescriuGraus (f);
@@ -741,6 +745,113 @@ namespace mibase::cancons
         }
     }
 
+    // ---- 1.50 -------------------------------------------------------------------------------------------------------
+    int corregeixAcord (Fitxa& f, const std::string& part, const std::string& nomVell, int arrel, bool menor)
+    {
+        int n = 0;
+        for (auto& s : f.seccions)
+        {
+            if (s.nom != part) continue;
+            for (auto& a : f.acords)
+            {
+                if (a.compas < s.compasIni - 1e-6 || a.compas >= s.compasFi - 1e-6 || nomAcord (f, a) != nomVell) continue;
+                a.arrel = ((arrel % 12) + 12) % 12;
+                a.menor = menor;
+                a.baix = -1;
+                a.seguretat = 1.0f;
+                ++n;
+            }
+        }
+        if (n > 0) { f.acordsCorregits = true; reescriuGraus (f); }
+        return n;
+    }
+
+    namespace
+    {
+        // minúscules i sense accents (UTF-8), per comparar etiquetes
+        std::string plaEtiqueta (const std::string& t)
+        {
+            std::string s = netejaEtiqueta (t);
+            static const std::pair<const char*, const char*> subs[] = {
+                { "\xC3\xA0", "a" }, { "\xC3\xA1", "a" }, { "\xC3\xA8", "e" }, { "\xC3\xA9", "e" }, { "\xC3\xAD", "i" }, { "\xC3\xAF", "i" },
+                { "\xC3\xB2", "o" }, { "\xC3\xB3", "o" }, { "\xC3\xBA", "u" }, { "\xC3\xBC", "u" }, { "\xC3\xA7", "c" }, { "\xC3\xB1", "n" },
+                { "\xC3\x80", "a" }, { "\xC3\x81", "a" }, { "\xC3\x88", "e" }, { "\xC3\x89", "e" }, { "\xC3\x8D", "i" }, { "\xC3\x92", "o" },
+                { "\xC3\x93", "o" }, { "\xC3\x9A", "u" }, { "\xC3\x87", "c" }, { "\xC3\x91", "n" }, { "\xC2\xB7", "" } };
+            for (auto& [de, a] : subs)
+                for (size_t p = s.find (de); p != std::string::npos; p = s.find (de, p)) { s.replace (p, std::strlen (de), a); p += std::strlen (a); }
+            return s;
+        }
+    }
+
+    std::vector<std::string> completaEtiqueta (const Biblioteca& b, const std::string& inici, const std::vector<std::string>& jaHiSon, size_t maxim)
+    {
+        const auto ini = plaEtiqueta (inici);
+        std::set<std::string> ja;
+        for (auto& e : jaHiSon) ja.insert (plaEtiqueta (e));
+        std::map<std::string, int> compte;
+        for (auto& f : b.cancons) for (auto& e : f.etiquetes) ++compte[e];
+        std::vector<std::pair<int, std::string>> v;
+        for (auto& [e, n] : compte)
+        {
+            const auto p = plaEtiqueta (e);
+            if (p.rfind (ini, 0) != 0 || ja.count (p) > 0) continue;
+            v.push_back ({ -n, e });
+        }
+        std::sort (v.begin(), v.end());
+        std::vector<std::string> r;
+        for (auto& [n, e] : v) { if (r.size() >= maxim) break; r.push_back (e); }
+        return r;
+    }
+
+    int importa (Biblioteca& b, const Biblioteca& altra, const std::string& origen)
+    {
+        if (origen.empty()) return 0;
+        int n = 0;
+        for (auto f : altra.cancons)
+        {
+            if (! f.analitzada) continue;
+            if (f.origen.empty())
+            {
+                f.origen = origen;
+                f.fitxer = "[" + origen + "] " + f.fitxer;
+                f.meta.disc += " \xC2\xB7 " + origen;   // als discs del Lector, separat dels teus
+            }
+            if (auto* ja = b.busca (f.fitxer)) *ja = std::move (f);
+            else b.cancons.push_back (std::move (f));
+            ++n;
+        }
+        for (auto& f : b.cancons)
+            for (auto& e : f.estils)
+                if (std::find (b.estils.begin(), b.estils.end(), e) == b.estils.end()) b.estils.push_back (e);
+        for (auto& [k, v] : altra.preferencies) if (b.preferencies.count (k) == 0) b.preferencies[k] = v;
+        return n;
+    }
+
+    int treuOrigen (Biblioteca& b, const std::string& origen)
+    {
+        const auto abans = b.cancons.size();
+        b.cancons.erase (std::remove_if (b.cancons.begin(), b.cancons.end(), [&] (const Fitxa& f) { return ! origen.empty() && f.origen == origen; }),
+                         b.cancons.end());
+        return (int) (abans - b.cancons.size());
+    }
+
+    std::map<std::string, int> origens (const Biblioteca& b)
+    {
+        std::map<std::string, int> r;
+        for (auto& f : b.cancons) if (! f.origen.empty()) ++r[f.origen];
+        return r;
+    }
+
+    Biblioteca nomesEstil (const Biblioteca& b, const std::string& estil)
+    {
+        Biblioteca r;
+        r.estils = { estil };
+        for (auto& f : b.cancons)
+            if (f.analitzada && std::find (f.estils.begin(), f.estils.end(), estil) != f.estils.end()) r.cancons.push_back (f);
+        if (auto it = b.preferencies.find (estil); it != b.preferencies.end()) r.preferencies[estil] = it->second;
+        return r;
+    }
+
     std::string desa (const Biblioteca& b)
     {
         nlohmann::json j;
@@ -764,6 +875,7 @@ namespace mibase::cancons
             c["etiquetes"] = f.etiquetes;
             c["referencia"] = f.referencia;
             c["revisada"] = f.revisada;
+            if (! f.origen.empty()) c["origen"] = f.origen;
             c["analitzada"] = f.analitzada;
             if (! f.error.empty()) c["error"] = f.error;
             if (f.analitzada)
@@ -813,6 +925,7 @@ namespace mibase::cancons
                 c["bpmCorregit"] = f.bpmCorregit;
                 c["tonCorregida"] = f.tonCorregida;
                 c["seccionsCorregides"] = f.seccionsCorregides;
+                if (f.acordsCorregits) c["acordsCorregits"] = true;
             }
             cs.push_back (c);
         }
@@ -895,6 +1008,7 @@ namespace mibase::cancons
             f.etiquetes = textos (c, "etiquetes");
             f.referencia = boolea (c, "referencia", false);
             f.revisada = boolea (c, "revisada", false);
+            f.origen = text (c, "origen");
             f.analitzada = boolea (c, "analitzada", false);
             f.error = text (c, "error");
             if (f.analitzada)
@@ -964,6 +1078,7 @@ namespace mibase::cancons
                     f.bpmCorregit = boolea (c, "bpmCorregit", false);
                     f.tonCorregida = boolea (c, "tonCorregida", false);
                     f.seccionsCorregides = boolea (c, "seccionsCorregides", false);
+                    f.acordsCorregits = boolea (c, "acordsCorregits", false);
                     reescriuGraus (f);
                 }
                 catch (...)

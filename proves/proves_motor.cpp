@@ -240,6 +240,7 @@ namespace
 #include "proves_144.inc"
 #include "proves_147.inc"
 #include "proves_149.inc"
+#include "proves_150.inc"
 
 int main()
 {
@@ -2492,6 +2493,7 @@ int main()
     proves144();
     proves147();
     proves149();
+    proves150();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
     return fallades == 0 ? 0 : 1;

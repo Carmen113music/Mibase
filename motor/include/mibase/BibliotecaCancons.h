@@ -40,6 +40,7 @@ namespace mibase::cancons
         std::vector<std::string> estils, etiquetes;
         bool referencia = false;            // pesa més a l'estil
         bool revisada = false;              // en Roger ja l'ha revisada
+        std::string origen;                 // 1.50: buit = meva; si no, de qui s'ha importat («Alfredo»). La clau porta «[Alfredo] » davant
 
         // El que n'ha tret el Lector
         bool analitzada = false;
@@ -65,6 +66,7 @@ namespace mibase::cancons
 
         // Correccions a mà (manen sobre l'anàlisi)
         bool bpmCorregit = false, tonCorregida = false, seccionsCorregides = false;
+        bool acordsCorregits = false;       // 1.50: s'ha corregit algun acord a mà (tornar a analitzar no els canvia)
 
         /** Seguretat global (0..1): la mitjana de tempo, tonalitat i acords. */
         float seguretat() const;
@@ -162,6 +164,26 @@ namespace mibase::cancons
     void marcaPreferencia (Biblioteca& b, const std::string& estil, const std::string& clau, int valor);
     /** Canvia el nom d'un estil a les cançons, a la llista, als grups i a les preferències. */
     void reanomenaEstil (Biblioteca& b, const std::string& vell, const std::string& nou);
+
+    // ---- 1.50 -------------------------------------------------------------------------------------------------------
+    /** Corregeix un acord a mà: a totes les vegades que surt la part «part» (pel nom), els acords que es diuen «nomVell»
+        (com a nomAcord) passen a ser «arrel» (0..11) «menor». Torna quants n'ha canviat. */
+    int corregeixAcord (Fitxa& f, const std::string& part, const std::string& nomVell, int arrel, bool menor);
+
+    /** Les etiquetes de la biblioteca que comencen per «inici» (sense «#», sense majúscules ni accents), les més
+        fetes servir primer; no hi surten les que ja són a «jaHiSon». */
+    std::vector<std::string> completaEtiqueta (const Biblioteca& b, const std::string& inici, const std::vector<std::string>& jaHiSon = {}, size_t maxim = 6);
+
+    /** Importa les cançons analitzades d'una altra biblioteca (la d'un altre, o un estil exportat) amb l'origen «origen»
+        («Alfredo»). Les que ja s'havien importat d'aquest origen s'actualitzen. Les que l'altre havia importat d'un tercer
+        conserven el seu origen. Els estils nous s'afegeixen a la llista. Torna quantes n'ha importat. */
+    int importa (Biblioteca& b, const Biblioteca& altra, const std::string& origen);
+    /** Treu totes les cançons importades d'un origen. Torna quantes n'ha tret. */
+    int treuOrigen (Biblioteca& b, const std::string& origen);
+    /** Els orígens importats (sense repetir) i quantes cançons en té cadascun. */
+    std::map<std::string, int> origens (const Biblioteca& b);
+    /** Una biblioteca només amb les cançons analitzades d'un estil (per exportar-lo). */
+    Biblioteca nomesEstil (const Biblioteca& b, const std::string& estil);
 
     std::string desa (const Biblioteca& b);
     std::optional<Biblioteca> llegeix (const std::string& json);

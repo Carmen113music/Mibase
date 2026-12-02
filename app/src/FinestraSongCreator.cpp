@@ -624,6 +624,48 @@ private:
 
 // =====================================================================================================================
 /** La fitxa d'una cançó (a la dreta del Lector): tot el que se'n sap i el que es pot corregir. */
+// 1.50: les etiquetes que ja fas servir, sota el camp d'etiquetes mentre escrius (no prenen el teclat)
+class SuggerimentsEtiqueta : public juce::Component
+{
+public:
+    std::function<void (const std::string&)> onTria;
+    SuggerimentsEtiqueta() { setWantsKeyboardFocus (false); setMouseClickGrabsKeyboardFocus (false); setInterceptsMouseClicks (true, false); }
+    void mostra (std::vector<std::string> v) { llista = std::move (v); setVisible (! llista.empty()); repaint(); }
+    void paint (juce::Graphics& g) override
+    {
+        zones.clear();
+        g.setColour (juce::Colour (0xff18181d));
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+        g.setColour (tema::linia);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 4.0f, 1.0f);
+        auto r = getLocalBounds().reduced (6, 4);
+        g.setFont (dibuix::lletra (12.0f));
+        for (auto& e : llista)
+        {
+            const auto t = "#" + S (e);
+            const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), t)) + 16;
+            if (w > r.getWidth()) break;
+            const auto z = r.removeFromLeft (w);
+            r.removeFromLeft (6);
+            const bool sobre = z.contains (getMouseXYRelative());
+            g.setColour (sobre ? tema::accent.withAlpha (0.35f) : tema::accent.withAlpha (0.15f));
+            g.fillRoundedRectangle (z.toFloat(), 8.0f);
+            g.setColour (tema::text);
+            g.drawText (t, z, juce::Justification::centred, false);
+            zones.push_back ({ z, e });
+        }
+    }
+    void mouseMove (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        for (auto& [z, t] : zones) if (z.contains (e.getPosition()) && onTria) { onTria (t); return; }
+    }
+private:
+    std::vector<std::string> llista;
+    std::vector<std::pair<juce::Rectangle<int>, std::string>> zones;
+};
+
 class PanellFitxa : public juce::Component, private juce::TextEditor::Listener
 {
 public:
@@ -658,6 +700,19 @@ public:
             e->addListener (this);
             addAndMakeVisible (e);
         }
+        addChildComponent (suggeriments);
+        suggeriments.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        suggeriments.onTria = [this] (const std::string& t)
+        {
+            // substitueix el que s'està escrivint per l'etiqueta triada
+            auto text = edEtiquetes.getText();
+            const int tall = juce::jmax (text.lastIndexOfChar (' '), text.lastIndexOfChar (','));
+            text = text.substring (0, tall + 1) + "#" + S (t) + " ";
+            edEtiquetes.setText (text, false);
+            edEtiquetes.moveCaretToEnd();
+            suggeriments.setVisible (false);
+            edEtiquetes.grabKeyboardFocus();
+        };
         edEtiquetes.setTextToShowWhenEmpty ("#canyera #íntima ..."_ca, tema::suau);
         edBpm.setInputRestrictions (6, "0123456789,.");
 
@@ -698,6 +753,7 @@ public:
         g.setColour (tema::linia);
         g.drawRect (getLocalBounds());
         zonesPlay.clear();
+        zonesAcord.clear();
         for (auto& z : zXips) z = {};
         auto* f = fitxa ? fitxa() : nullptr;
         if (f == nullptr)
@@ -788,23 +844,39 @@ public:
             g.setColour (tema::text);
             g.setFont (dibuix::lletra (12.5f, true));
             g.drawText (S (s.nom), fila.removeFromLeft (92), juce::Justification::centredLeft, true);
-            juce::String noms, graus;
+            juce::String graus;
+            std::vector<std::string> noms;
             std::string darrer;
-            int quants = 0;
+            bool mes = false;
             for (auto& a : f->acords)
             {
                 if (a.compas + a.durada <= s.compasIni + 1e-6 || a.compas >= s.compasFi - 1e-6) continue;
                 const auto n = mibase::cancons::nomAcord (*f, a);
                 if (n == darrer) continue;
                 darrer = n;
-                if (++quants > 8) { noms += " ..."; break; }
-                noms += (noms.isEmpty() ? "" : "  ") + S (n);
+                if (noms.size() >= 8) { mes = true; break; }
+                noms.push_back (n);
             }
             for (auto& x : s.graus) graus += (graus.isEmpty() ? "" : "  ") + S (x);
             g.setFont (dibuix::lletra (12.5f));
-            g.setColour (tema::textMig);
             const int wg = juce::jmin (fila.getWidth() / 2, 190);
-            g.drawText (noms, fila.withTrimmedRight (wg + 8), juce::Justification::centredLeft, true);
+            {
+                // 1.50: cada acord es pot clicar per corregir-lo
+                auto zn = fila.withTrimmedRight (wg + 8);
+                for (auto& n : noms)
+                {
+                    const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), S (n))) + 4;
+                    if (w > zn.getWidth()) { mes = true; break; }
+                    const auto z = zn.removeFromLeft (w);
+                    zn.removeFromLeft (6);
+                    const bool sobre = z.contains (getMouseXYRelative());
+                    g.setColour (sobre ? tema::text : tema::textMig);
+                    g.drawText (S (n), z, juce::Justification::centredLeft, false);
+                    if (sobre) g.fillRect (z.getX(), z.getBottom() - 3, z.getWidth() - 4, 1);
+                    zonesAcord.push_back ({ z, s.nom, n });
+                }
+                if (mes) { g.setColour (tema::textMig); g.drawText ("...", zn, juce::Justification::centredLeft, false); }
+            }
             g.setColour (tema::accent);
             g.drawText (graus, fila.removeFromRight (wg), juce::Justification::centredLeft, true);
         }
@@ -932,6 +1004,7 @@ public:
         btAfegeixEtiqueta.setBounds (ft.removeFromRight (btAfegeixEtiqueta.ampladaIdeal()));
         ft.removeFromRight (6);
         edEtiquetes.setBounds (ft);
+        suggeriments.setBounds (ft.getX(), ft.getBottom() + 2, ft.getWidth() + btAfegeixEtiqueta.getWidth() + 6, 28);
         auto fb = filaAmb (zTempo);
         edBpm.setBounds (fb.removeFromLeft (70));
         fb.removeFromLeft (6);
@@ -962,6 +1035,11 @@ public:
         bool boto = false;
         for (auto& [z, i] : zonesPlay) boto = boto || z.contains (e.getPosition());
         for (auto& z : zXips) boto = boto || z.contains (e.getPosition());
+        bool acord = false;
+        for (auto& za : zonesAcord) acord = acord || za.z.contains (e.getPosition());
+        boto = boto || acord;
+        if (acord != sobreAcord) { sobreAcord = acord; repaint (zonaProgressions()); }
+        else if (acord) repaint (zonaProgressions());
         if (s != seccioSobre) { seccioSobre = s; repaint(); }
         setMouseCursor (s >= 0 || boto ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     }
@@ -972,6 +1050,8 @@ public:
         if (f == nullptr) return;
         for (auto& [z, i] : zonesPlay)
             if (z.contains (e.getPosition())) { if (onEscolta) onEscolta (i); return; }
+        for (auto& za : zonesAcord)
+            if (za.z.contains (e.getPosition())) { menuAcord (za.part, za.nom); return; }
         bool* opcions[3] = { &escOriginal, &escBateria, &escBaix };
         for (int k = 0; k < 3; ++k)
             if (zXips[k].contains (e.getPosition())) { *opcions[k] = ! *opcions[k]; repaint(); return; }
@@ -981,6 +1061,9 @@ public:
 
 private:
     std::vector<std::pair<juce::Rectangle<int>, int>> zonesPlay;   // 1.49
+    bool sobreAcord = false;
+    struct ZonaAcord { juce::Rectangle<int> z; std::string part, nom; };
+    std::vector<ZonaAcord> zonesAcord;                              // 1.50
     juce::Rectangle<int> zXips[3];
     juce::Rectangle<int> zonaFranja() const { return zEstructura.withTrimmedTop (20).withHeight (62); }
     juce::Rectangle<int> zonaProgressions() const { return zEstructura.withTrimmedTop (92); }
@@ -1002,8 +1085,22 @@ private:
         if (onCanvi) onCanvi (que);
     }
 
-    void textEditorReturnKeyPressed (juce::TextEditor& e) override { aplicaEditor (e); }
-    void textEditorFocusLost (juce::TextEditor& e) override { aplicaEditor (e); }
+    void textEditorReturnKeyPressed (juce::TextEditor& e) override { suggeriments.setVisible (false); aplicaEditor (e); }
+    void textEditorTextChanged (juce::TextEditor& e) override
+    {
+        // 1.50: proposa les etiquetes que ja fas servir (sense accents ni majúscules)
+        if (&e != &edEtiquetes || ! biblioteca) return;
+        const auto text = e.getText();
+        const int tall = juce::jmax (text.lastIndexOfChar (' '), text.lastIndexOfChar (','));
+        const auto ara = text.substring (tall + 1).trimCharactersAtStart ("#");
+        if (ara.isEmpty()) { suggeriments.setVisible (false); return; }
+        auto ja = llegeixEtiquetes (text.substring (0, tall + 1));
+        auto v = mibase::cancons::completaEtiqueta (biblioteca(), U (ara), ja);
+        if (v.size() == 1 && mibase::cancons::netejaEtiqueta (U (ara)) == v[0]) v.clear();   // ja està escrita sencera
+        suggeriments.mostra (std::move (v));
+        suggeriments.toFront (false);
+    }
+    void textEditorFocusLost (juce::TextEditor& e) override { suggeriments.setVisible (false); aplicaEditor (e); }
     void textEditorEscapeKeyPressed (juce::TextEditor& e) override { e.unfocusAllComponents(); actualitza(); }
     void aplicaEditor (juce::TextEditor& e)
     {
@@ -1122,6 +1219,29 @@ private:
         });
     }
 
+    // 1.50: corregir un acord (a totes les vegades de la part)
+    void menuAcord (const std::string& part, const std::string& nom)
+    {
+        static const char* notes[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        juce::PopupMenu m, maj, men;
+        m.addSectionHeader (S (nom) + " a la part " + S (part) + ": canvia'l per..."_ca);
+        for (int k = 0; k < 12; ++k)
+        {
+            maj.addItem (100 + k, notes[k]);
+            men.addItem (200 + k, juce::String (notes[k]) + "m");
+        }
+        m.addSubMenu ("Major", maj);
+        m.addSubMenu ("Menor", men);
+        m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [this, part, nom, sp = juce::Component::SafePointer<PanellFitxa> (this)] (int r)
+        {
+            if (sp == nullptr || r < 100) return;
+            auto* f = fitxa ? fitxa() : nullptr;
+            if (f == nullptr) return;
+            const int n = mibase::cancons::corregeixAcord (*f, part, nom, r % 100, r >= 200);
+            if (n > 0) canviat ("Acord corregit: "_ca + S (nom) + " \xe2\x86\x92 "_ca + S (mibase::cancons::nomAcord (*f, [&] { mibase::cancons::AcordDesat a; a.arrel = r % 100; a.menor = r >= 200; return a; }())) + " a la part " + S (part) + " (" + juce::String (n) + ")");
+        });
+    }
+
     void menuSeccio (int i)
     {
         auto* f = fitxa();
@@ -1184,6 +1304,7 @@ private:
     Boto btRevisada { "Revisada", std::nullopt, Boto::Estil::Tecla };
     Boto btReanalitza { "Torna a analitzar", std::nullopt, Boto::Estil::Secundari };
     juce::TextEditor edEtiquetes, edBpm;
+    SuggerimentsEtiqueta suggeriments;   // 1.50
     juce::Rectangle<int> zEstils, zEtiquetes, zTempo, zTon, zTempoInfo, zTonInfo, zEstructura;
     int seccioSobre = -1;
     bool nomesAquesta = false;
@@ -1220,18 +1341,21 @@ public:
         llistaCancons.setModel (&modelCancons);
         preparaLlista (llistaDiscs, 44);
         preparaLlista (llistaCancons, 40);
-        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc })
+        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca })
             addChildComponent (c);
         for (auto* b : { &btAfegeixDisc, &btTreuDisc, &btCopia, &btEstilNou, &btReanomena, &btEsborraEstil }) b->setMidaText (12.5f);
         btAfegeixDisc.onClick = [this] { triaDisc(); };
         btTreuDisc.onClick = [this] { treuDisc(); };
         btCopia.onClick = [this] { copiaResultat(); };
         btReanalitzaDisc.setMidaText (12.5f);
+        btBiblioteca.setMidaText (12.5f);
+        btBiblioteca.setTooltip ("Còpies de seguretat, importar la biblioteca d'un altre i exportar estils"_ca);
+        btBiblioteca.onClick = [this] { menuBiblioteca(); };
         btReanalitzaDisc.setTooltip ("Torna a analitzar totes les cançons del disc (es mantenen els estils, les etiquetes, les revisions i les correccions de tempo, tonalitat i parts)"_ca);
         btReanalitzaDisc.onClick = [this]
         {
             for (auto& c : cancons)
-                if (auto* f = bib.busca (c)) { f->analitzada = false; f->error.clear(); analitzador.afegeix (f->fitxer); }
+                if (auto* f = bib.busca (c); f != nullptr && f->origen.empty()) { f->analitzada = false; f->error.clear(); analitzador.afegeix (f->fitxer); }
             missatge = "Es tornen a analitzar "_ca + juce::String ((int) cancons.size()) + " cançons"_ca;
             fitxa.actualitza();
             llistaCancons.repaint();
@@ -1251,7 +1375,12 @@ public:
         fitxa.onCanvi = [this] (const juce::String& que) { missatge = que; desa(); llistaCancons.repaint(); llistaDiscs.repaint(); repaint(); };
         fitxa.onReanalitza = [this]
         {
-            if (auto* f = bib.busca (cancoTriada))
+            if (auto* f = bib.busca (cancoTriada); f != nullptr && ! f->origen.empty())
+            {
+                missatge = "Aquesta cançó és de "_ca + S (f->origen) + ": no es pot tornar a analitzar aquí (no tens el fitxer)"_ca;
+                repaint();
+            }
+            else if (auto* f = bib.busca (cancoTriada))
             {
                 f->analitzada = false;
                 f->error.clear();
@@ -1319,7 +1448,7 @@ public:
         actual = p;
         pestanyes.setTriat ((int) p);
         const bool lector = p == Pestanya::Lector, estils = p == Pestanya::Estils;
-        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc }) c->setVisible (lector);
+        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca }) c->setVisible (lector);
         for (auto* c : std::initializer_list<juce::Component*> { &llistaEstils, &btEstilNou, &btReanomena, &btEsborraEstil }) c->setVisible (estils);
         if (estils) { llistaEstils.updateContent(); omplFitxaEstil(); }
         llistaFitxaEstil.setVisible (estils && ! filesEstil.empty());   // 1.45: abans es quedava a sobre de les altres pestanyes
@@ -1357,7 +1486,7 @@ public:
         g.drawHorizontalLine (baix.getY(), 0.0f, (float) getWidth());
         g.setFont (dibuix::lletra (12.5f));
         auto r = baix.reduced (18, 0);
-        if (actual == Pestanya::Lector) r.removeFromRight (btCopia.getWidth() + btReanalitzaDisc.getWidth() + 20);
+        if (actual == Pestanya::Lector) r.removeFromRight (btCopia.getWidth() + btReanalitzaDisc.getWidth() + btBiblioteca.getWidth() + 28);
         const int pend = analitzador.pendents();
         juce::String t;
         if (pend > 0)
@@ -1409,6 +1538,8 @@ public:
             btCopia.setBounds (zb.removeFromRight (btCopia.ampladaIdeal()));
             zb.removeFromRight (8);
             btReanalitzaDisc.setBounds (zb.removeFromRight (btReanalitzaDisc.ampladaIdeal()));
+            zb.removeFromRight (8);
+            btBiblioteca.setBounds (zb.removeFromRight (btBiblioteca.ampladaIdeal()));
         }
         else if (actual == Pestanya::Estils)
         {
@@ -1530,9 +1661,214 @@ private:
                 be = be && out.getStatus().wasOk();
             }
         }
-        if (be && tmp.getSize() == (juce::int64) text.size() && fitxerBo (tmp) && tmp.moveFileTo (f)) return;
+        if (be && tmp.getSize() == (juce::int64) text.size() && fitxerBo (tmp) && tmp.moveFileTo (f))
+        {
+            // 1.50: una còpia a la carpeta triada (pendrive, núvol...), un cop per sessió
+            if (! copiaExternaFeta && carpetaCopies().isDirectory()) { copiaExternaFeta = true; copiaExterna(); }
+            return;
+        }
         missatge = "No s'ha pogut desar la biblioteca a "_ca + f.getFullPathName() + " (la d'abans no s'ha tocat)"_ca;
         repaint();
+    }
+
+    // ---- Biblioteca: còpies, importar i exportar (1.50) --------------------------------------------------------------
+    juce::File fitxerCarpetaCopies() { return carpetaSongCreator().getChildFile ("carpeta de les copies.txt"); }
+    juce::File carpetaCopies()
+    {
+        const auto t = fitxerCarpetaCopies().loadFileAsString().trim();
+        return t.isNotEmpty() && juce::File::isAbsolutePath (t) ? juce::File (t) : juce::File();
+    }
+    juce::Array<juce::File> copiesExternes()
+    {
+        auto v = carpetaCopies().isDirectory() ? carpetaCopies().findChildFiles (juce::File::findFiles, false, "Mibase biblioteca *.json") : juce::Array<juce::File>();
+        std::sort (v.begin(), v.end(), [] (const juce::File& a, const juce::File& b) { return a.getFileName() < b.getFileName(); });
+        return v;
+    }
+    // Torna true si s'ha fet. Una per dia (la del mateix dia es refà); se'n guarden les 10 últimes.
+    bool copiaExterna()
+    {
+        const auto d = carpetaCopies();
+        const auto f = fitxerBiblioteca();
+        if (! d.isDirectory() || ! fitxerBo (f)) return false;
+        const auto desti = d.getChildFile ("Mibase biblioteca " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d") + ".json");
+        const auto tmp = d.getChildFile ("Mibase biblioteca (s'esta copiant).tmp");
+        if (! f.copyFileTo (tmp) || ! fitxerBo (tmp) || ! tmp.moveFileTo (desti)) { tmp.deleteFile(); return false; }
+        auto v = copiesExternes();
+        for (int k = 0; k + 10 < v.size(); ++k) v[k].deleteFile();
+        return true;
+    }
+
+    void triaCarpetaCopies (bool ferCopia)
+    {
+        tria = std::make_unique<juce::FileChooser> ("Tria on es guarden les còpies de la biblioteca (un pendrive, Google Drive, OneDrive...)"_ca,
+                                                    carpetaCopies().isDirectory() ? carpetaCopies() : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory));
+        tria->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                           [this, ferCopia, sp = juce::Component::SafePointer<Contingut> (this)] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr) return;
+            const auto d = fc.getResult();
+            if (! d.isDirectory()) return;
+            fitxerCarpetaCopies().replaceWithText (d.getFullPathName());
+            missatge = "Les còpies es guardaran a "_ca + d.getFullPathName() + " (una cada dia que facis servir el Song Creator)";
+            if (ferCopia) missatge = copiaExterna() ? "Còpia feta a "_ca + d.getFullPathName() : "No s'ha pogut fer la còpia a "_ca + d.getFullPathName();
+            repaint();
+        });
+    }
+
+    void menuBiblioteca()
+    {
+        juce::PopupMenu m;
+        const auto d = carpetaCopies();
+        const auto v = copiesExternes();
+        m.addSectionHeader ("Còpies de seguretat"_ca);
+        m.addItem (1, d.isDirectory() ? "Fes una còpia ara"_ca : "Fes una còpia ara (tria on)..."_ca);
+        m.addItem (2, d.isDirectory() ? "Canvia on es guarden les còpies ("_ca + d.getFileName() + ")..." : "Tria on es guarden les còpies..."_ca);
+        if (! v.isEmpty())
+            m.addItem (0, "Última còpia: "_ca + v.getLast().getLastModificationTime().formatted ("%d/%m/%Y a les %H:%M"), false);
+        m.addItem (3, "Recupera una còpia..."_ca);
+        m.addSeparator();
+        m.addSectionHeader ("Compartir"_ca);
+        m.addItem (10, "Importa la biblioteca d'un altre (o un estil)..."_ca);
+        const auto ori = mibase::cancons::origens (bib);
+        if (! ori.empty())
+        {
+            juce::PopupMenu t;
+            int k = 0;
+            for (auto& [o, n] : ori) t.addItem (100 + k++, S (o) + " (" + juce::String (n) + " cançons)"_ca);
+            m.addSubMenu ("Treu les cançons importades de..."_ca, t);
+        }
+        juce::PopupMenu e;
+        for (int k = 0; k < (int) bib.estils.size(); ++k) e.addItem (200 + k, S (bib.estils[(size_t) k]));
+        m.addSubMenu ("Exporta un estil..."_ca, e, ! bib.estils.empty());
+        m.addItem (11, "Exporta tota la biblioteca..."_ca);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btBiblioteca), [this, ori, sp = juce::Component::SafePointer<Contingut> (this)] (int r)
+        {
+            if (sp == nullptr || r <= 0) return;
+            if (r == 1)
+            {
+                if (! carpetaCopies().isDirectory()) { triaCarpetaCopies (true); return; }
+                missatge = copiaExterna() ? "Còpia feta a "_ca + carpetaCopies().getFullPathName() : "No s'ha pogut fer la còpia"_ca;
+                repaint();
+            }
+            else if (r == 2) triaCarpetaCopies (false);
+            else if (r == 3) recuperaCopia();
+            else if (r == 10) importaBiblioteca();
+            else if (r == 11) exporta (bib, "Mibase biblioteca.json");
+            else if (r >= 200 && r - 200 < (int) bib.estils.size())
+            {
+                const auto estil = bib.estils[(size_t) (r - 200)];
+                const auto b = mibase::cancons::nomesEstil (bib, estil);
+                if (b.cancons.empty()) { missatge = "L'estil «"_ca + S (estil) + "» encara no té cap cançó analitzada"_ca; repaint(); return; }
+                exporta (b, "Estil " + juce::File::createLegalFileName (S (estil)) + ".json");
+            }
+            else if (r >= 100 && r < 200)
+            {
+                auto it = ori.begin();
+                std::advance (it, r - 100);
+                if (it == ori.end()) return;
+                const auto o = it->first;
+                juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Treu les cançons importades"_ca,
+                    "Es trauran les "_ca + juce::String (it->second) + " cançons de "_ca + S (o) + ". Les teves no es toquen.", "Treu-les", "Cancel·la"_ca, this,
+                    juce::ModalCallbackFunction::create ([this, o, sp] (int res)
+                    {
+                        if (sp == nullptr || res != 1) return;
+                        const int n = mibase::cancons::treuOrigen (bib, o);
+                        desa();
+                        refresca();
+                        missatge = "S'han tret "_ca + juce::String (n) + " cançons de "_ca + S (o);
+                        repaint();
+                    }));
+            }
+        });
+    }
+
+    void refresca()
+    {
+        omplDiscs();
+        omplCancons();
+        llistaEstils.updateContent();
+        fitxa.actualitza();
+        llistaDiscs.repaint();
+        llistaCancons.repaint();
+    }
+
+    void exporta (const Biblioteca& b, const juce::String& nom)
+    {
+        tria = std::make_unique<juce::FileChooser> ("On la vols desar?", juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile (nom), "*.json");
+        const auto text = mibase::cancons::desa (b);
+        const int n = (int) b.cancons.size();
+        tria->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                           [this, text, n, sp = juce::Component::SafePointer<Contingut> (this)] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr) return;
+            auto f = fc.getResult();
+            if (f == juce::File()) return;
+            if (! f.hasFileExtension ("json")) f = f.withFileExtension ("json");
+            missatge = f.replaceWithText (S (text), false, false, "\n") ? "Exportades "_ca + juce::String (n) + " cançons a "_ca + f.getFullPathName()
+                                                                         : "No s'ha pogut desar a "_ca + f.getFullPathName();
+            repaint();
+        });
+    }
+
+    void importaBiblioteca()
+    {
+        tria = std::make_unique<juce::FileChooser> ("Tria la biblioteca (o l'estil) que t'han passat"_ca, juce::File::getSpecialLocation (juce::File::userDesktopDirectory), "*.json");
+        tria->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                           [this, sp = juce::Component::SafePointer<Contingut> (this)] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr) return;
+            const auto f = fc.getResult();
+            if (! f.existsAsFile()) return;
+            auto altra = mibase::cancons::llegeix (U (f.loadFileAsString()));
+            int analitzades = 0;
+            if (altra) for (auto& c : altra->cancons) if (c.analitzada) ++analitzades;
+            if (! altra || analitzades == 0) { missatge = "Aquest fitxer no és una biblioteca de Mibase amb cançons analitzades"_ca; repaint(); return; }
+            auto b = std::make_shared<Biblioteca> (std::move (*altra));
+            dialeg = std::make_unique<DialegText> ("De qui és?"_ca,
+                juce::String (analitzades) + " cançons analitzades. Escriu de qui són (per exemple: Alfredo). Si ja n'havies importat d'aquesta persona, s'actualitzen."_ca,
+                "Importa-les"_ca,
+                [] (const juce::String& t) -> juce::String { return t.trim().isEmpty() ? "Escriu un nom."_ca : juce::String(); },
+                [this, b] (const juce::String& t)
+                {
+                    const auto o = U (t.trim().removeCharacters ("[]"));
+                    const int n = mibase::cancons::importa (bib, *b, o);
+                    desa();
+                    refresca();
+                    missatge = "Importades "_ca + juce::String (n) + " cançons de "_ca + S (o) + ". Compten als estils; les trobaràs als discs amb «· "_ca + S (o) + "».";
+                    repaint();
+                });
+            DialegText::mostra (*this, dialeg);
+        });
+    }
+
+    void recuperaCopia()
+    {
+        const auto inici = carpetaCopies().isDirectory() ? carpetaCopies() : carpetaSongCreator();
+        tria = std::make_unique<juce::FileChooser> ("Tria la còpia que vols recuperar"_ca, inici, "*.json");
+        tria->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                           [this, sp = juce::Component::SafePointer<Contingut> (this)] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr) return;
+            const auto f = fc.getResult();
+            if (! f.existsAsFile()) return;
+            auto b = mibase::cancons::llegeix (U (f.loadFileAsString()));
+            if (! b) { missatge = "Aquest fitxer no és una biblioteca de Mibase"_ca; repaint(); return; }
+            auto nova = std::make_shared<Biblioteca> (std::move (*b));
+            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Recupera la còpia"_ca,
+                "La biblioteca d'ara ("_ca + juce::String ((int) bib.cancons.size()) + " cançons) se substitueix per la còpia ("_ca
+                + juce::String ((int) nova->cancons.size()) + " cançons). La d'ara es guarda com a «biblioteca (abans de recuperar).json».",
+                "Recupera-la", "Cancel·la"_ca, this,
+                juce::ModalCallbackFunction::create ([this, sp, nova, nom = f.getFileName()] (int res)
+                {
+                    if (sp == nullptr || res != 1) return;
+                    fitxerBiblioteca().copyFileTo (fitxerBiblioteca().getSiblingFile ("biblioteca (abans de recuperar).json"));
+                    bib = std::move (*nova);
+                    desa();
+                    refresca();
+                    missatge = "Recuperada la còpia "_ca + nom + " (" + juce::String ((int) bib.cancons.size()) + " cançons)"_ca;
+                    repaint();
+                }));
+        });
     }
 
     // ---- Escolta (1.49) ---------------------------------------------------------------------------------------------
@@ -1754,7 +2090,7 @@ private:
     void analitzada (const std::string& fitxer, const Resultat& r)
     {
         auto* f = bib.busca (fitxer);
-        if (f == nullptr) return;   // s'ha tret el disc mentrestant
+        if (f == nullptr || ! f->origen.empty()) return;   // s'ha tret el disc mentrestant (o és importada: no es toca)
         mibase::cancons::aplicaAnalisi (*f, r.analisi);
         if (r.separada) { mibase::cancons::aplicaBateria (*f, r.bateria); mibase::cancons::aplicaBaix (*f, r.baix); mibase::cancons::aplicaVeu (*f, r.veu); }
         if (r.dispositiu.isNotEmpty())
@@ -2118,7 +2454,7 @@ private:
             juce::ModalCallbackFunction::create ([sp = juce::Component::SafePointer<Contingut> (this)] (int r)
             {
                 if (sp == nullptr || r != 1) return;
-                for (auto& f : sp->bib.cancons) if (f.analitzada && f.bateria.empty()) sp->analitzador.afegeix (f.fitxer);
+                for (auto& f : sp->bib.cancons) if (f.analitzada && f.bateria.empty() && f.origen.empty()) sp->analitzador.afegeix (f.fitxer);
                 sp->repaint();
             }));
     }
@@ -2393,6 +2729,8 @@ private:
     Boto btTreuDisc { "Treu-lo", std::nullopt, Boto::Estil::Secundari };
     Boto btCopia { "Copia el resultat del disc", std::nullopt, Boto::Estil::Secundari };
     Boto btReanalitzaDisc { "Torna a analitzar el disc", std::nullopt, Boto::Estil::Secundari };   // 1.36
+    Boto btBiblioteca { "Biblioteca", dibuix::Icona::FletxaAvall, Boto::Estil::Secundari };          // 1.50
+    bool copiaExternaFeta = false;
     Boto btEstilNou { "Estil nou...", dibuix::Icona::Mes, Boto::Estil::Secundari };
     Boto btReanomena { "Canvia el nom...", std::nullopt, Boto::Estil::Secundari };
     Boto btEsborraEstil { "Esborra", std::nullopt, Boto::Estil::Secundari };
