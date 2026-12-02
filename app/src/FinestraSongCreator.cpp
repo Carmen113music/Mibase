@@ -381,6 +381,8 @@ namespace
         int getNumRows() override { return files ? files() : 0; }
         void paintListBoxItem (int r, juce::Graphics& g, int w, int h, bool sel) override { if (pinta) pinta (r, g, w, h, sel); }
         void selectedRowsChanged (int r) override { if (tria) tria (r); }
+        std::function<void (int, int)> clic;   // 1.44: fila i x del clic
+        void listBoxItemClicked (int r, const juce::MouseEvent& e) override { if (clic) clic (r, e.x); }
     };
 
     void preparaLlista (juce::ListBox& l, int alcada)
@@ -809,16 +811,22 @@ public:
                         g.fillRect ((float) z.getX() + pas * cw + 0.5f, (float) z.getY() + 1.0f + c * ch, juce::jmax (1.5f, cw - 1.5f), ch - 1.0f);
                     }
             };
-            const int w = juce::jmin (96, (fila.getWidth() - 90) / 4);
-            // el baix, a la dreta
+            // 1.45: primer el baix a la dreta (amplada del text), i la bateria s'encabeix al que queda (abans es trepitjaven)
             const auto pb = mibase::cancons::patroBaix (*f, sc);
+            const auto lletraBaix = juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.5f, juce::Font::plain));
+            const int quadres = (int) pat.compassos.size() + (pat.teRedoble ? 1 : 0);
             if (! pb.empty())
             {
-                auto zb = fila.removeFromRight (juce::jmin (fila.getWidth() / 2, pb.find ('|') != std::string::npos ? 250 : 130));
+                const int ample = (int) std::ceil (juce::GlyphArrangement::getStringWidth (lletraBaix, S (pb))) + 6;
+                const int maxim = fila.getWidth() - quadres * 54 - (pat.teRedoble ? 54 : 0) - 12;   // la bateria, com a mínim 48 per compàs
+                auto zb = fila.removeFromRight (juce::jlimit (60, juce::jmax (60, maxim), ample));
+                fila.removeFromRight (12);
                 g.setColour (tema::textMig);
-                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.5f, juce::Font::plain)));
+                g.setFont (lletraBaix);
                 g.drawText (S (pb), zb, juce::Justification::centredLeft, true);
             }
+            const int lloc = fila.getWidth() - 6 * quadres - (pat.teRedoble ? 54 : 0);
+            const int w = juce::jlimit (24, 96, lloc / juce::jmax (1, quadres));
             for (auto& comp : pat.compassos)
             {
                 dibuixaCompas (comp, fila.removeFromLeft (w).withSizeKeepingCentre (w, 18));
@@ -1162,10 +1170,18 @@ public:
         // ---- Estils ----
         modelEstils.files = [this] { return (int) bib.estils.size(); };
         modelEstils.pinta = [this] (int r, juce::Graphics& g, int w, int h, bool sel) { pintaEstil (r, g, w, h, sel); };
-        modelEstils.tria = [this] (int r) { estilTriat = r; repaint(); };
+        modelEstils.tria = [this] (int r) { estilTriat = r; omplFitxaEstil(); repaint(); };
         llistaEstils.setModel (&modelEstils);
         preparaLlista (llistaEstils, 40);
-        for (auto* c : std::initializer_list<juce::Component*> { &llistaEstils, &btEstilNou, &btReanomena, &btEsborraEstil }) addChildComponent (c);
+        // 1.44: la fitxa d'estil, element per element, amb m'agrada / no
+        modelFitxaEstil.files = [this] { return (int) filesEstil.size(); };
+        modelFitxaEstil.pinta = [this] (int r, juce::Graphics& g, int w, int h, bool) { pintaFilaEstil (r, g, w, h); };
+        modelFitxaEstil.clic = [this] (int r, int x) { clicFilaEstil (r, x); };
+        llistaFitxaEstil.setModel (&modelFitxaEstil);
+        preparaLlista (llistaFitxaEstil, 24);
+        llistaFitxaEstil.setOutlineThickness (0);
+        llistaFitxaEstil.setColour (juce::ListBox::backgroundColourId, tema::lateral);
+        for (auto* c : std::initializer_list<juce::Component*> { &llistaEstils, &llistaFitxaEstil, &btEstilNou, &btReanomena, &btEsborraEstil }) addChildComponent (c);
         btEstilNou.onClick = [this] { demanaEstilNou ([this] (const std::string&) { llistaEstils.updateContent(); repaint(); }); };
         btReanomena.onClick = [this] { reanomenaEstil(); };
         btEsborraEstil.onClick = [this] { esborraEstil(); };
@@ -1205,7 +1221,8 @@ public:
         const bool lector = p == Pestanya::Lector, estils = p == Pestanya::Estils;
         for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc }) c->setVisible (lector);
         for (auto* c : std::initializer_list<juce::Component*> { &llistaEstils, &btEstilNou, &btReanomena, &btEsborraEstil }) c->setVisible (estils);
-        if (estils) llistaEstils.updateContent();
+        if (estils) { llistaEstils.updateContent(); omplFitxaEstil(); }
+        llistaFitxaEstil.setVisible (estils && ! filesEstil.empty());   // 1.45: abans es quedava a sobre de les altres pestanyes
         if (lector) fitxa.actualitza();
         buit.setVisible (lector && discs.empty());
         resized();
@@ -1305,6 +1322,7 @@ public:
             btEsborraEstil.setBounds (botons.removeFromLeft (juce::jmin (botons.getWidth(), btEsborraEstil.ampladaIdeal())));
             r.removeFromLeft (16);
             zonaEstil = r.withTrimmedTop (-18);
+            llistaFitxaEstil.setBounds (zonaEstil.reduced (1).withTrimmedTop (84));
         }
         else zonaCrear = r;
         if (afegir != nullptr) afegir->setBounds (getLocalBounds());
@@ -1811,65 +1829,108 @@ private:
         g.drawText (juce::String (e.cancons) + " cançons \xc2\xb7 "_ca + juce::String (e.analitzades) + " analitzades \xc2\xb7 "_ca + juce::String (e.revisades)
                         + " revisades \xc2\xb7 "_ca + juce::String (e.referencies) + " de referència"_ca,
                     r.removeFromTop (20), juce::Justification::centredLeft);
-        r.removeFromTop (12);
-        if (e.analitzades == 0)
+        g.setColour (tema::suau);
+        g.setFont (dibuix::lletra (12.0f));
+        g.drawText (e.analitzades == 0 ? "Encara no hi ha cap cançó analitzada d'aquest estil."_ca
+                                       : "Marca el que t'agrada (\xe2\x9c\x93) i el que no (\xc3\x97): el Creator ho tindrà en compte. El número de la dreta és el pes (quantes cançons, les revisades i de referència compten més)."_ca,
+                    r.removeFromTop (20), juce::Justification::centredLeft, true);
+    }
+
+    // Les files de la fitxa d'estil: títols («ESTROFA · PROGRESSIONS») i elements
+    struct FilaEstil { bool titol = false; juce::String text; mibase::cancons::ElementEstil el; };
+    std::vector<FilaEstil> filesEstil;
+
+    void omplFitxaEstil()
+    {
+        filesEstil.clear();
+        if (estilTriat >= 0 && estilTriat < (int) bib.estils.size())
         {
-            g.setColour (tema::suau);
-            g.setFont (dibuix::lletra (13.0f));
-            g.drawFittedText ("Encara no hi ha cap cançó analitzada d'aquest estil."_ca, r.removeFromTop (40), juce::Justification::topLeft, 2);
-            return;
+            std::string grupAnterior = "-";
+            for (auto& el : mibase::cancons::elementsEstil (bib, bib.estils[(size_t) estilTriat]))
+            {
+                const auto grup = el.part + "|" + el.categoria;
+                if (grup != grupAnterior)
+                {
+                    FilaEstil t;
+                    t.titol = true;
+                    static const std::map<std::string, const char*> plurals = { { "Tempo", "Tempo" }, { "Tonalitat", "Tonalitats" }, { "Estructura", "Estructures" },
+                        { "Llargada", "Llargada (compassos)" }, { "Progressi\xC3\xB3", "Progressions" }, { "Bateria", "Bateria" }, { "Baix", "Baix" }, { "Veu", "Veu" } };
+                    const auto it = plurals.find (el.categoria);
+                    const auto cat = juce::String::fromUTF8 (it != plurals.end() ? it->second : el.categoria.c_str());
+                    t.text = (el.part.empty() ? cat : S (el.part) + " \xc2\xb7 "_ca + cat).toUpperCase();
+                    filesEstil.push_back (t);
+                    grupAnterior = grup;
+                }
+                FilaEstil f;
+                f.el = el;
+                f.text = S (el.text);
+                filesEstil.push_back (f);
+            }
         }
-        auto titol = [&] (const juce::String& t)
+        llistaFitxaEstil.updateContent();
+        llistaFitxaEstil.repaint();
+        llistaFitxaEstil.setVisible (actual == Pestanya::Estils && ! filesEstil.empty());
+    }
+
+    void pintaFilaEstil (int r, juce::Graphics& g, int w, int h)
+    {
+        if (r < 0 || r >= (int) filesEstil.size()) return;
+        const auto& f = filesEstil[(size_t) r];
+        if (f.titol)
         {
-            r.removeFromTop (6);
             g.setColour (tema::suau);
             g.setFont (dibuix::lletra (11.0f, true));
-            g.drawText (t.toUpperCase(), r.removeFromTop (18), juce::Justification::centredLeft);
-            g.setFont (dibuix::lletra (13.0f));
-            g.setColour (tema::text);
-        };
-        auto linia = [&] (const juce::String& esq, const juce::String& dreta = {})
-        {
-            if (r.getHeight() < 18) return;
-            auto f = r.removeFromTop (20);
-            g.drawText (esq, f.withTrimmedRight (80), juce::Justification::centredLeft, true);
-            if (dreta.isNotEmpty())
-            {
-                g.setColour (tema::suau);
-                g.drawText (dreta, f.removeFromRight (80), juce::Justification::centredRight);
-                g.setColour (tema::text);
-            }
-        };
-        auto pes = [] (double p) { return juce::String (p, (p == std::floor (p)) ? 0 : 1).replaceCharacter ('.', ','); };
-        titol ("Tempo i tonalitat");
-        linia ("Entre "_ca + textBpm (e.bpmMin) + " i " + textBpm (e.bpmMax) + " bpm (mitjana " + textBpm (e.bpmMitja) + ")");
-        linia (juce::String (juce::roundToInt (e.menors * 100)) + " % en tonalitat menor, "_ca + juce::String (100 - juce::roundToInt (e.menors * 100)) + " % en major");
-        if (! e.etiquetes.empty())
-        {
-            titol ("Etiquetes");
-            juce::String t;
-            for (auto& [n, p] : e.etiquetes) t += (t.isEmpty() ? "#" : "   #") + S (n);
-            linia (t);
+            g.drawText (f.text, 16, 4, w - 32, h - 4, juce::Justification::bottomLeft, true);
+            return;
         }
-        titol ("ESTRUCTURES MÉS HABITUALS"_ca);
-        for (auto& [s, p] : e.estructures) linia (S (s), pes (p));
-        for (const char* part : { "Estrofa", "Pont", "Tornada", "C", "Intro" })
+        const int pref = f.el.preferencia;
+        int x = 16;
+        if (f.el.marcable)
         {
-            auto it = e.progressions.find (part);
-            if (it == e.progressions.end() || r.getHeight() < 40) continue;
-            titol (juce::String::fromUTF8 (part) + ": progressions, bateria, baix i veu"_ca);
-            for (auto& [p, w] : it->second) linia (S (p), pes (w));
-            // 1.35: el groove de bateria i el patró de baix més habituals d'aquesta part
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
-            if (auto b = e.bateria.find (part); b != e.bateria.end() && ! b->second.empty())
-                linia ("Bateria  " + S (b->second[0].first), pes (b->second[0].second));
-            if (auto b = e.baix.find (part); b != e.baix.end() && ! b->second.empty())
-                linia ("Baix     " + S (b->second[0].first), pes (b->second[0].second));
-            // 1.43: com hi canta la veu (sumant totes les cançons)
-            if (auto v = e.veu.find (part); v != e.veu.end() && ! v->second.buida())
-                linia ("Veu      " + S (mibase::lector::textVeu (v->second, false)));
-            g.setFont (dibuix::lletra (13.0f));
+            // dues caselles: m'agrada (marca) i no (creu), dibuixades a mà
+            const juce::Rectangle<float> si ((float) x, (h - 16) * 0.5f, 16.0f, 16.0f), no ((float) x + 22, (h - 16) * 0.5f, 16.0f, 16.0f);
+            g.setColour (pref > 0 ? tema::sinte : tema::linia2);
+            if (pref > 0) g.fillRoundedRectangle (si, 3.0f); else g.drawRoundedRectangle (si, 3.0f, 1.0f);
+            juce::Path v;
+            v.startNewSubPath (si.getX() + 3.5f, si.getCentreY()); v.lineTo (si.getX() + 7.0f, si.getBottom() - 4.0f); v.lineTo (si.getRight() - 3.0f, si.getY() + 4.0f);
+            g.setColour (pref > 0 ? tema::fons : tema::suau);
+            g.strokePath (v, juce::PathStrokeType (1.6f));
+            g.setColour (pref < 0 ? tema::error : tema::linia2);
+            if (pref < 0) g.fillRoundedRectangle (no, 3.0f); else g.drawRoundedRectangle (no, 3.0f, 1.0f);
+            juce::Path c;
+            c.startNewSubPath (no.getX() + 4.5f, no.getY() + 4.5f); c.lineTo (no.getRight() - 4.5f, no.getBottom() - 4.5f);
+            c.startNewSubPath (no.getRight() - 4.5f, no.getY() + 4.5f); c.lineTo (no.getX() + 4.5f, no.getBottom() - 4.5f);
+            g.setColour (pref < 0 ? tema::fons : tema::suau);
+            g.strokePath (c, juce::PathStrokeType (1.6f));
         }
+        x += 50;
+        const bool mono = f.el.categoria == "Bateria" || f.el.categoria == "Baix";
+        g.setFont (mono ? juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)) : dibuix::lletra (13.0f));
+        g.setColour (pref < 0 ? tema::suau.withAlpha (0.6f) : (pref > 0 ? tema::text : tema::textMig));
+        g.drawText (f.text, x, 0, w - x - 70, h, juce::Justification::centredLeft, true);
+        if (pref < 0) { g.setColour (tema::suau.withAlpha (0.5f)); g.drawHorizontalLine (h / 2, (float) x, (float) juce::jmin (w - 70, x + (int) juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), f.text))); }
+        if (f.el.pes > 0.0)
+        {
+            g.setColour (tema::suau);
+            g.setFont (dibuix::lletra (12.0f));
+            const double p = f.el.pes;
+            g.drawText (juce::String (p, std::abs (p - std::floor (p)) < 1e-9 ? 0 : 1).replaceCharacter ('.', ','), w - 66, 0, 50, h, juce::Justification::centredRight);
+        }
+    }
+
+    void clicFilaEstil (int r, int x)
+    {
+        if (r < 0 || r >= (int) filesEstil.size() || estilTriat < 0 || estilTriat >= (int) bib.estils.size()) return;
+        auto& f = filesEstil[(size_t) r];
+        if (f.titol || ! f.el.marcable) return;
+        int nou = f.el.preferencia;
+        if (x >= 14 && x < 36) nou = nou > 0 ? 0 : 1;
+        else if (x >= 36 && x < 58) nou = nou < 0 ? 0 : -1;
+        else return;
+        mibase::cancons::marcaPreferencia (bib, bib.estils[(size_t) estilTriat], f.el.clau, nou);
+        f.el.preferencia = nou;
+        desa();
+        llistaFitxaEstil.repaintRow (r);
     }
 
     void demanaEstilNou (std::function<void (const std::string&)> fet)
@@ -1911,10 +1972,9 @@ private:
             {
                 const auto n = U (t.trim());
                 if (n == vell) return;
-                for (auto& e : bib.estils) if (e == vell) e = n;
-                for (auto& f : bib.cancons) for (auto& e : f.estils) if (e == vell) e = n;
-                for (auto& [g, v] : bib.estilsDeGrup) for (auto& e : v) if (e == vell) e = n;
+                mibase::cancons::reanomenaEstil (bib, vell, n);
                 desa();
+                omplFitxaEstil();
                 llistaEstils.updateContent();
                 missatge = "«"_ca + S (vell) + "» ara es diu «"_ca + S (n) + "»"_ca;
                 repaint();
@@ -1935,7 +1995,9 @@ private:
         bib.estils.erase (bib.estils.begin() + estilTriat);
         for (auto& [g, v] : bib.estilsDeGrup) v.erase (std::remove (v.begin(), v.end(), nom), v.end());
         estilTriat = -1;
+        bib.preferencies.erase (nom);
         llistaEstils.deselectAllRows();
+        omplFitxaEstil();
         desa();
         llistaEstils.updateContent();
         missatge = "Estil esborrat: "_ca + S (nom);
@@ -1996,6 +2058,8 @@ private:
     Boto btReanomena { "Canvia el nom...", std::nullopt, Boto::Estil::Secundari };
     Boto btEsborraEstil { "Esborra", std::nullopt, Boto::Estil::Secundari };
     int estilTriat = -1;
+    ModelLlista modelFitxaEstil;   // 1.44
+    juce::ListBox llistaFitxaEstil;
     int pendentsAbans = 0;
     std::unique_ptr<juce::FileChooser> tria;
     std::unique_ptr<PanellAfegeixDisc> afegir;
