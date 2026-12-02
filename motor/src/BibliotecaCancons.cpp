@@ -587,7 +587,8 @@ namespace mibase::cancons
     {
         EstadistiquesEstil e;
         std::map<std::string, double> etiq, estr;
-        std::map<std::string, std::map<std::string, double>> prog, bat, bx;
+        std::map<std::string, std::map<std::string, double>> prog, bat, bx, llarg;
+        std::map<std::string, double> tempos, tons;
         double pesTotal = 0.0, pesMenor = 0.0, bpmPes = 0.0;
         for (auto& f : b.cancons)
         {
@@ -605,9 +606,17 @@ namespace mibase::cancons
             bpmPes += f.bpm * pes;
             pesTotal += pes;
             if (f.menor) pesMenor += pes;
+            {
+                const int d = (int) std::floor (f.bpm / 10.0) * 10;
+                tempos[std::to_string (d) + "\xE2\x80\x93" + std::to_string (d + 9)] += pes;
+                tons[f.nomTonalitat()] += pes;
+            }
+            for (auto& sc : f.seccions)
+                if (sc.compasFi - sc.compasIni > 2) llarg[sc.nom][std::to_string (sc.compasFi - sc.compasIni)] += pes;
             std::string s;
             for (auto& sc : f.seccions)
             {
+                if (sc.compasFi - sc.compasIni <= 2) continue;   // 1.47: els trossets de 2 compassos o menys no compten (soroll de l'anàlisi)
                 // les parts seguides amb el mateix nom compten com una
                 if (! s.empty() && s.size() >= sc.nom.size() && s.compare (s.size() - sc.nom.size(), sc.nom.size(), sc.nom) == 0) continue;
                 if (! s.empty()) s += " \xC2\xB7 ";
@@ -667,7 +676,60 @@ namespace mibase::cancons
         for (auto& [nom, m] : prog) e.progressions[nom] = ordena (m, 6);
         for (auto& [nom, m] : bat) e.bateria[nom] = ordena (m, 4);
         for (auto& [nom, m] : bx) e.baix[nom] = ordena (m, 4);
+        e.tempos = ordena (tempos, 6);
+        e.tonalitats = ordena (tons, 6);
+        for (auto& [nom, m] : llarg) e.llargades[nom] = ordena (m, 3);
         return e;
+    }
+
+    std::vector<ElementEstil> elementsEstil (const Biblioteca& b, const std::string& estil)
+    {
+        std::vector<ElementEstil> r;
+        const auto e = estadistiques (b, estil);
+        const std::map<std::string, int>* pref = nullptr;
+        if (auto it = b.preferencies.find (estil); it != b.preferencies.end()) pref = &it->second;
+        auto afegeix = [&] (const std::string& cat, const std::string& part, const std::string& text, double pes, bool marcable = true)
+        {
+            ElementEstil x;
+            x.categoria = cat; x.part = part; x.text = text; x.pes = pes; x.marcable = marcable;
+            x.clau = cat + "|" + part + "|" + text;
+            if (pref) if (auto it = pref->find (x.clau); it != pref->end()) x.preferencia = it->second;
+            r.push_back (std::move (x));
+        };
+        for (auto& [t, p] : e.tempos) afegeix ("Tempo", "", t, p);
+        for (auto& [t, p] : e.tonalitats) afegeix ("Tonalitat", "", t, p);
+        for (auto& [t, p] : e.estructures) afegeix ("Estructura", "", t, p);
+        for (const char* part : { "Intro", "Estrofa", "Pont", "Tornada", "C", "Interludi", "Final" })
+        {
+            const std::string pt = part;
+            if (auto it = e.llargades.find (pt); it != e.llargades.end()) for (auto& [t, p] : it->second) afegeix ("Llargada", pt, t, p);
+            if (auto it = e.progressions.find (pt); it != e.progressions.end()) for (auto& [t, p] : it->second) afegeix ("Progressi\xC3\xB3", pt, t, p);
+            if (auto it = e.bateria.find (pt); it != e.bateria.end()) for (auto& [t, p] : it->second) afegeix ("Bateria", pt, t, p);
+            if (auto it = e.baix.find (pt); it != e.baix.end()) for (auto& [t, p] : it->second) afegeix ("Baix", pt, t, p);
+            if (auto it = e.veu.find (pt); it != e.veu.end() && ! it->second.buida()) afegeix ("Veu", pt, lector::textVeu (it->second, false), 0.0, false);
+        }
+        return r;
+    }
+
+    void marcaPreferencia (Biblioteca& b, const std::string& estil, const std::string& clau, int valor)
+    {
+        auto& m = b.preferencies[estil];
+        if (valor == 0) m.erase (clau); else m[clau] = valor > 0 ? 1 : -1;
+        if (m.empty()) b.preferencies.erase (estil);
+    }
+
+    void reanomenaEstil (Biblioteca& b, const std::string& vell, const std::string& nou)
+    {
+        if (vell == nou || nou.empty()) return;
+        for (auto& x : b.estils) if (x == vell) x = nou;
+        for (auto& f : b.cancons) for (auto& x : f.estils) if (x == vell) x = nou;
+        for (auto& [g, v] : b.estilsDeGrup) for (auto& x : v) if (x == vell) x = nou;
+        if (auto it = b.preferencies.find (vell); it != b.preferencies.end())
+        {
+            auto m = it->second;
+            b.preferencies.erase (it);
+            for (auto& [k, v] : m) b.preferencies[nou][k] = v;
+        }
     }
 
     std::string desa (const Biblioteca& b)
@@ -676,6 +738,7 @@ namespace mibase::cancons
         j["versio"] = 2;   // 1.43: compacte (sense sagnat), compassos repetits com a «@n» i la veu
         j["estils"] = b.estils;
         j["estilsDeGrup"] = b.estilsDeGrup;
+        if (! b.preferencies.empty()) j["preferencies"] = b.preferencies;
         auto& cs = j["cancons"] = nlohmann::json::array();
         for (auto& f : b.cancons)
         {
@@ -749,6 +812,8 @@ namespace mibase::cancons
             Biblioteca b;
             b.estils = j.value ("estils", std::vector<std::string> {});
             if (j.contains ("estilsDeGrup")) b.estilsDeGrup = j["estilsDeGrup"].get<std::map<std::string, std::vector<std::string>>>();
+            if (j.contains ("preferencies") && j["preferencies"].is_object())
+                b.preferencies = j["preferencies"].get<std::map<std::string, std::map<std::string, int>>>();
             for (auto& c : j.value ("cancons", nlohmann::json::array()))
             {
                 Fitxa f;
