@@ -38,6 +38,10 @@ def separa(programa, model, sortida):
     print("Codi %d, %.1f s" % (p.returncode, time.time() - t))
     if p.returncode != 0:
         sys.exit(1)
+    a = [l for l in p.stdout.splitlines() if l.startswith("ARRANJAMENT ")]
+    if not a or int(a[0].split()[1]) != 48:
+        print("FALLA: s'esperaven 48 Split canviats per Slice")
+        sys.exit(1)
     v = [l for l in p.stdout.splitlines() if l.startswith("VERIFICACIO ")]
     if not v or float(v[0].split()[1]) < 0.999:
         print("FALLA: la comprovacio de la targeta no surt o no dona 1")
