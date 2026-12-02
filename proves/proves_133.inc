@@ -170,21 +170,12 @@ namespace
                     }
                 const double pct = total > 0 ? 100.0 * encerts / total : 0.0;
                 comprova (pct >= 85.0 && total >= (int) c.acordPerMig.size() * 9 / 10, "acords encertats: " + std::to_string ((int) pct) + " %");
-                // límits de les parts (±1 compàs)
-                int limitsOk = 0;
-                for (size_t i = 1; i < c.limits.size(); ++i)
-                    for (auto& s : a.seccions) if (std::abs (s.compasIni - c.limits[i]) <= 1) { ++limitsOk; break; }
-                comprova (limitsOk >= (int) (c.limits.size() - 1) * 3 / 4,
-                          "canvis de part trobats: " + std::to_string (limitsOk) + " de " + std::to_string (c.limits.size() - 1));
-                // noms: a cada compàs, el nom de la part trobada ha de ser l'esperat (almenys el 75 % dels compassos)
-                int nomsOk = 0;
-                for (int bar = 0; bar < a.numCompassos(); ++bar)
-                {
-                    const auto esperat = nomsEsperats[(size_t) partDe (c.limits, bar)];
-                    for (auto& s : a.seccions)
-                        if (bar >= s.compasIni && bar < s.compasFi && s.nom == esperat) { ++nomsOk; break; }
-                }
-                comprova (nomsOk >= a.numCompassos() * 3 / 4, "noms de les parts encertats: " + std::to_string (nomsOk) + " de " + std::to_string (a.numCompassos()));
+                // 1.41: l'estructura ja no es prova amb aquestes cançons sintètiques (les parts només hi canvien d'acords i de
+                // volum, i el Lector ara les separa pel timbre, com passa amb la música de veritat): es prova a proves_141.inc
+                // amb tres cançons reals. Aquí només que les parts cobreixin la cançó.
+                comprova (! a.seccions.empty() && a.seccions.front().compasIni == 0 && a.seccions.back().compasFi == a.numCompassos(),
+                          "les parts cobreixen la cançó");
+                (void) nomsEsperats;
             });
         };
 
@@ -312,6 +303,7 @@ namespace
                                                            { "Estrofa", { { 9, true }, { 5, false }, { 0, false }, { 7, false } }, 8, 0.6f, true },
                                                            { "Tornada", { { 5, false }, { 7, false }, { 0, false }, { 0, false } }, 8, 1.0f, true } });
             const auto a = lector::analitza (c.so.data(), c.so.size(), 11025.0);
+            std::printf ("      %s\n", lector::textEstructura (a).c_str());
             cancons::Biblioteca b;
             b.estils = { "Indie", "Rock" };
             b.estilsDeGrup["Grup"] = { "Indie" };
@@ -348,7 +340,7 @@ namespace
             comprova (h.bpmCorregit && std::abs (h.bpm - 240.0) < 0.5 && std::abs (h.bpmAlternatiu - 120.0) < 0.5, "doble del tempo");
             const auto r = cancons::resum (g);
             comprova (r.find ("Prova") != std::string::npos && r.find ("Tempo: 120") != std::string::npos && r.find (g.nomTonalitat()) != std::string::npos
-                      && r.find ("Estrofa:") != std::string::npos && r.find ("#\xC3\xADntima") != std::string::npos, "el resum ho porta tot");
+                      && r.find (g.seccions[0].nom + ":") != std::string::npos && r.find ("#\xC3\xADntima") != std::string::npos, "el resum ho porta tot");
             std::printf ("%s\n", r.c_str());
             const auto d = b.discs();
             comprova (d.size() == 1 && d[0].cancons == 1 && d[0].revisades == 0, "llista de discs");
@@ -365,8 +357,9 @@ namespace
             comprova (std::abs (e.bpmMin - 100.0) < 0.5 && std::abs (e.bpmMax - 120.0) < 0.5 && std::abs (e.bpmMitja - 104.0) < 0.5,
                       "tempo mínim, màxim i mitjana amb pesos (" + std::to_string (e.bpmMitja) + ")");
             comprova (! e.etiquetes.empty() && e.etiquetes[0].first == "canyera" && std::abs (e.etiquetes[0].second - 2.0) < 1e-9, "etiqueta de més pes primer");
-            comprova (e.progressions.count ("Estrofa") && e.progressions.at ("Estrofa")[0].second > 2.4, "la progressió de l'estrofa suma les dues");
-            comprova (! e.estructures.empty() && e.estructures[0].first.find ("Estrofa") != std::string::npos, "estructura típica");
+            const auto primera = g.seccions[0].nom;   // 1.41: el nom depèn de l'estructura que trobi el Lector
+            comprova (e.progressions.count (primera) && e.progressions.at (primera)[0].second > 2.4, "la progressió de la primera part suma les dues");
+            comprova (! e.estructures.empty() && e.estructures[0].first.find (primera) != std::string::npos, "estructura típica");
             comprova (cancons::estadistiques (b, "Rock").cancons == 0, "estil buit");
         });
     }

@@ -1,6 +1,7 @@
 // Proves automàtiques del motor de Mibase.
 // S'executen a qualsevol sistema (Linux a la sessió de Claude, Windows a GitHub Actions).
 
+#include <tuple>
 #include "mibase/ClicDeProva.h"
 #include "mibase/CuaSenseBloqueig.h"
 #include "mibase/MesuraLatencia.h"
@@ -234,6 +235,7 @@ namespace
 #include "proves_134.inc"
 #include "proves_135.inc"
 #include "proves_136.inc"
+#include "proves_141.inc"
 
 int main()
 {
@@ -2481,6 +2483,7 @@ int main()
     proves134();
     proves135();
     proves136();
+    proves141();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
     return fallades == 0 ? 0 : 1;
