@@ -465,6 +465,26 @@ public:
             t->setColour (juce::ToggleButton::textColourId, tema::text);
             llista.addAndMakeVisible (t);
         }
+        // 1.46: si són diversos discs (la carpeta d'un grup), un títol per disc que marca o desmarca totes les seves cançons
+        for (size_t i = 0; i < cands.size(); ++i)
+            if (i == 0 || cands[i].meta.disc != cands[i - 1].meta.disc || cands[i].meta.grup != cands[i - 1].meta.grup)
+                iniciDisc.push_back ((int) i);
+        if (iniciDisc.size() > 1)
+            for (size_t d = 0; d < iniciDisc.size(); ++d)
+            {
+                const int a = iniciDisc[d], b = d + 1 < iniciDisc.size() ? iniciDisc[d + 1] : (int) cands.size();
+                const auto& m = cands[(size_t) a].meta;
+                auto* t = titolsDisc.add (new juce::ToggleButton (S (m.disc) + (m.any > 0 ? "  (" + juce::String (m.any) + ")" : juce::String())
+                                                                  + "   \xc2\xb7   "_ca + juce::String (b - a) + (b - a == 1 ? " cançó"_ca : " cançons"_ca)));
+                t->setToggleState (true, juce::dontSendNotification);
+                t->setColour (juce::ToggleButton::tickColourId, tema::accent);
+                t->setColour (juce::ToggleButton::textColourId, tema::accent);
+                t->onClick = [this, t, a, b]
+                {
+                    for (int i = a; i < b; ++i) if (caselles[i]->isEnabled()) caselles[i]->setToggleState (t->getToggleState(), juce::dontSendNotification);
+                };
+                llista.addAndMakeVisible (t);
+            }
         vista.setViewedComponent (&llista, false);
         vista.setScrollBarsShown (true, false);
         addAndMakeVisible (vista);
@@ -497,7 +517,7 @@ public:
         g.setFont (dibuix::lletra (14.0f));
         int noves = 0;
         for (auto& k : cands) if (! k.jaHiEs) ++noves;
-        g.drawText (S (m.disc) + (m.any > 0 ? "  (" + juce::String (m.any) + ")" : juce::String()) + "   \xc2\xb7   "_ca
+        g.drawText ((iniciDisc.size() > 1 ? juce::String ((int) iniciDisc.size()) + " discs" : S (m.disc) + (m.any > 0 ? "  (" + juce::String (m.any) + ")" : juce::String())) + "   \xc2\xb7   "_ca
                         + juce::String ((int) cands.size()) + (cands.size() == 1 ? " cançó"_ca : " cançons"_ca)
                         + (noves < (int) cands.size() ? ", " + juce::String (noves) + " de noves" : juce::String()),
                     r.removeFromTop (22), juce::Justification::centredLeft);
@@ -505,7 +525,8 @@ public:
         g.setFont (dibuix::lletra (11.0f, true));
         g.drawText ("ESTIL (UN O MÉS)"_ca, zonaTitolEstils, juce::Justification::centredLeft);
         g.drawText ("ETIQUETES DEL DISC (OPCIONAL)"_ca, zonaTitolEtiquetes, juce::Justification::centredLeft);
-        g.drawText ("CANÇONS QUE HI ENTREN (DESMARCA INTROS, DIRECTES, REMIXOS...)"_ca, zonaTitolLlista, juce::Justification::centredLeft);
+        g.drawText (iniciDisc.size() > 1 ? "DISCS I CANÇONS QUE HI ENTREN (DESMARCA DIRECTES, RECOPILATORIS, REMIXOS...)"_ca
+                                         : "CANÇONS QUE HI ENTREN (DESMARCA INTROS, DIRECTES, REMIXOS...)"_ca, zonaTitolLlista, juce::Justification::centredLeft);
         if (avis.isNotEmpty())
         {
             g.setColour (tema::errorText);
@@ -545,8 +566,16 @@ public:
         zonaAvis = baix;
         r.removeFromBottom (8);
         vista.setBounds (r);
-        llista.setSize (r.getWidth() - 14, juce::jmax (r.getHeight(), caselles.size() * 26));
-        for (int i = 0; i < caselles.size(); ++i) caselles[i]->setBounds (4, i * 26, llista.getWidth() - 8, 24);
+        llista.setSize (r.getWidth() - 14, juce::jmax (r.getHeight(), caselles.size() * 26 + titolsDisc.size() * 34));
+        int y = 0;
+        for (int i = 0; i < caselles.size(); ++i)
+        {
+            if (titolsDisc.size() > 0)
+                for (size_t d = 0; d < iniciDisc.size(); ++d)
+                    if (iniciDisc[d] == i) { titolsDisc[(int) d]->setBounds (4, y + 6, llista.getWidth() - 8, 26); y += 34; }
+            caselles[i]->setBounds (titolsDisc.size() > 0 ? 24 : 4, y, llista.getWidth() - (titolsDisc.size() > 0 ? 28 : 8), 24);
+            y += 26;
+        }
     }
 
 private:
@@ -582,6 +611,8 @@ private:
     juce::Component llista;
     juce::Viewport vista;
     juce::OwnedArray<juce::ToggleButton> caselles;
+    juce::OwnedArray<juce::ToggleButton> titolsDisc;   // 1.46
+    std::vector<int> iniciDisc;
     Boto btAfegeix { "Afegeix i analitza", std::nullopt, Boto::Estil::Primari };
     Boto btCancella { "Cancel·la"_ca, std::nullopt, Boto::Estil::Secundari };
     juce::Rectangle<int> panell, zonaTitolEstils, zonaTitolEtiquetes, zonaTitolLlista, zonaAvis;
@@ -1193,7 +1224,7 @@ public:
         // les que van quedar pendents d'un altre dia
         for (auto& f : bib.cancons) if (! f.analitzada && f.error.empty()) analitzador.afegeix (f.fitxer);
 
-        buit.setText ("Encara no hi ha cap disc. Clica «Afegeix un disc...» i tria la carpeta d'un disc "
+        buit.setText ("Encara no hi ha cap disc. Clica «Afegeix discs...» i tria la carpeta d'un disc o d'un grup "
                       "(Grup > Disc > mp3). Mibase en llegirà les cançons i n'omplirà les fitxes."_ca, juce::dontSendNotification);
         buit.setJustificationType (juce::Justification::centred);
         buit.setFont (dibuix::lletra (13.0f));
@@ -1483,7 +1514,7 @@ private:
     {
         auto inici = juce::File (S (darreraCarpeta()));
         if (! inici.isDirectory()) inici = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
-        tria = std::make_unique<juce::FileChooser> ("Tria la carpeta d'un disc (Grup > Disc)"_ca, inici);
+        tria = std::make_unique<juce::FileChooser> ("Tria la carpeta d'un disc o d'un grup (Grup > Disc)"_ca, inici);
         tria->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                            [this, sp = juce::Component::SafePointer<Contingut> (this)] (const juce::FileChooser& fc)
         {
@@ -1499,66 +1530,106 @@ private:
         return f.existsAsFile() ? U (f.loadFileAsString().trim()) : std::string();
     }
 
+    // 1.46: la carpeta d'on penja un disc: la de la cançó, o la de sobre si és «CD1», «Disc 2», «Disco 1»...
+    static juce::File carpetaDelDisc (const juce::File& f)
+    {
+        auto c = f.getParentDirectory();
+        const auto n = c.getFileName().trim().toLowerCase();
+        for (const char* pre : { "cd", "disc", "disco", "disk", "disque" })
+        {
+            const juce::String p (pre);
+            if (n.startsWith (p) && n.substring (p.length()).trim().removeCharacters ("-_.#").containsOnly ("0123456789") && n.length() > p.length())
+                return c.getParentDirectory();
+        }
+        return c;
+    }
+
     void preparaDisc (const juce::File& d)
     {
         carpetaSongCreator().createDirectory();
         carpetaSongCreator().getChildFile ("darrera-carpeta.txt").replaceWithText (d.getParentDirectory().getFullPathName());
-        // les cançons de la carpeta i de les subcarpetes d'un nivell (CD1, CD2...)
-        auto fitxers = d.findChildFiles (juce::File::findFiles, false, extensionsAudio);
-        for (auto& sub : d.findChildFiles (juce::File::findDirectories, false))
-            fitxers.addArray (sub.findChildFiles (juce::File::findFiles, false, extensionsAudio));
+        // 1.46: les cançons de la carpeta i de totes les de dins: si és la carpeta d'un grup, se'n treuen tots els discs
+        // (un per carpeta; les «CD1», «CD2»... són del mateix disc)
+        auto fitxers = d.findChildFiles (juce::File::findFiles, true, extensionsAudio);
         if (fitxers.isEmpty())
         {
             missatge = "Aquesta carpeta no té cap mp3 (ni wav, flac, ogg o aiff)"_ca;
             repaint();
             return;
         }
-        std::vector<PanellAfegeixDisc::Candidata> cands;
-        for (auto& f : fitxers)
+        std::map<juce::String, std::vector<juce::File>> perDisc;
+        for (auto& f : fitxers) perDisc[carpetaDelDisc (f).getFullPathName()].push_back (f);
+        if (perDisc.size() > 40 || fitxers.size() > 800)
         {
-            PanellAfegeixDisc::Candidata c;
-            c.fitxer = U (f.getFullPathName());
-            mibase::cancons::Metadades id3;
-            if (f.hasFileExtension ("mp3"))
+            missatge = "Hi ha massa discs en aquesta carpeta ("_ca + juce::String ((int) perDisc.size()) + "): tria la carpeta d'un grup o d'un disc"_ca;
+            repaint();
+            return;
+        }
+        const bool variosDiscs = perDisc.size() > 1;
+        std::vector<PanellAfegeixDisc::Candidata> cands;
+        std::set<std::string> nomsDisc;
+        for (auto& [carpeta, llista] : perDisc)
+        {
+            std::vector<PanellAfegeixDisc::Candidata> grup;
+            for (auto& f : llista)
             {
-                juce::FileInputStream in (f);
-                if (in.openedOk())
+                PanellAfegeixDisc::Candidata c;
+                c.fitxer = U (f.getFullPathName());
+                mibase::cancons::Metadades id3;
+                if (f.hasFileExtension ("mp3"))
                 {
-                    juce::MemoryBlock cap;
-                    in.readIntoMemoryBlock (cap, 10);
-                    const auto* b = (const unsigned char*) cap.getData();
-                    if (cap.getSize() == 10 && b[0] == 'I' && b[1] == 'D' && b[2] == '3')
+                    juce::FileInputStream in (f);
+                    if (in.openedOk())
                     {
-                        const size_t mida = ((size_t) (b[6] & 0x7F) << 21) | ((size_t) (b[7] & 0x7F) << 14) | ((size_t) (b[8] & 0x7F) << 7) | (size_t) (b[9] & 0x7F);
-                        in.setPosition (0);
-                        juce::MemoryBlock tot;
-                        in.readIntoMemoryBlock (tot, (int) std::min<size_t> (mida + 10, 8u * 1024u * 1024u));
-                        id3 = mibase::cancons::llegeixId3 ((const unsigned char*) tot.getData(), tot.getSize());
+                        juce::MemoryBlock cap;
+                        in.readIntoMemoryBlock (cap, 10);
+                        const auto* bb = (const unsigned char*) cap.getData();
+                        if (cap.getSize() == 10 && bb[0] == 'I' && bb[1] == 'D' && bb[2] == '3')
+                        {
+                            const size_t mida = ((size_t) (bb[6] & 0x7F) << 21) | ((size_t) (bb[7] & 0x7F) << 14) | ((size_t) (bb[8] & 0x7F) << 7) | (size_t) (bb[9] & 0x7F);
+                            in.setPosition (0);
+                            juce::MemoryBlock tot;
+                            in.readIntoMemoryBlock (tot, (int) std::min<size_t> (mida + 10, 8u * 1024u * 1024u));
+                            id3 = mibase::cancons::llegeixId3 ((const unsigned char*) tot.getData(), tot.getSize());
+                        }
                     }
                 }
+                auto delCami = mibase::cancons::deCami (c.fitxer);
+                if (f.getParentDirectory() != juce::File (carpeta))   // dins d'un «CD1»: el disc és la carpeta de sobre
+                {
+                    delCami.disc = U (juce::File (carpeta).getFileName());
+                    delCami.grup = U (juce::File (carpeta).getParentDirectory().getFileName());
+                }
+                c.meta = mibase::cancons::combina (id3, delCami);
+                c.jaHiEs = bib.busca (c.fitxer) != nullptr;
+                grup.push_back (c);
             }
-            c.meta = mibase::cancons::combina (id3, mibase::cancons::deCami (c.fitxer));
-            c.jaHiEs = bib.busca (c.fitxer) != nullptr;
-            cands.push_back (c);
+            // tot el disc amb el mateix grup i disc (el de la majoria), perquè no se'n faci un per cançó
+            auto mesFreq = [&] (auto camp)
+            {
+                std::map<std::string, int> n;
+                for (auto& c : grup) ++n[camp (c.meta)];
+                std::string millor;
+                int m = -1;
+                for (auto& [k, v] : n) if (! k.empty() && v > m) { m = v; millor = k; }
+                return millor;
+            };
+            const juce::File cd (carpeta);
+            auto nomGrup = mesFreq ([] (const mibase::cancons::Metadades& m) { return m.grup; });
+            auto nomDisc = mesFreq ([] (const mibase::cancons::Metadades& m) { return m.disc; });
+            if (nomGrup.empty()) nomGrup = U (variosDiscs ? d.getFileName() : cd.getParentDirectory().getFileName());
+            // si l'etiqueta del disc es repeteix entre carpetes (mp3 mal etiquetats), es fa servir el nom de la carpeta
+            if (nomDisc.empty() || (variosDiscs && nomsDisc.count (nomGrup + "|" + nomDisc))) nomDisc = U (cd.getFileName());
+            nomsDisc.insert (nomGrup + "|" + nomDisc);
+            for (auto& c : grup) { c.meta.grup = nomGrup; c.meta.disc = nomDisc; }
+            // per CD (la subcarpeta) i, dins de cada CD, per número de pista
+            std::stable_sort (grup.begin(), grup.end(), [] (auto& x, auto& y)
+            {
+                const auto cx = juce::File (S (x.fitxer)).getParentDirectory().getFullPathName(), cy = juce::File (S (y.fitxer)).getParentDirectory().getFullPathName();
+                return cx != cy ? cx < cy : x.meta.pista < y.meta.pista;
+            });
+            cands.insert (cands.end(), grup.begin(), grup.end());
         }
-        // tot el disc amb el mateix grup i disc (el de la majoria), perquè no se'n faci un per cançó
-        auto mesFreq = [&] (auto camp)
-        {
-            std::map<std::string, int> n;
-            for (auto& c : cands) ++n[camp (c.meta)];
-            std::string millor;
-            int m = -1;
-            for (auto& [k, v] : n) if (! k.empty() && v > m) { m = v; millor = k; }
-            return millor;
-        };
-        const auto grup = mesFreq ([] (const mibase::cancons::Metadades& m) { return m.grup; });
-        const auto disc = mesFreq ([] (const mibase::cancons::Metadades& m) { return m.disc; });
-        for (auto& c : cands)
-        {
-            c.meta.grup = grup.empty() ? U (d.getParentDirectory().getFileName()) : grup;
-            c.meta.disc = disc.empty() ? U (d.getFileName()) : disc;
-        }
-        std::stable_sort (cands.begin(), cands.end(), [] (auto& a, auto& b) { return a.meta.pista < b.meta.pista; });
 
         std::vector<std::string> triats;
         if (auto it = bib.estilsDeGrup.find (cands.front().meta.grup); it != bib.estilsDeGrup.end()) triats = it->second;
@@ -1591,7 +1662,7 @@ private:
             analitzador.afegeix (c.fitxer);
             ++afegides;
         }
-        if (! cands.empty()) bib.estilsDeGrup[cands.front().meta.grup] = estils;
+        for (auto& c : cands) bib.estilsDeGrup[c.meta.grup] = estils;
         desa();
         juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<Contingut> (this)] { if (sp != nullptr) { sp->afegir.reset(); sp->repaint(); } });
         omplDiscs();
@@ -2044,7 +2115,7 @@ private:
     juce::ListBox llistaDiscs, llistaCancons, llistaEstils;
     PanellFitxa fitxa;
     juce::Label buit;
-    Boto btAfegeixDisc { "Afegeix un disc...", dibuix::Icona::Carpeta, Boto::Estil::Primari };
+    Boto btAfegeixDisc { "Afegeix discs...", dibuix::Icona::Carpeta, Boto::Estil::Primari };
     Boto btSeparador { "Separa els instruments", std::nullopt, Boto::Estil::Tecla };   // 1.34
     std::unique_ptr<juce::URL::DownloadTask> baixada;
     std::unique_ptr<OientBaixada> oient;
