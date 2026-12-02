@@ -1,0 +1,60 @@
+#pragma once
+
+#include "mibase/LectorCancons.h"
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+/** 1.35: la línia de baix a MIDI i la separació a trossos.
+    - Baix: a partir de la pista de baix separada (Demucs) i dels temps del Lector, quina nota toca a cada setzena
+      (YIN, una nota alhora) i on la torna a tocar. El patró de cada part s'escriu respecte de l'acord que sona:
+      «R» = l'arrel, «5» = la quinta, «8» = l'octava, «3», «b7»…, «-» = la nota s'allarga, «.» = silenci.
+    - Trossos: per anar més de pressa, només se separa la primera vegada de cada part (fins a 12 compassos, i l'últim
+      compàs si n'és més llarga, pels redobles). Les altres vegades de la mateixa part fan servir aquells compassos. */
+namespace mibase::lector
+{
+    // ---- Trossos ----------------------------------------------------------------------------------------------------
+    struct Tros { int compasIni = 0, compasFi = 0; };   // [ini, fi) en compassos
+
+    /** Els trossos que cal separar (en ordre i sense encavalcar-se). Sense parts, tota la cançó. */
+    std::vector<Tros> trossosASeparar (const Analisi& a, int maxCompassos = 12);
+    /** Per a cada compàs, de quin compàs separat s'han d'agafar les dades: ell mateix si és dins d'un tros, el mateix
+        compàs de la primera vegada de la seva part si no (l'últim compàs, de l'últim), o -1 si no n'hi ha cap. */
+    std::vector<int> origenDeCompassos (const Analisi& a, const std::vector<Tros>& trossos);
+    /** Quan comença i acaba un compàs (segons). */
+    double iniciDeCompas (const Analisi& a, int compas);
+
+    /** Omple els compassos no separats amb les dades del seu origen (els que no en tenen queden com «buit»). */
+    template <typename T>
+    void ompleDesDelOrigen (std::vector<T>& perCompas, const std::vector<int>& origen, const T& buit)
+    {
+        const auto original = perCompas;
+        for (size_t k = 0; k < perCompas.size() && k < origen.size(); ++k)
+        {
+            const int o = origen[k];
+            perCompas[k] = (o >= 0 && (size_t) o < original.size()) ? original[(size_t) o] : buit;
+        }
+    }
+
+    // ---- Baix -------------------------------------------------------------------------------------------------------
+    struct CompasBaix
+    {
+        std::array<int8_t, 16> nota;    // nota MIDI de cada setzena (-1 = silenci)
+        std::array<uint8_t, 16> atac;   // 1 = la nota s'hi toca (0 = s'allarga la d'abans)
+        CompasBaix() { nota.fill (-1); atac.fill (0); }
+        bool operator== (const CompasBaix& o) const { return nota == o.nota && atac == o.atac; }
+    };
+
+    /** Un compàs per cada compàs de l'anàlisi. «baix» és el baix sol, en mono, a «fs» Hz (22 050 va bé). */
+    std::vector<CompasBaix> transcriuBaix (const float* baix, size_t n, double fs, const Analisi& a);
+    /** La nota del baix (classe de to) que més sona a cada mig compàs, o -1 (per a milloraAmbBaix). */
+    std::vector<int> baixPerMig (const std::vector<CompasBaix>& b);
+    /** El patró del baix d'una part [ini, fi), per corxeres i respecte de l'acord: «R - R - 5 - R 8» (un compàs) o
+        dos compassos separats per «|». Buit si no hi ha baix. */
+    std::string patroBaix (const std::vector<CompasBaix>& b, const Analisi& a, int ini, int fi);
+    /** El mateix, a partir dels acords d'una fitxa (arrel per mig compàs, -1 si no n'hi ha). */
+    std::string patroBaix (const std::vector<CompasBaix>& b, const std::vector<int>& arrelPerMig, int ini, int fi);
+    std::vector<int> arrelPerMig (const Analisi& a);
+}

@@ -25,6 +25,10 @@
 #include "mibase/Bateria.h"
 #include "mibase/Elastic.h"
 #include "mibase/DeteccioAcords.h"
+#include "mibase/LectorCancons.h"
+#include "mibase/BibliotecaCancons.h"
+#include "mibase/LectorBateria.h"
+#include "mibase/LectorBaix.h"
 #include "mibase/PatronsBateria.h"
 #include "mibase/SeguimentCapcal.h"
 #include "mibase/Reverb.h"
@@ -212,6 +216,24 @@ namespace
 #include "proves_112.inc"
 #include "proves_113.inc"
 #include "proves_114.inc"
+#include "proves_115.inc"
+#include "proves_116.inc"
+#include "proves_117.inc"
+#include "proves_118.inc"
+#include "proves_123.inc"
+#include "proves_124.inc"
+#include "proves_125.inc"
+#include "proves_126.inc"
+#include "proves_127.inc"
+#include "proves_128.inc"
+#include "proves_129.inc"
+#include "proves_130.inc"
+#include "proves_131.inc"
+#include "proves_132.inc"
+#include "proves_133.inc"
+#include "proves_134.inc"
+#include "proves_135.inc"
+#include "proves_136.inc"
 
 int main()
 {
@@ -2440,6 +2462,25 @@ int main()
     proves112();
     proves113();
     proves114();
+    proves115();
+    proves116();
+    proves117();
+    proves118();
+    proves123();
+    proves124();
+    proves125();
+    proves126();
+    proves127();
+    proves128();
+    proves129();
+    proves130();
+    proves131();
+    proves132();
+    proves133();
+    proves133b();
+    proves134();
+    proves135();
+    proves136();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
     return fallades == 0 ? 0 : 1;

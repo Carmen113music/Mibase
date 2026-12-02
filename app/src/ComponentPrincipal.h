@@ -2,6 +2,7 @@
 #include <mibase/Lead.h>
 
 #include "Capcalera.h"
+#include "FinestraSongCreator.h"
 #include "Historial.h"
 #include "PantallaDiagnostic.h"
 #include "PantallaEstudi.h"
@@ -20,6 +21,7 @@ public:
         addAndMakeVisible (capcalera);
         capcalera.onPantalla = [this] (Capcalera::Pantalla p) { mostra (p); };
         capcalera.onFitxer = [this] (juce::Component& on) { menuFitxer (on); };
+        capcalera.onSongCreator = [this] (juce::Component& on) { menuSongCreator (on); };
         capcalera.onTransport = [this] (Capcalera::Transport t)
         {
             if (estudi && t == Capcalera::Transport::Bucle) estudi->commutaBucle();
@@ -224,6 +226,30 @@ private:
         });
     }
 
+    // 1.33: el menú «Song Creator» (la finestra és de tot el programa, no d'un projecte).
+    void menuSongCreator (juce::Component& on)
+    {
+        juce::PopupMenu m;
+        m.addItem (1, "Song Creator..."_ca);
+        m.addItem (2, "Lector de cançons..."_ca);
+        m.addSeparator();
+        m.addItem (3, "Font d'inspiració...   (F8)"_ca, estudi != nullptr);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&on), [this] (int r)
+        {
+            if (r == 1 || r == 2) obreSongCreator (r == 1 ? FinestraSongCreator::Pestanya::Crear : FinestraSongCreator::Pestanya::Lector);
+            else if (r == 3 && estudi) { mostra (Capcalera::Pantalla::Estudi); estudi->obreFontDesDeMenu(); }
+        });
+    }
+
+    void obreSongCreator (FinestraSongCreator::Pestanya p)
+    {
+        if (songCreator != nullptr) { songCreator->mostraPestanya (p); return; }
+        songCreator = std::make_unique<FinestraSongCreator> (p, [sp = juce::Component::SafePointer<ComponentPrincipal> (this)]
+        {
+            if (sp != nullptr) sp->songCreator = nullptr;
+        });
+    }
+
     void menuFitxer (juce::Component& on)
     {
         const bool hiHaProjecte = estudi != nullptr;
@@ -269,6 +295,7 @@ private:
     PantallaInici inici;
     std::unique_ptr<PantallaEstudi> estudi;
     std::unique_ptr<PantallaDiagnostic> diagnostic;
+    std::unique_ptr<FinestraSongCreator> songCreator;   // 1.33
     juce::TooltipWindow tooltips { this, 600 };
     Capcalera::Pantalla actual = Capcalera::Pantalla::Inici;
 };

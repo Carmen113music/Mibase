@@ -162,7 +162,9 @@ namespace mibase::diagnosi
             inf.enginyer = "Primer cal que la cançó soni: no hi ha res a analitzar.";
             return inf;
         }
-        const auto c = mix.corba();
+        // 1.32: el to i l'amplada es jutgen amb el que sona (el màster, si s'ha renderitzat): així, el que s'ha aplicat al màster es té en compte
+        const Analisi* so = inf.ambMaster ? &inf.master : &mix;
+        auto c = so->corba();
         auto referencia = [&ctx] (int b) { return ctx.ambReferencia ? ctx.corbaRef[(size_t) b] : diagnosi::referencia (b); };   // 1.01
         auto desv = [&] (const Zona& z) { float s = 0; for (int b = z.a; b <= z.b; ++b) s += c[(size_t) b] - referencia (b); return s / (float) (z.b - z.a + 1); };
         auto pic = [&] (const Zona& z, bool maxim)
@@ -205,216 +207,235 @@ namespace mibase::diagnosi
         auto conf = [] (float d, float alta) { return std::abs (d) >= alta ? Confianca::Alta : Confianca::Mitjana; };
         std::vector<Troballa>& v = inf.troballes;
 
-        // ---- to ----
-        if (const float d = desv (fang); d > 2.5f)
+        auto troballesDeSo = [&] (std::vector<Troballa>& v)
         {
-            Troballa t; t.mena = Mena::Problema; t.confianca = conf (d, 4.0f);
-            const float f = pic (fang, true), g = -clampf (0.6f * d, 1.0f, 3.5f);
-            t.titol = "Acumulació de greus-mitjans (fang)";
-            t.on = "Entre 200 i 400 Hz, sobretot al voltant de " + hz (f) + " (" + signe (d) + " dB respecte de la referència).";
-            t.perque = "Pot tapar la claredat de les guitarres i la veu i fer que la mescla soni congestionada.";
-            t.eina = "EQ de màster";
-            t.canvi = num (g) + " dB a " + hz (f) + ", Q ample (0,9). Rang raonable: de -1 a " + num (std::min (-1.0f, g - 1.0f)) + " dB.";
-            t.objectiu = "Més claredat sense perdre el cos.";
-            t.accio = { Accio::EqCampana, f, g, 0.9f };
-            t.gravetat = d + 1.0f;
-            culpables (t, fang);
-            v.push_back (t);
-        }
-        if (const float d = desv (greus); d > 3.0f)
-        {
-            Troballa t; t.mena = Mena::Problema; t.confianca = conf (d, 5.0f);
-            const float g = -clampf (0.5f * d, 1.0f, 3.0f);
-            t.titol = "Massa greus";
-            t.on = "Entre 60 i 125 Hz (" + signe (d) + " dB).";
-            t.perque = "Els greus gasten molt volum: el limitador treballarà més i el màster sonarà més petit i bombejant.";
-            t.eina = "EQ de màster (prestatge de greus) o Low End Focus";
-            t.canvi = num (g) + " dB al prestatge de greus (100 Hz).";
-            t.objectiu = "Greus més controlats i més marge per al volum.";
-            t.accio = { Accio::EqGreus, 100.0f, g };
-            t.gravetat = d + 1.0f;
-            culpables (t, greus);
-            v.push_back (t);
-        }
-        else if (d < -3.5f)
-        {
-            Troballa t; t.mena = Mena::Oportunitat; t.confianca = Confianca::Mitjana;
-            const float g = clampf (-0.4f * d, 0.5f, 2.5f);
-            t.titol = "Falten greus";
-            t.on = "Entre 60 i 125 Hz (" + signe (d) + " dB).";
-            t.perque = "La cançó pot sonar prima, sobretot en equips grans.";
-            t.eina = "EQ de màster (prestatge de greus)";
-            t.canvi = signe (g) + " dB al prestatge de greus (100 Hz).";
-            t.objectiu = "Més cos i base.";
-            t.accio = { Accio::EqGreus, 100.0f, g };
-            t.gravetat = -d;
-            v.push_back (t);
-        }
-        if (const float d = desv (sub); d > 4.0f)
-        {
-            Troballa t; t.mena = Mena::Problema; t.confianca = Confianca::Mitjana;
-            const float g = -clampf (0.5f * d, 1.0f, 3.0f);
-            t.titol = "Massa subgreu";
-            t.on = "Per sota de 50 Hz (" + signe (d) + " dB).";
-            t.perque = "Als altaveus normals no se sent, però gasta volum que el limitador haurà de treure.";
-            t.eina = "EQ de màster";
-            t.canvi = num (g) + " dB a 40 Hz.";
-            t.objectiu = "Més volum útil i greus més nets.";
-            t.accio = { Accio::EqCampana, 40.0f, g, 0.8f };
-            t.gravetat = d;
-            culpables (t, sub);
-            v.push_back (t);
-        }
-        {
-            int m = mitjos.a;
-            for (int b = mitjos.a; b <= mitjos.b; ++b) if (c[(size_t) b] - referencia (b) > c[(size_t) m] - referencia (m)) m = b;
-            const float d = c[(size_t) m] - referencia (m);
-            const float veinsD = ((m > 0 ? c[(size_t) m - 1] - referencia (m - 1) : d) + (m < numBandes - 1 ? c[(size_t) m + 1] - referencia (m + 1) : d)) * 0.5f;
-            if (d > 3.5f && d - veinsD > 2.0f)
+            // ---- to ----
+            if (const float d = desv (fang); d > 2.5f)
+            {
+                Troballa t; t.mena = Mena::Problema; t.confianca = conf (d, 4.0f);
+                const float f = pic (fang, true), g = -clampf (0.6f * d, 1.0f, 3.5f);
+                t.titol = "Acumulació de greus-mitjans (fang)";
+                t.on = "Entre 200 i 400 Hz, sobretot al voltant de " + hz (f) + " (" + signe (d) + " dB respecte de la referència).";
+                t.perque = "Pot tapar la claredat de les guitarres i la veu i fer que la mescla soni congestionada.";
+                t.eina = "EQ de màster";
+                t.canvi = num (g) + " dB a " + hz (f) + ", Q ample (0,9). Rang raonable: de -1 a " + num (std::min (-1.0f, g - 1.0f)) + " dB.";
+                t.objectiu = "Més claredat sense perdre el cos.";
+                t.accio = { Accio::EqCampana, f, g, 0.9f };
+                t.gravetat = d + 1.0f;
+                culpables (t, fang);
+                v.push_back (t);
+            }
+            if (const float d = desv (greus); d > 3.0f)
+            {
+                Troballa t; t.mena = Mena::Problema; t.confianca = conf (d, 5.0f);
+                const float g = -clampf (0.5f * d, 1.0f, 3.0f);
+                t.titol = "Massa greus";
+                t.on = "Entre 60 i 125 Hz (" + signe (d) + " dB).";
+                t.perque = "Els greus gasten molt volum: el limitador treballarà més i el màster sonarà més petit i bombejant.";
+                t.eina = "EQ de màster (prestatge de greus) o Low End Focus";
+                t.canvi = num (g) + " dB al prestatge de greus (100 Hz).";
+                t.objectiu = "Greus més controlats i més marge per al volum.";
+                t.accio = { Accio::EqGreus, 100.0f, g };
+                t.gravetat = d + 1.0f;
+                culpables (t, greus);
+                v.push_back (t);
+            }
+            else if (d < -3.5f)
             {
                 Troballa t; t.mena = Mena::Oportunitat; t.confianca = Confianca::Mitjana;
-                t.titol = "Ressonància als mitjos";
-                t.on = "Un pic estret al voltant de " + hz (freqBanda (m)) + " (" + signe (d - veinsD) + " dB respecte del voltant).";
-                t.perque = "Un pic estret als mitjos sona nasal o de «caixa».";
-                t.eina = "EQ de màster";
-                t.canvi = "-1,5 dB a " + hz (freqBanda (m)) + ", Q 2 (estret).";
-                t.objectiu = "Mitjos més suaus.";
-                t.accio = { Accio::EqCampana, freqBanda (m), -1.5f, 2.0f };
-                t.gravetat = d - veinsD;
-                culpables (t, { m, m, "" });
+                const float g = clampf (-0.4f * d, 0.5f, 2.5f);
+                t.titol = "Falten greus";
+                t.on = "Entre 60 i 125 Hz (" + signe (d) + " dB).";
+                t.perque = "La cançó pot sonar prima, sobretot en equips grans.";
+                t.eina = "EQ de màster (prestatge de greus)";
+                t.canvi = signe (g) + " dB al prestatge de greus (100 Hz).";
+                t.objectiu = "Més cos i base.";
+                t.accio = { Accio::EqGreus, 100.0f, g };
+                t.gravetat = -d;
                 v.push_back (t);
             }
-        }
-        if (const float d = desv (presencia); d < -3.0f)
-        {
-            Troballa t; t.mena = Mena::Oportunitat; t.confianca = conf (d, 5.0f);
-            const float f = pic (presencia, false), g = clampf (-0.4f * d, 1.0f, 2.5f);
-            t.titol = "Falta presència";
-            t.on = "Entre 1,6 i 4 kHz, sobretot cap a " + hz (f) + " (" + signe (d) + " dB).";
-            t.perque = "La veu i les guitarres poden quedar enrere i la cançó, poc definida.";
-            t.eina = "EQ de màster";
-            t.canvi = signe (g) + " dB a " + hz (f) + ", Q ample (0,7).";
-            t.objectiu = "Més definició i veu més a prop.";
-            t.accio = { Accio::EqCampana, f, g, 0.7f };
-            t.gravetat = -d;
-            v.push_back (t);
-        }
-        else if (d > 3.0f)
-        {
-            Troballa t; t.mena = Mena::Problema; t.confianca = conf (d, 5.0f);
-            const float f = pic (presencia, true), g = -clampf (0.5f * d, 1.0f, 3.0f);
-            t.titol = "Duresa";
-            t.on = "Entre 1,6 i 4 kHz, sobretot cap a " + hz (f) + " (" + signe (d) + " dB).";
-            t.perque = "És la zona on l'oïda és més sensible: massa energia cansa i fa el so agressiu.";
-            t.eina = "EQ de màster";
-            t.canvi = num (g) + " dB a " + hz (f) + ", Q 1,2. Si només molesta en alguns moments, millor una banda dinàmica.";
-            t.objectiu = "Un so menys cansat.";
-            t.accio = { Accio::EqCampana, f, g, 1.2f };
-            t.gravetat = d + 1.0f;
-            culpables (t, presencia);
-            v.push_back (t);
-        }
-        if (const float d = desv (brillantor); d > 3.0f)
-        {
-            Troballa t; t.mena = Mena::Problema; t.confianca = conf (d, 5.0f);
-            const float f = pic (brillantor, true);
-            t.titol = "Brillantor excessiva (S i plats)";
-            t.on = "Entre 5 i 8 kHz, sobretot cap a " + hz (f) + " (" + signe (d) + " dB).";
-            t.perque = "Les S, els plats i els hi-hats poden punxar i cansar.";
-            t.eina = "De-esser de màster";
-            t.canvi = "Freqüència " + hz (f) + ", llindar -30 dB (que retalli 2–3 dB només quan punxa).";
-            t.objectiu = "Calmar el que punxa sense apagar la cançó.";
-            t.accio = { Accio::DeEsser, f };
-            t.gravetat = d + 1.0f;
-            culpables (t, brillantor);
-            v.push_back (t);
-        }
-        else if (d < -4.0f)
-        {
-            Troballa t; t.mena = Mena::Oportunitat; t.confianca = Confianca::Mitjana;
-            const float g = clampf (-0.3f * d, 1.0f, 2.5f);
-            t.titol = "So apagat";
-            t.on = "Entre 5 i 8 kHz (" + signe (d) + " dB).";
-            t.perque = "Pot sonar fosc i amb poca definició dels plats i de les consonants.";
-            t.eina = "EQ de màster (prestatge d'aire)";
-            t.canvi = signe (g) + " dB al prestatge alt (12 kHz).";
-            t.objectiu = "Més llum.";
-            t.accio = { Accio::EqAire, 12000.0f, g };
-            t.gravetat = -d - 1.0f;
-            v.push_back (t);
-        }
-        if (const float d = desv (aire); d < -5.0f)
-        {
-            Troballa t; t.mena = Mena::Oportunitat; t.confianca = Confianca::Mitjana;
-            const float g = clampf (-0.3f * d, 1.0f, 3.0f);
-            t.titol = "Falta aire";
-            t.on = "Per sobre de 10 kHz (" + signe (d) + " dB).";
-            t.perque = "Sense aire, el so pot semblar tancat. Però també és una qüestió de gust (hi ha produccions fosques a propòsit).";
-            t.eina = "EQ de màster (prestatge d'aire)";
-            t.canvi = signe (g) + " dB al prestatge alt (12 kHz).";
-            t.objectiu = "Més obert i modern.";
-            t.accio = { Accio::EqAire, 12000.0f, g };
-            t.gravetat = -d - 2.0f;
-            v.push_back (t);
-        }
-        else if (d > 4.0f)
-        {
-            Troballa t; t.mena = Mena::Preferencia; t.confianca = Confianca::Baixa;
-            t.titol = "Molt d'aire";
-            t.on = "Per sobre de 10 kHz (" + signe (d) + " dB).";
-            t.perque = "És una qüestió de gust; en alguns equips pot sonar fi o xiulat.";
-            t.eina = "EQ de màster (prestatge d'aire)";
-            t.canvi = "-1,5 dB al prestatge alt (12 kHz).";
-            t.objectiu = "Un agut més rodó.";
-            t.accio = { Accio::EqAire, 12000.0f, -1.5f };
-            t.gravetat = d - 3.0f;
-            v.push_back (t);
-        }
-
-        // ---- estèreo ----
-        {
-            double m = 0, s = 0;
-            for (int b = 0; b <= 6; ++b) { m += mix.mid[(size_t) b]; s += mix.side[(size_t) b]; }
-            const float sm = m > 0 ? (float) (10.0 * std::log10 (std::max (s, 1e-20) / m)) : -100.0f;
-            if (sm > -12.0f)
+            if (const float d = desv (sub); d > 4.0f)
             {
-                Troballa t; t.mena = Mena::Problema; t.confianca = sm > -6.0f ? Confianca::Alta : Confianca::Mitjana;
-                t.titol = "Greus als costats";
-                t.on = "Per sota de 125 Hz, el Side és a " + num (sm) + " dB del Mid.";
-                t.perque = "Els greus oberts es perden en mono (mòbils, ràdio, discoteca) i fan el baix inestable.";
-                t.eina = "Low End Focus (Mono)";
-                t.canvi = "Mono per sota de 120 Hz.";
-                t.objectiu = "Baix i bombo al mig i compatibles amb mono.";
-                t.accio = { Accio::Mono, 120.0f };
-                t.gravetat = sm + 14.0f;
-                culpables (t, { 0, 6, "" }, true);
+                Troballa t; t.mena = Mena::Problema; t.confianca = Confianca::Mitjana;
+                const float g = -clampf (0.5f * d, 1.0f, 3.0f);
+                t.titol = "Massa subgreu";
+                t.on = "Per sota de 50 Hz (" + signe (d) + " dB).";
+                t.perque = "Als altaveus normals no se sent, però gasta volum que el limitador haurà de treure.";
+                t.eina = "EQ de màster";
+                t.canvi = num (g) + " dB a 40 Hz.";
+                t.objectiu = "Més volum útil i greus més nets.";
+                t.accio = { Accio::EqCampana, 40.0f, g, 0.8f };
+                t.gravetat = d;
+                culpables (t, sub);
                 v.push_back (t);
             }
-        }
-        if (mix.correlacio < 0.1f)
+            {
+                int m = mitjos.a;
+                for (int b = mitjos.a; b <= mitjos.b; ++b) if (c[(size_t) b] - referencia (b) > c[(size_t) m] - referencia (m)) m = b;
+                const float d = c[(size_t) m] - referencia (m);
+                const float veinsD = ((m > 0 ? c[(size_t) m - 1] - referencia (m - 1) : d) + (m < numBandes - 1 ? c[(size_t) m + 1] - referencia (m + 1) : d)) * 0.5f;
+                if (d > 3.5f && d - veinsD > 2.0f)
+                {
+                    Troballa t; t.mena = Mena::Oportunitat; t.confianca = Confianca::Mitjana;
+                    t.titol = "Ressonància als mitjos";
+                    t.on = "Un pic estret al voltant de " + hz (freqBanda (m)) + " (" + signe (d - veinsD) + " dB respecte del voltant).";
+                    t.perque = "Un pic estret als mitjos sona nasal o de «caixa».";
+                    t.eina = "EQ de màster";
+                    t.canvi = "-1,5 dB a " + hz (freqBanda (m)) + ", Q 2 (estret).";
+                    t.objectiu = "Mitjos més suaus.";
+                    t.accio = { Accio::EqCampana, freqBanda (m), -1.5f, 2.0f };
+                    t.gravetat = d - veinsD;
+                    culpables (t, { m, m, "" });
+                    v.push_back (t);
+                }
+            }
+            if (const float d = desv (presencia); d < -3.0f)
+            {
+                Troballa t; t.mena = Mena::Oportunitat; t.confianca = conf (d, 5.0f);
+                const float f = pic (presencia, false), g = clampf (-0.4f * d, 1.0f, 2.5f);
+                t.titol = "Falta presència";
+                t.on = "Entre 1,6 i 4 kHz, sobretot cap a " + hz (f) + " (" + signe (d) + " dB).";
+                t.perque = "La veu i les guitarres poden quedar enrere i la cançó, poc definida.";
+                t.eina = "EQ de màster";
+                t.canvi = signe (g) + " dB a " + hz (f) + ", Q ample (0,7).";
+                t.objectiu = "Més definició i veu més a prop.";
+                t.accio = { Accio::EqCampana, f, g, 0.7f };
+                t.gravetat = -d;
+                v.push_back (t);
+            }
+            else if (d > 3.0f)
+            {
+                Troballa t; t.mena = Mena::Problema; t.confianca = conf (d, 5.0f);
+                const float f = pic (presencia, true), g = -clampf (0.5f * d, 1.0f, 3.0f);
+                t.titol = "Duresa";
+                t.on = "Entre 1,6 i 4 kHz, sobretot cap a " + hz (f) + " (" + signe (d) + " dB).";
+                t.perque = "És la zona on l'oïda és més sensible: massa energia cansa i fa el so agressiu.";
+                t.eina = "EQ de màster";
+                t.canvi = num (g) + " dB a " + hz (f) + ", Q 1,2. Si només molesta en alguns moments, millor una banda dinàmica.";
+                t.objectiu = "Un so menys cansat.";
+                t.accio = { Accio::EqCampana, f, g, 1.2f };
+                t.gravetat = d + 1.0f;
+                culpables (t, presencia);
+                v.push_back (t);
+            }
+            if (const float d = desv (brillantor); d > 3.0f)
+            {
+                Troballa t; t.mena = Mena::Problema; t.confianca = conf (d, 5.0f);
+                const float f = pic (brillantor, true);
+                t.titol = "Brillantor excessiva (S i plats)";
+                t.on = "Entre 5 i 8 kHz, sobretot cap a " + hz (f) + " (" + signe (d) + " dB).";
+                t.perque = "Les S, els plats i els hi-hats poden punxar i cansar.";
+                t.eina = "De-esser de màster";
+                t.canvi = "Freqüència " + hz (f) + ", llindar -30 dB (que retalli 2–3 dB només quan punxa).";
+                t.objectiu = "Calmar el que punxa sense apagar la cançó.";
+                t.accio = { Accio::DeEsser, f };
+                t.gravetat = d + 1.0f;
+                culpables (t, brillantor);
+                v.push_back (t);
+            }
+            else if (d < -4.0f)
+            {
+                Troballa t; t.mena = Mena::Oportunitat; t.confianca = Confianca::Mitjana;
+                const float g = clampf (-0.3f * d, 1.0f, 2.5f);
+                t.titol = "So apagat";
+                t.on = "Entre 5 i 8 kHz (" + signe (d) + " dB).";
+                t.perque = "Pot sonar fosc i amb poca definició dels plats i de les consonants.";
+                t.eina = "EQ de màster (prestatge d'aire)";
+                t.canvi = signe (g) + " dB al prestatge alt (12 kHz).";
+                t.objectiu = "Més llum.";
+                t.accio = { Accio::EqAire, 12000.0f, g };
+                t.gravetat = -d - 1.0f;
+                v.push_back (t);
+            }
+            if (const float d = desv (aire); d < -5.0f)
+            {
+                Troballa t; t.mena = Mena::Oportunitat; t.confianca = Confianca::Mitjana;
+                const float g = clampf (-0.3f * d, 1.0f, 3.0f);
+                t.titol = "Falta aire";
+                t.on = "Per sobre de 10 kHz (" + signe (d) + " dB).";
+                t.perque = "Sense aire, el so pot semblar tancat. Però també és una qüestió de gust (hi ha produccions fosques a propòsit).";
+                t.eina = "EQ de màster (prestatge d'aire)";
+                t.canvi = signe (g) + " dB al prestatge alt (12 kHz).";
+                t.objectiu = "Més obert i modern.";
+                t.accio = { Accio::EqAire, 12000.0f, g };
+                t.gravetat = -d - 2.0f;
+                v.push_back (t);
+            }
+            else if (d > 4.0f)
+            {
+                Troballa t; t.mena = Mena::Preferencia; t.confianca = Confianca::Baixa;
+                t.titol = "Molt d'aire";
+                t.on = "Per sobre de 10 kHz (" + signe (d) + " dB).";
+                t.perque = "És una qüestió de gust; en alguns equips pot sonar fi o xiulat.";
+                t.eina = "EQ de màster (prestatge d'aire)";
+                t.canvi = "-1,5 dB al prestatge alt (12 kHz).";
+                t.objectiu = "Un agut més rodó.";
+                t.accio = { Accio::EqAire, 12000.0f, -1.5f };
+                t.gravetat = d - 3.0f;
+                v.push_back (t);
+            }
+
+            // ---- estèreo ----
+            {
+                double m = 0, s = 0;
+                for (int b = 0; b <= 6; ++b) { m += so->mid[(size_t) b]; s += so->side[(size_t) b]; }
+                const float sm = m > 0 ? (float) (10.0 * std::log10 (std::max (s, 1e-20) / m)) : -100.0f;
+                if (sm > -12.0f)
+                {
+                    Troballa t; t.mena = Mena::Problema; t.confianca = sm > -6.0f ? Confianca::Alta : Confianca::Mitjana;
+                    t.titol = "Greus als costats";
+                    t.on = "Per sota de 125 Hz, el Side és a " + num (sm) + " dB del Mid.";
+                    t.perque = "Els greus oberts es perden en mono (mòbils, ràdio, discoteca) i fan el baix inestable.";
+                    t.eina = "Low End Focus (Mono)";
+                    t.canvi = "Mono per sota de 120 Hz.";
+                    t.objectiu = "Baix i bombo al mig i compatibles amb mono.";
+                    t.accio = { Accio::Mono, 120.0f };
+                    t.gravetat = sm + 14.0f;
+                    culpables (t, { 0, 6, "" }, true);
+                    v.push_back (t);
+                }
+            }
+            if (so->correlacio < 0.1f)
+            {
+                Troballa t; t.mena = Mena::Problema; t.confianca = Confianca::Alta;
+                t.titol = "Fase: correlació molt baixa";
+                t.on = "Tota la cançó (correlació " + num (so->correlacio, 2) + ").";
+                t.perque = "En mono es perdrà part del so. Pot ser un efecte molt ample o una pista amb la fase girada.";
+                t.eina = "Estèreo (Escolta en mono) i revisar les pistes";
+                t.canvi = "Escolta en mono; si alguna cosa desapareix, revisa aquella pista.";
+                t.objectiu = "Que soni bé també en mono.";
+                t.gravetat = 6.0f;
+                v.push_back (t);
+            }
+            else if (so->sideMidDb < -18.0f)
+            {
+                Troballa t; t.mena = Mena::Preferencia; t.confianca = Confianca::Baixa;
+                t.titol = "Mescla estreta";
+                t.on = so->sideMidDb < -60.0f ? std::string ("La mescla és mono (no hi ha res als costats).") : "El Side és a " + num (so->sideMidDb) + " dB del Mid.";
+                t.perque = "Pot sonar petita, però és una decisió de mescla i de gust.";
+                t.eina = "Estèreo (amplada dels aguts)";
+                t.canvi = "+15 % d'amplada als aguts.";
+                t.objectiu = "Una mica més d'espai sense tocar el centre.";
+                t.accio = { Accio::Amplada };
+                t.gravetat = 1.0f;
+                v.push_back (t);
+            }
+
+        };
+        troballesDeSo (v);
+        if (inf.ambMaster)   // 1.32: el que la mescla tenia i el màster ja compensa
         {
-            Troballa t; t.mena = Mena::Problema; t.confianca = Confianca::Alta;
-            t.titol = "Fase: correlació molt baixa";
-            t.on = "Tota la cançó (correlació " + num (mix.correlacio, 2) + ").";
-            t.perque = "En mono es perdrà part del so. Pot ser un efecte molt ample o una pista amb la fase girada.";
-            t.eina = "Estèreo (Escolta en mono) i revisar les pistes";
-            t.canvi = "Escolta en mono; si alguna cosa desapareix, revisa aquella pista.";
-            t.objectiu = "Que soni bé també en mono.";
-            t.gravetat = 6.0f;
-            v.push_back (t);
-        }
-        else if (mix.sideMidDb < -18.0f)
-        {
-            Troballa t; t.mena = Mena::Preferencia; t.confianca = Confianca::Baixa;
-            t.titol = "Mescla estreta";
-            t.on = mix.sideMidDb < -60.0f ? std::string ("La mescla és mono (no hi ha res als costats).") : "El Side és a " + num (mix.sideMidDb) + " dB del Mid.";
-            t.perque = "Pot sonar petita, però és una decisió de mescla i de gust.";
-            t.eina = "Estèreo (amplada dels aguts)";
-            t.canvi = "+15 % d'amplada als aguts.";
-            t.objectiu = "Una mica més d'espai sense tocar el centre.";
-            t.accio = { Accio::Amplada };
-            t.gravetat = 1.0f;
-            v.push_back (t);
+            std::vector<Troballa> abans;
+            c = mix.corba(); so = &mix;
+            troballesDeSo (abans);
+            for (const auto& t : abans)
+            {
+                if (t.mena == Mena::Preferencia) continue;
+                bool hiEs = false;
+                for (const auto& x : v) hiEs = hiEs || x.titol == t.titol;
+                if (! hiEs) inf.compensatsMaster.push_back (t.titol);
+            }
+            c = inf.master.corba(); so = &inf.master;
         }
 
         // ---- dinàmica i nivell de la mescla ----
@@ -518,10 +539,17 @@ namespace mibase::diagnosi
         if (ctx.ambReferencia) inf.confiancaPerque += " El to es compara amb la teva referència, «" + ctx.nomRef + "» (al mateix volum).";
         else inf.confiancaPerque += " El to es compara amb una corba de referència orientativa (pop/rock d'avui): és un punt de partida, no una norma.";
         if (inf.pistesAnalitzades == 0) inf.confiancaPerque += " Sense les pistes, no pot dir d'on ve cada problema.";
+        if (inf.ambMaster) inf.confiancaPerque += " El to i l'amplada es jutgen tal com sonen amb el Mastering Studio (el que hi has aplicat compta).";
 
         // què faria un enginyer de màster
         {
             std::string e;
+            if (! inf.compensatsMaster.empty())   // 1.32
+            {
+                e += "El màster ja ho compensa: ";
+                for (size_t k = 0; k < inf.compensatsMaster.size(); ++k) e += (k ? "; " : "") + inf.compensatsMaster[k];
+                e += " (a la mescla hi és; si vols, es pot arreglar a les pistes). ";
+            }
             std::vector<const Troballa*> mescla, master;
             for (auto& t : v)
             {

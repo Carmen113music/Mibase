@@ -1,0 +1,132 @@
+#pragma once
+
+#include "mibase/LectorBaix.h"
+#include "mibase/LectorBateria.h"
+#include "mibase/LectorCancons.h"
+
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+/** 1.33: la biblioteca de cançons del Song Creator (el que llegeix el Lector). Només hi ha dades: d'on ve cada cançó
+    (grup, disc, títol), com està classificada (estils, etiquetes, referència, revisada) i el que n'ha tret el Lector
+    (tempo, tonalitat, acords, parts, energia). Mai l'àudio. Es desa en un JSON a Documents\Mibase\Song Creator. */
+namespace mibase::cancons
+{
+    struct Metadades
+    {
+        std::string grup, disc, titol;
+        int pista = 0, any = 0;
+    };
+
+    /** Llegeix l'etiqueta ID3v2 (2.3 o 2.4; també 2.2) del principi d'un MP3: títol, artista, disc, pista i any.
+        Si no n'hi ha o està malmesa, torna els camps buits. */
+    Metadades llegeixId3 (const unsigned char* dades, size_t mida);
+    /** El que es pot saber pel camí «…/Grup/Disc/01 - Títol.mp3». */
+    Metadades deCami (const std::string& camiUtf8);
+    /** Ajunta: l'ID3 mana, el camí omple el que hi falti. */
+    Metadades combina (const Metadades& id3, const Metadades& cami);
+
+    struct AcordDesat { double compas = 0, durada = 0.5; int arrel = 0; bool menor = false; float seguretat = 0; int baix = -1; };
+
+    struct Fitxa
+    {
+        std::string fitxer;                 // camí complet (UTF-8): és la clau
+        long long mida = 0, data = 0;       // per saber si el fitxer ha canviat (no es torna a analitzar si no)
+        Metadades meta;
+
+        std::vector<std::string> estils, etiquetes;
+        bool referencia = false;            // pesa més a l'estil
+        bool revisada = false;              // en Roger ja l'ha revisada
+
+        // El que n'ha tret el Lector
+        bool analitzada = false;
+        std::string error;                  // si no s'ha pogut analitzar
+        double durada = 0.0;
+        double bpm = 0.0, bpmAlternatiu = 0.0;
+        float seguretatBpm = 0.0f;
+        int to = 0; bool menor = false;
+        float seguretatTon = 0.0f;
+        int toAlternatiu = 0; bool menorAlternatiu = false;
+        std::vector<float> energia;         // per compàs
+        std::vector<AcordDesat> acords;
+        std::vector<lector::Seccio> seccions;
+
+        // 1.34: la bateria a MIDI (un compàs per compàs; buit si no s'ha pogut separar)
+        std::vector<lector::Graella> bateria;
+        // 1.35: el baix a MIDI (un compàs per compàs; buit si no s'ha pogut separar)
+        std::vector<lector::CompasBaix> baix;
+
+        // Correccions a mà (manen sobre l'anàlisi)
+        bool bpmCorregit = false, tonCorregida = false, seccionsCorregides = false;
+
+        /** Seguretat global (0..1): la mitjana de tempo, tonalitat i acords. */
+        float seguretat() const;
+        std::string nomTonalitat() const { return lector::nomTonalitat (to, menor); }
+    };
+
+    struct Biblioteca
+    {
+        std::vector<Fitxa> cancons;
+        std::vector<std::string> estils;                       // la llista d'estils (en ordre)
+        std::map<std::string, std::vector<std::string>> estilsDeGrup;   // el darrer estil triat per a cada grup
+
+        Fitxa* busca (const std::string& fitxer);
+        const Fitxa* busca (const std::string& fitxer) const;
+        /** Totes les etiquetes que s'han fet servir (ordenades), per a l'autocompletat. */
+        std::vector<std::string> etiquetes() const;
+        /** Quantes cançons té cada estil. */
+        std::map<std::string, int> comptaEstils() const;
+        /** Els discs (grup — disc) amb quantes cançons i quantes revisades, en ordre d'entrada. */
+        struct Disc { std::string grup, disc; int cancons = 0, revisades = 0; };
+        std::vector<Disc> discs() const;
+    };
+
+    /** Posa a la fitxa el que ha trobat el Lector (si hi havia correccions de tempo o tonalitat, es mantenen). */
+    void aplicaAnalisi (Fitxa& f, const lector::Analisi& a);
+    /** 1.34: posa la bateria transcrita (de la pista separada). */
+    void aplicaBateria (Fitxa& f, std::vector<lector::Graella> g);
+    /** 1.35: posa el baix transcrit. */
+    void aplicaBaix (Fitxa& f, std::vector<lector::CompasBaix> b);
+    /** El patró del baix d'una part de la fitxa, respecte dels seus acords («R - R - 5 - R 8»; buit si no n'hi ha). */
+    std::string patroBaix (const Fitxa& f, const lector::Seccio& s);
+    /** El patró de bateria d'una part de la fitxa (buit si no hi ha bateria). */
+    lector::PatroBateria patroBateria (const Fitxa& f, const lector::Seccio& s);
+
+    /** Canvia la tonalitat (correcció a mà) i torna a escriure els graus de les parts. */
+    void corregeixTonalitat (Fitxa& f, int to, bool menor);
+    /** Torna a calcular la progressió de cada part (després de canviar les parts a mà). */
+    void recalculaProgressions (Fitxa& f);
+    /** Canvia el tempo a mà (també serveix per al doble / la meitat). */
+    void corregeixBpm (Fitxa& f, double bpm);
+
+    /** Etiquetes que proposa el Lector a partir de l'anàlisi («canyera», «íntima», «lenta», «ràpida»…). */
+    std::vector<std::string> etiquetesSuggerides (const Fitxa& f);
+    /** Treu el «#», els espais de més i ho passa a minúscules: «#Canyera » → «canyera». */
+    std::string netejaEtiqueta (const std::string& t);
+
+    /** Els acords de la fitxa (nom), escrits segons la seva tonalitat. */
+    std::string nomAcord (const Fitxa& f, const AcordDesat& a);
+    /** Resum de text d'una cançó (per «Copia el resultat»: la prova de fiabilitat). */
+    std::string resum (const Fitxa& f);
+
+    /** El que se sap d'un estil a partir de les seves cançons (la «fitxa d'estil» que es va omplint).
+        Pesos: una cançó revisada compta 1; sense revisar, 0,5; de referència, el doble. */
+    struct EstadistiquesEstil
+    {
+        int cancons = 0, analitzades = 0, revisades = 0, referencies = 0;
+        double bpmMin = 0, bpmMax = 0, bpmMitja = 0;
+        double menors = 0;                                          // 0..1 (proporció en tonalitat menor)
+        std::vector<std::pair<std::string, double>> etiquetes;      // les més freqüents
+        std::vector<std::pair<std::string, double>> estructures;    // «Intro · Estrofa · Tornada …»
+        std::map<std::string, std::vector<std::pair<std::string, double>>> progressions;   // part → «vi IV I V» → pes
+        std::map<std::string, std::vector<std::pair<std::string, double>>> bateria;        // 1.34: part → patró de bateria (text) → pes
+        int ambBateria = 0;                                         // cançons amb la bateria transcrita
+        std::map<std::string, std::vector<std::pair<std::string, double>>> baix;           // 1.35: part → patró del baix → pes
+    };
+    EstadistiquesEstil estadistiques (const Biblioteca& b, const std::string& estil);
+
+    std::string desa (const Biblioteca& b);
+    std::optional<Biblioteca> llegeix (const std::string& json);
+}

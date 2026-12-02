@@ -18,8 +18,28 @@ jobs:
           key: deps-juce-8.0.15-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: deps-juce-8.0.15-
 
+      # 1.37: ONNX Runtime amb DirectML (per separar amb la targeta gràfica) i DirectML.dll, de nuget.org
+      - name: Memòria cau d'ONNX Runtime
+        uses: actions/cache@v4
+        with:
+          path: ort
+          key: ort-dml-1.20.1-directml-1.15.4
+
+      - name: Baixa ONNX Runtime (DirectML)
+        shell: pwsh
+        run: |
+          if (!(Test-Path ort/onnx/build/native/include/onnxruntime_cxx_api.h)) {
+            New-Item -ItemType Directory -Force ort | Out-Null
+            Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime.DirectML/1.20.1" -OutFile ort/onnx.zip
+            Expand-Archive ort/onnx.zip -DestinationPath ort/onnx -Force
+            Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.AI.DirectML/1.15.4" -OutFile ort/dml.zip
+            Expand-Archive ort/dml.zip -DestinationPath ort/dml -Force
+          }
+          Get-ChildItem -Recurse ort/onnx/runtimes/win-x64/native | Select-Object Name
+          Get-ChildItem -Recurse ort/dml -Filter DirectML.dll | Select-Object FullName
+
       - name: Prepara la compilació
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DFETCHCONTENT_BASE_DIR="${{ github.workspace }}/.deps"
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DFETCHCONTENT_BASE_DIR="${{ github.workspace }}/.deps" -DMIBASE_ORT_DIR="${{ github.workspace }}/ort/onnx"
 
       - name: Compila
         run: cmake --build build --config Release --parallel
@@ -32,6 +52,13 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force paquet | Out-Null
           Copy-Item build/app/Mibase_artefacts/Release/Mibase.exe paquet/
+          Copy-Item build/separador/Release/MibaseSeparador.exe paquet/
+          Copy-Item build/separador/Release/MibaseSeparadorGPU.exe paquet/
+          Copy-Item ort/onnx/runtimes/win-x64/native/onnxruntime.dll paquet/
+          Copy-Item (Get-ChildItem -Recurse ort/dml -Filter DirectML.dll | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1).FullName paquet/
+          Copy-Item ort/onnx/LICENSE paquet/LLICENCIA-ONNXRUNTIME.txt -ErrorAction SilentlyContinue
+          Copy-Item ort/dml/LICENSE.txt paquet/LLICENCIA-DIRECTML.txt -ErrorAction SilentlyContinue
+          Copy-Item extern/demucs/LICENSE paquet/LLICENCIA-DEMUCS-CPP.txt
           Copy-Item README.md, LICENSE paquet/
           Copy-Item extern/asiosdk/LICENSE.txt paquet/LLICENCIA-ASIO-SDK.txt
 
@@ -40,3 +67,29 @@ jobs:
         with:
           name: Mibase-windows
           path: paquet/
+
+      # 1.34: el separador amb el model de debò (aquí sí que es pot baixar). Va després de desar el programa.
+      - name: Memòria cau del model Demucs
+        uses: actions/cache@v4
+        with:
+          path: model-demucs
+          key: demucs-models-v2
+
+      - name: Prova del separador (Demucs)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force model-demucs | Out-Null
+          $m = "model-demucs/ggml-model-htdemucs-6s-f16.bin"
+          if (!(Test-Path $m)) { Invoke-WebRequest -Uri "https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-6s-f16.bin" -OutFile $m }
+          python separador/prova_ci.py build/separador/Release/MibaseSeparador.exe $m prova-separador
+
+      # 1.37: el mateix amb ONNX Runtime (aquí sense targeta: amb el processador) i comparat amb el de demucs.cpp
+      - name: Prova del separador amb ONNX Runtime
+        if: always()
+        shell: pwsh
+        run: |
+          Copy-Item ort/onnx/runtimes/win-x64/native/onnxruntime.dll build/separador/Release/
+          Copy-Item (Get-ChildItem -Recurse ort/dml -Filter DirectML.dll | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1).FullName build/separador/Release/
+          $o = "model-demucs/htdemucs.onnx"
+          if (!(Test-Path $o)) { Invoke-WebRequest -Uri "https://huggingface.co/Ghilda/htdemucs-onnx/resolve/main/htdemucs.onnx" -OutFile $o }
+          python separador/prova_onnx_ci.py build/separador/Release/MibaseSeparadorGPU.exe $o prova-separador prova-onnx

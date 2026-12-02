@@ -20,7 +20,7 @@ namespace mibase::rack
 {
     const std::vector<std::string>& categories()
     {
-        static const std::vector<std::string> c { "Bàsics", "Íntim", "Pop", "Estadi", "Urbà", "Rock i indie", "Harmonies", "Efectes" };
+        static const std::vector<std::string> c { "Bàsics", "Íntim", "Pop", "Estadi", "Urbà", "Rock i indie", "Electrònica", "EDM", "Harmonies", "Efectes" };   // 1.31: Electrònica i EDM
         return c;
     }
 
@@ -622,6 +622,66 @@ namespace mibase::rack
                   auto cau = dlNota ("Delay que cau", 8, 45, -16, 300, 4000); cau.oct = { true, -5, 0, 100 };
                   auto ad = rv ("Ad-libs", Hall, 3.2f, 60, -20, 500, 3000);
                   c.rets = { rv ("Hall gegant", Hall, 3.2f, 60, -14), cau, ad };
+                  c.tune = { true, 0, 0, 100 };
+                  afegeix (c); }
+
+                // ---- 1.31: Electrònica ----
+                { Conf c { "Electrònica", "Daft Punk · Get Lucky", "Càlida i suau, amb groove: òptic i cinta, una plate curta, un slap per al ritme i un doble ample molt fluix." };
+                  c.eq = { 90, 300, -1.5f, 3500, 1, 2 }; c.comp = opt (4); c.sat = { true, saturacio::A, 2, 35, 0 }; c.deess = { true, 6500, -28 };
+                  c.rets = { rv ("Plate curta", Plate, 1.1f, 20, -18), slap ("Slap 90 ms", 90, -22), dobles ("Doble ample", -16, 10, 20) };
+                  afegeix (c); }
+                { Conf c { "Electrònica", "Disclosure · Latch", "Brillant i al davant per sobre del house: ràpid + suau, aire, plate brillant i delay de corxera amb punt que s'aparta quan cantes." };
+                  c.eq = { 110, 300, -2, 4000, 2, 3 }; c.comp = fet (5); c.comp2 = opt (3); c.deess = { true, 7000, -30 };
+                  c.rets = { rv ("Plate brillant", Plate, 1.4f, 30, -16, 250), dlNota ("Delay 1/8·", 7, 25, -18, 300, 5000, 12), dobles ("Dobles", -14, 8, 15) };
+                  c.tune = { true, 30, 40, 100 };
+                  afegeix (c); }
+                { Conf c { "Electrònica", "Moderat · Bad Kingdom", "Fosca i dins de la producció: compressió lenta, aguts suaus, una hall llarga i filtrada i un delay de negres que s'apaga." };
+                  c.eq = { 100, 300, -1, 3000, 0, -1 }; c.comp = vmu (5); c.sat = { true, saturacio::T, 1.5f, 30, 0 };
+                  c.rets = { rv ("Hall fosca", Hall, 3.5f, 50, -14, 300, 4000), dlNota ("Delay 1/4", 8, 35, -20, 400, 2500, 8) };
+                  afegeix (c); }
+                { Conf c { "Electrònica", "Massive Attack · Teardrop", "Íntima i fràgil sobre un ritme lent: molt d'aire, compressió suau i una chamber fosca, sense eco." };
+                  c.eq = { 85, 250, -2, 3500, 0, 3 }; c.comp = opt (3); c.deess = { true, 6500, -30 };
+                  c.rets = { rv ("Chamber fosca", Chamber, 2.2f, 40, -16, 200, 5000), dobles ("Micro-desafinat", -20, 6, 12, 150, 6000) };
+                  afegeix (c); }
+                { Conf c { "Electrònica", "Caribou · Can't Do Without You", "La veu com un bucle: filtrada (sense greus ni aguts), molt comprimida, delay de corxera que es repeteix i una hall gran." };
+                  c.eq = { 250, 400, -2, 2500, 2, -2, 8000 }; c.comp = fet (7, 8);
+                  c.rets = { dlNota ("Delay 1/8", 5, 55, -14, 400, 4000), rv ("Hall gran", Hall, 3.0f, 30, -16, 300, 6000) };
+                  afegeix (c); }
+                { Conf c { "Electrònica", "Talls de veu (vocal chops)", "Per tallar la veu a trossos i tocar-la com un instrument: seca, aixafada, afinada del tot i amb un eco ping-pong curt." };
+                  c.eq = { 150, 350, -3, 3500, 2, 2 }; c.comp = fet (8, 8); c.lim = { true, 2, -1 };
+                  c.rets = { dlNota ("Ping-pong 1/16", 2, 25, -20, 400, 6000, 0, delay::PingPong) };
+                  c.tune = { true, 0, 0, 100 };
+                  afegeix (c); }
+
+                // ---- 1.31: EDM ----
+                { Conf c { "EDM", "Avicii · Wake Me Up", "Veu de cantautor dins d'un tema de festival: presència i aire, compressió doble, plate, delay de negres que s'aparta i dobles amples." };
+                  c.eq = { 100, 300, -2, 3500, 2, 3 }; c.comp = fet (5); c.comp2 = opt (3); c.deess = { true, 7000, -30 };
+                  c.rets = { rv ("Plate", Plate, 1.8f, 35, -16, 250), dlNota ("Delay 1/4", 8, 30, -18, 300, 4500, 14), dobles ("Dobles", -12, 10, 20) };
+                  c.tune = { true, 25, 40, 100 };
+                  afegeix (c); }
+                { Conf c { "EDM", "David Guetta · Titanium", "Una veu enorme per a la tornada: compressió forta, un punt de crunch, hall gran, delay de blanca, dobles i una octava greu a sota." };
+                  c.eq = { 95, 300, -2, 3000, 2, 2.5f }; c.comp = fet (7, 8); c.comp2 = opt (3); c.sat = { true, saturacio::P, 1.5f, 20, 1 }; c.deess = { true, 7000, -30 };
+                  c.rets = { rv ("Hall gran", Hall, 2.8f, 60, -14, 250), dlNota ("Delay 1/2", 11, 30, -20, 300, 4000, 10),
+                             dobles ("Dobles", -10, 12, 24), octava ("Octava greu", -12, -18) };
+                  afegeix (c); }
+                { Conf c { "EDM", "Swedish House Mafia · Don't You Worry Child", "Himne de festival: òptic i VCA, molt d'aire, hall d'estadi, delay de negres amb ducking, un grup a l'uníson i una 3a per sobre." };
+                  c.eq = { 100, 300, -2, 3000, 1.5f, 3.5f }; c.comp = opt (4); c.comp2 = vca (3, 3); c.deess = { true, 7000, -30 };
+                  auto grup = dobles ("Grup", -12, 15, 30, 200); grup.dbl.cents = 15;
+                  c.rets = { rv ("Hall d'estadi", Hall, 3.0f, 55, -14, 250), dlNota ("Delay 1/4", 8, 30, -18, 400, 4500, 14), grup,
+                             harmonies ("3a amunt", -14, harmonitzador::Tonalitat, { 2 }, { 0 }) };
+                  afegeix (c); }
+                { Conf c { "EDM", "Martin Garrix · In the Name of Love", "Pop de festival: afinació marcada, molt d'aire, plate brillant, delay de corxera amb punt i una octava amunt fluixa per obrir la tornada." };
+                  c.eq = { 110, 300, -2, 4000, 2, 3.5f }; c.comp = fet (5); c.comp2 = opt (3); c.deessAbans = { true, 8000, -30 }; c.deess = { true, 6500, -28 };
+                  c.rets = { rv ("Plate brillant", Plate, 1.6f, 30, -16, 300), dlNota ("Delay 1/8·", 7, 30, -18, 400, 5000, 14), octava ("Octava amunt", 12, -20) };
+                  c.tune = { true, 10, 20, 100 };
+                  afegeix (c); }
+                { Conf c { "EDM", "Zedd · Clarity", "Brillant i emotiva: ràpid + suau, aire, hall llarga, delay de negres amb ducking i dobles oberts per a la pujada." };
+                  c.eq = { 100, 300, -2, 3500, 1.5f, 3 }; c.comp = fet (5); c.comp2 = opt (3); c.deess = { true, 7000, -30 };
+                  c.rets = { rv ("Hall llarga", Hall, 2.6f, 50, -15, 250), dlNota ("Delay 1/4", 8, 30, -18, 300, 4500, 12), dobles ("Dobles oberts", -12, 12, 22) };
+                  afegeix (c); }
+                { Conf c { "EDM", "Veu de drop (pujada)", "Per al drop: la veu una octava amunt, aixafada i afinada del tot, amb eco ping-pong i una sala curta. Fes-la servir en frases curtes." };
+                  c.eq = { 200, 400, -3, 4000, 2, 2 }; c.comp = fet (8, 8); c.lim = { true, 2, -1 };
+                  c.rets = { octava ("Octava amunt", 12, -10), dlNota ("Ping-pong 1/8", 5, 35, -18, 400, 6000, 0, delay::PingPong), rv ("Sala curta", Room, 0.6f, 5, -22) };
                   c.tune = { true, 0, 0, 100 };
                   afegeix (c); }
             }

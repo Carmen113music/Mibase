@@ -9,6 +9,10 @@ add_library(mibase_motor STATIC
     src/Pool.cpp
     src/Elastic.cpp
     src/DeteccioAcords.cpp
+    src/LectorCancons.cpp
+    src/BibliotecaCancons.cpp
+    src/LectorBateria.cpp
+    src/LectorBaix.cpp
     src/Wav.cpp
     src/Gravadora.cpp
     src/MotorEstudi.cpp
@@ -62,6 +66,10 @@ add_library(mibase_motor STATIC
     src/Multibanda.cpp
     src/LowEnd.cpp
     src/Diagnosi.cpp
+    src/MixAssistant.cpp
+    src/MixCorreccions.cpp
+    src/MixCoach.cpp
+    src/MixDisc.cpp
     src/FontInspiracio.cpp
     src/Convolucio.cpp
     src/Equalitzador.cpp

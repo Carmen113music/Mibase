@@ -335,6 +335,35 @@ namespace inserts
         canvia (estat, plugins, pista, [k] (std::vector<mibase::Insert>& l) { if (k < (int) l.size()) l.erase (l.begin() + k); }, "Treu efecte: "_ca + nom);
     }
 
+    /** 1.29: copia l'efecte k amb els ajustos d'ara (per enganxar-lo a una altra pista). */
+    inline void copia (EstatEstudi& estat, GestorPlugins* plugins, int pista, int k)
+    {
+        auto* v = llista (estat, pista);
+        if (v == nullptr || k < 0 || k >= (int) v->size()) return;
+        if (plugins != nullptr) plugins->desaEstats (estat.projecte);   // els ajustos que sonen ara
+        v = llista (estat, pista);
+        estat.efecteCopiat = (*v)[(size_t) k];
+        estat.info = "Efecte copiat: "_ca + titol ((*v)[(size_t) k]) + ". Enganxa'l des del menú de l'efecte (o d'un lloc buit) d'una altra pista."_ca;
+        estat.avisa();
+    }
+
+    /** 1.29: enganxa l'efecte copiat (amb els mateixos ajustos) al lloc k (si k és el primer buit, al final). */
+    inline void enganxa (EstatEstudi& estat, GestorPlugins* plugins, int pista, int k)
+    {
+        if (! estat.efecteCopiat.has_value() || llista (estat, pista) == nullptr) return;
+        auto x = *estat.efecteCopiat;
+        if (mibase::esInsertVeu (x)) { estat.info = "El Vocal Editor no es pot copiar (va lligat als clips de la seva pista)"_ca; estat.avisa(); return; }
+        x.id = "i" + std::to_string (++estat.projecte.comptador);
+        const bool teSidechain = ! x.sidechain.empty();
+        x.sidechain.clear();   // el sidechain és de la pista d'origen
+        canvia (estat, plugins, pista, [k, x] (std::vector<mibase::Insert>& l)
+        {
+            l.insert (l.begin() + std::clamp (k, 0, (int) l.size()), x);
+        }, "Enganxa efecte: "_ca + titol (x));
+        estat.info = "Enganxat: "_ca + titol (x) + " amb els mateixos ajustos"_ca + (teSidechain ? " (el sidechain no es copia)"_ca : juce::String());
+        estat.avisa();
+    }
+
     /** Tria un plugin d'efecte per posar-lo a l'insert k (si k és el primer buit, se n'afegeix un). */
     inline void tria (EstatEstudi& estat, GestorPlugins* plugins, int pista, int k, juce::Component* on)
     {
@@ -350,6 +379,11 @@ namespace inserts
         {
             // 0.31: treure'l sense posar-ne cap altre
             m.addItem (2, "Treu-lo (sense posar-n'hi cap altre)"_ca);
+            m.addSeparator();
+        }
+        if (nou && estat.efecteCopiat.has_value())   // 1.29
+        {
+            m.addItem (20, "Enganxa "_ca + titol (*estat.efecteCopiat) + " (amb els mateixos ajustos)"_ca);
             m.addSeparator();
         }
         // 0.22: el Vocal Editor (intern), només a les pistes d'àudio i un per pista.
@@ -383,6 +417,7 @@ namespace inserts
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (on), [&estat, plugins, pista, k, nou, tipus] (int r)
         {
             if (r == 2) { treu (estat, plugins, pista, k); return; }
+            if (r == 20) { enganxa (estat, plugins, pista, k); return; }   // 1.29
             if (r == 1)
             {
                 canvia (estat, plugins, pista, [&] (std::vector<mibase::Insert>& l)
@@ -456,6 +491,9 @@ namespace inserts
             m.addItem (8, "Automatitza un paràmetre…"_ca, pista >= 0);
         }
         m.addItem (6, "Canvia'l per un altre…"_ca);
+        m.addSeparator();   // 1.29: copiar i enganxar efectes amb els ajustos
+        m.addItem (10, "Copia l'efecte (amb els ajustos)"_ca);
+        m.addItem (11, estat.efecteCopiat.has_value() ? "Enganxa "_ca + titol (*estat.efecteCopiat) + " a sota"_ca : "Enganxa un efecte a sota"_ca, estat.efecteCopiat.has_value());
         // 0.69: «Retard mínim» no l'apaga mai (per sentir un ampli de guitarra mentre es grava)
         m.addItem (9, "Sempre encès amb RM (Retard mínim)"_ca, true, x.encesAmbRM);
         m.addSeparator();
@@ -471,6 +509,8 @@ namespace inserts
             else if (r == 3) canvia (estat, plugins, pista, [k] (std::vector<mibase::Insert>& l) { if (k > 0 && k < (int) l.size()) std::swap (l[(size_t) k], l[(size_t) k - 1]); }, {});
             else if (r == 4) canvia (estat, plugins, pista, [k] (std::vector<mibase::Insert>& l) { if (k + 1 < (int) l.size()) std::swap (l[(size_t) k], l[(size_t) k + 1]); }, {});
             else if (r == 5) treu (estat, plugins, pista, k);
+            else if (r == 10) copia (estat, plugins, pista, k);        // 1.29
+            else if (r == 11) enganxa (estat, plugins, pista, k + 1);
             else if (r == 9)
                 canvia (estat, plugins, pista, [k] (std::vector<mibase::Insert>& l) { if (k < (int) l.size()) l[(size_t) k].encesAmbRM = ! l[(size_t) k].encesAmbRM; },
                         "Efecte: sempre encès amb RM (o ja no)"_ca);
@@ -568,7 +608,7 @@ namespace inserts
         else obre (estat, plugins, pista, k);
     }
 
-    inline juce::String ajuda() { return "Llumeta: encén o apaga · nom: obre el plugin · fletxes: canvia'l o treu-lo · arrossega'l fora: el treus · botó dret: mou, treu, sidechain i automatització"_ca; }
+    inline juce::String ajuda() { return "Llumeta: encén o apaga · nom: obre el plugin · fletxes: canvia'l o treu-lo · arrossega'l fora: el treus · botó dret: copia, enganxa, mou, treu, sidechain i automatització"_ca; }
 }
 
 /** Una fila d'insert com a component (columna esquerra). */

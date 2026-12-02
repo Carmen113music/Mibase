@@ -47,7 +47,7 @@ namespace
             const auto t = suggereixMaster (a, 7, {}, 3);
             Rack r2 (Tipus::Master); r2.posaEstat (t.estat);
             comprova (r2.objectiu() == 3, "respecta el perfil que ja tenies triat");
-            comprova (estilsSuggeriment().size() == 13, "13 estils");
+            comprova (estilsSuggeriment().size() == 15, "15 estils");
         });
 
         prova ("1.2 Mode guiat: cada troballa sap a quin pas va", []
