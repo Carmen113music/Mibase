@@ -1374,10 +1374,30 @@ private:
             if (auto b = mibase::cancons::llegeix (U (f.loadFileAsString()))) bib = std::move (*b);
             else
             {
-                // un fitxer malmès no s'esborra: es guarda a part
-                f.copyFileTo (f.getSiblingFile ("biblioteca (malmesa).json"));
+                // un fitxer malmès no s'esborra: es guarda a part, amb la data (1.47: abans es podia trepitjar una còpia anterior)
+                f.copyFileTo (f.getSiblingFile ("biblioteca (malmesa " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S") + ").json"));
                 missatge = "La biblioteca estava malmesa: se n'ha guardat una còpia i se'n comença una de nova"_ca;
             }
+        }
+        // 1.47: les biblioteques «malmeses» d'abans es tornen a provar de llegir (ara la lectura és tolerant) i les cançons que
+        // no hi ha a la d'ara s'hi afegeixen; el fitxer passa a dir-se «... recuperada» perquè no es torni a sumar.
+        int recuperades = 0;
+        for (auto& m : carpetaSongCreator().findChildFiles (juce::File::findFiles, false, "biblioteca (malmesa*.json"))
+        {
+            if (m.getFileName().contains ("recuperada")) continue;
+            auto vella = mibase::cancons::llegeix (U (m.loadFileAsString()));
+            if (! vella) continue;
+            for (auto& c : vella->cancons)
+                if (bib.busca (c.fitxer) == nullptr) { bib.cancons.push_back (c); ++recuperades; }
+            for (auto& e : vella->estils) if (std::find (bib.estils.begin(), bib.estils.end(), e) == bib.estils.end()) bib.estils.push_back (e);
+            for (auto& [g, v] : vella->estilsDeGrup) if (! bib.estilsDeGrup.count (g)) bib.estilsDeGrup[g] = v;
+            for (auto& [e, v] : vella->preferencies) for (auto& [k, x] : v) if (! bib.preferencies[e].count (k)) bib.preferencies[e][k] = x;
+            m.moveFileTo (m.getSiblingFile (m.getFileNameWithoutExtension() + " recuperada.json"));
+        }
+        if (recuperades > 0)
+        {
+            missatge = "S'han recuperat "_ca + juce::String (recuperades) + " cançons de la biblioteca que s'havia malmès"_ca;
+            desa();
         }
         if (bib.estils.empty())
             for (int i = 0; i < mibase::mix::numEstils; ++i) bib.estils.push_back (mibase::mix::nomEstil ((mibase::mix::Estil) i));

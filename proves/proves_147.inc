@@ -103,6 +103,53 @@ namespace
             comprova (ri.menor && ri.bpm < 100.0, "íntima: menor i lenta (" + std::to_string (ri.bpm) + (ri.menor ? " menor" : " major") + ")");
         });
 
+        prova ("1.47 Biblioteca: un valor estrany no fa perdre la biblioteca", []
+        {
+            // un número que no és un número (NaN) es desa com a «null»: abans, en tornar-lo a llegir es perdia tota la biblioteca
+            cancons::Biblioteca b;
+            b.estils = { "Rock" };
+            for (int i = 0; i < 3; ++i)
+            {
+                cancons::Fitxa f;
+                f.fitxer = "C:/M/" + std::to_string (i) + ".mp3";
+                f.estils = { "Rock" };
+                f.etiquetes = { "canyera" };
+                f.revisada = true;
+                f.analitzada = true;
+                f.bpm = i == 1 ? std::nan ("") : 120.0;
+                f.seguretatBpm = std::nanf ("");
+                f.energia = { 0.5f, std::nanf (""), 0.7f };
+                f.acords.push_back ({ 0.0, 0.5, 2, false, std::nanf (""), -1 });
+                lector::Seccio sc; sc.nom = "Estrofa"; sc.compasIni = 0; sc.compasFi = 8; sc.energia = std::nanf ("");
+                f.seccions = { sc };
+                b.cancons.push_back (f);
+            }
+            const auto text = cancons::desa (b);
+            comprova (text.find ("null") != std::string::npos, "els NaN es desen com a null");
+            const auto l = cancons::llegeix (text);
+            comprova (l.has_value() && l->cancons.size() == 3, "es llegeixen totes les cançons");
+            if (l)
+            {
+                comprova (l->cancons[1].analitzada && l->cancons[1].bpm == 0.0 && l->cancons[1].revisada && l->cancons[1].etiquetes.size() == 1, "el valor estrany passa a 0 i la resta es manté");
+                comprova (l->cancons[0].energia.size() == 3 && l->cancons[0].seccions.size() == 1, "energia i parts");
+            }
+            // un camp d'un tipus inesperat
+            const auto rar = cancons::llegeix ("{\"cancons\":[{\"fitxer\":\"a.mp3\",\"analitzada\":true,\"bpm\":\"cent\",\"etiquetes\":[\"x\",3],\"seccions\":[{\"nom\":\"Estrofa\",\"ini\":null,\"fi\":8}],"
+                                               "\"veu\":{\"Estrofa\":[1,null,2,3,4,5,[1,2],[],[],[]]}},{\"fitxer\":\"b.mp3\"}]}");
+            comprova (rar.has_value() && rar->cancons.size() == 2 && rar->cancons[0].etiquetes == std::vector<std::string> { "x" }, "tipus estranys: es llegeix igualment");
+            // un text mal codificat (UTF-8 trencat) no impedeix desar
+            cancons::Biblioteca m;
+            cancons::Fitxa f;
+            f.fitxer = "C:/M/Mal\xE9s.mp3";   // Latin-1, no UTF-8
+            f.meta.titol = "Can\xE7\xF3";
+            m.cancons.push_back (f);
+            bool desat = true;
+            std::string t2;
+            try { t2 = cancons::desa (m); } catch (...) { desat = false; }
+            comprova (desat && cancons::llegeix (t2).has_value(), "un nom mal codificat es desa igualment");
+            comprova (! cancons::llegeix ("{ aixo no es json").has_value(), "un fitxer que no és JSON es rebutja");
+        });
+
         prova ("1.47 Creador: cadenats, dau, preferències i acords en una tonalitat", []
         {
             auto b = creador147::biblioteca();
