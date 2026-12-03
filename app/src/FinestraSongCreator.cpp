@@ -96,6 +96,7 @@ namespace
         juce::String dispositiu;        // 1.37: amb què s'ha separat (targeta gràfica o processador)
         double segons = 0.0;
         bool separada = false;
+        bool graellaDeBateria = false;   // 1.54: els compassos surten de la bateria
     };
 
     /** El fil que analitza les cançons, una rere l'altra. Mai toca la interfície: el resultat va amb callAsync. */
@@ -185,26 +186,31 @@ namespace
             {
                 std::vector<float> mono ((size_t) llarg);
                 for (int i = 0; i < (int) llarg; ++i) mono[(size_t) i] = 0.5f * (estereo.getSample (0, i) + estereo.getSample (1, i));
+                // 1.52: la bateria, amb la xarxa entrenada sobre la cançó sencera (no cal la separació)
+                std::vector<mibase::lector::Activacio> act;
+                if (const auto& x = xarxa(); x.llesta())
+                {
+                    fase = 2;
+                    act = x.activacions (mono.data(), mono.size(), fs, [this, pesMescla] (float p)
+                    {
+                        prog = pesMescla * (0.25f + 0.45f * p);
+                        return ! threadShouldExit();
+                    });
+                    fase = 0;
+                    if (threadShouldExit()) return res;
+                }
+                // 1.54: els temps i els compassos, a partir de la bateria (si n'hi ha prou)
+                const auto graella = act.empty() ? std::nullopt : mibase::lector::graellaDeLaBateria (act);
                 double fsN = fs;
                 auto petit = mibase::lector::redueix (mono.data(), mono.size(), fs, fsN);
+                std::vector<float>().swap (mono);
                 a = mibase::lector::analitza (petit.data(), petit.size(), fsN, [this, pesMescla] (float p)
                 {
-                    prog = pesMescla * (0.25f + 0.55f * p);
+                    prog = pesMescla * (0.7f + 0.3f * p);
                     return ! threadShouldExit();
-                });
-                // 1.52: la bateria, amb la xarxa entrenada sobre la cançó sencera (no cal la separació)
-                if (a.correcte && ! threadShouldExit())
-                    if (const auto& x = xarxa(); x.llesta())
-                    {
-                        fase = 2;
-                        const auto act = x.activacions (mono.data(), mono.size(), fs, [this, pesMescla] (float p)
-                        {
-                            prog = pesMescla * (0.8f + 0.2f * p);
-                            return ! threadShouldExit();
-                        });
-                        if (! act.empty()) res.bateria = mibase::lector::graellaDeCops (mibase::lector::copsXarxa (act), a);
-                        fase = 0;
-                    }
+                }, graella ? &*graella : nullptr);
+                res.graellaDeBateria = graella.has_value();
+                if (a.correcte && ! act.empty()) res.bateria = mibase::lector::graellaDeCops (mibase::lector::copsXarxa (act), a);
             }
             if (! a.correcte || ! separa || threadShouldExit()) return res;
             separa44 (estereo, fs, res);

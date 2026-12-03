@@ -388,3 +388,209 @@ namespace mibase::lector
         return r;
     }
 }
+
+namespace mibase::lector
+{
+    // ---- 1.54: la graella des de la bateria ----------------------------------------------------------------------------
+    namespace
+    {
+    // «plega»: 2 = només octaves; 4 = també salts de 3/4 i 4/3 (un ritme que el seguiment confon amb el contratemps)
+    std::optional<GraellaExterna> graellaAmbPlec (const std::vector<Activacio>& a, int plega, double& encaix)
+    {
+        const int T = (int) a.size();
+        if (T < 3000) return std::nullopt;   // menys de 30 s
+        const auto cops = copsXarxa (a);
+        if ((double) (cops[XBombo].size() + cops[XCaixa].size()) < 0.5 * T / 100.0) return std::nullopt;   // poca bateria
+
+        // L'envolupant: bombo i caixa sobretot (el charles a corxeres faria triar els contratemps)
+        std::vector<float> e ((size_t) T);
+        for (int t = 0; t < T; ++t)
+        {
+            const auto& v = a[(size_t) t];
+            e[(size_t) t] = v[XBombo] + v[XCaixa] + 0.2f * v[XCharles] + 0.3f * v[XToms] + 0.3f * v[XPlats];
+        }
+
+        // El període (en trames de 10 ms) cada segon: autocorrelació de 8 s, amb els harmònics (60–200 bpm)
+        const int salt = 100, fin = 800, lmin = 30, lmax = 100;
+        std::vector<double> per;
+        for (int c = 0; c < T; c += salt)
+        {
+            const int i0 = std::max (0, c - fin / 2), i1 = std::min (T, c + fin / 2), L = i1 - i0;
+            if (L < 200) { per.push_back (-1.0); continue; }
+            double m = 0.0;
+            for (int i = i0; i < i1; ++i) m += e[(size_t) i];
+            m /= L;
+            std::vector<double> s ((size_t) L);
+            double var = 0.0;
+            for (int i = 0; i < L; ++i) { s[(size_t) i] = e[(size_t) (i0 + i)] - m; var += s[(size_t) i] * s[(size_t) i]; }
+            if (std::sqrt (var / L) < 1e-3) { per.push_back (-1.0); continue; }
+            auto ac = [&] (int l)
+            {
+                if (l >= L) l = L - 1;
+                double r = 0.0;
+                for (int i = 0; i + l < L; ++i) r += s[(size_t) i] * s[(size_t) (i + l)];
+                return r / var;
+            };
+            int millor = lmin;
+            double mx = -1e9;
+            for (int l = lmin; l <= lmax; ++l)
+                if (const double sc = ac (l) + 0.5 * ac (2 * l) + 0.25 * ac (4 * l); sc > mx) { mx = sc; millor = l; }
+            per.push_back (millor);
+        }
+        {
+            // forats: interpolació; una sola octava per a tota la cançó; mediana
+            std::vector<int> bons;
+            for (int i = 0; i < (int) per.size(); ++i) if (per[(size_t) i] > 0) bons.push_back (i);
+            if (bons.size() < 10) return std::nullopt;
+            for (int i = 0; i < (int) per.size(); ++i)
+                if (per[(size_t) i] <= 0)
+                {
+                    auto it = std::lower_bound (bons.begin(), bons.end(), i);
+                    if (it == bons.begin()) per[(size_t) i] = per[(size_t) *it];
+                    else if (it == bons.end()) per[(size_t) i] = per[(size_t) bons.back()];
+                    else
+                    {
+                        const int b = *it, aa = *(it - 1);
+                        per[(size_t) i] = per[(size_t) aa] + (per[(size_t) b] - per[(size_t) aa]) * (i - aa) / (double) (b - aa);
+                    }
+                }
+            auto v = per;
+            std::nth_element (v.begin(), v.begin() + (long) v.size() / 2, v.end());
+            const double g = v[v.size() / 2];
+            for (auto& p : per)
+            {
+                if (plega == 2) { if (p > 1.45 * g) p /= 2.0; else if (p < 0.72 * g) p *= 2.0; continue; }
+                if (std::abs (std::log (p / g)) <= std::log (1.2)) continue;
+                double millor = p;
+                for (double f : { 1.0, 0.5, 2.0, 0.75, 4.0 / 3.0, 2.0 / 3.0, 1.5 })
+                    if (std::abs (std::log (p * f / g)) < std::abs (std::log (millor / g))) millor = p * f;
+                p = millor;
+            }
+            // la caixa ha de caure cada 2 temps (2 i 4)
+            std::vector<double> gaps;
+            for (size_t i = 1; i < cops[XCaixa].size(); ++i)
+                if (const double d = cops[XCaixa][i].first - cops[XCaixa][i - 1].first; d > 0.25 && d < 3.0) gaps.push_back (d * 100.0);
+            if (gaps.size() >= 8)
+            {
+                std::nth_element (gaps.begin(), gaps.begin() + (long) gaps.size() / 2, gaps.end());
+                const double ratio = gaps[gaps.size() / 2] / g;
+                if (ratio < 1.4) for (auto& p : per) p /= 2.0;
+                else if (ratio > 2.8) for (auto& p : per) p *= 2.0;
+            }
+            auto llis = per;
+            for (int i = 0; i < (int) per.size(); ++i)
+            {
+                std::vector<double> w;
+                for (int k = std::max (0, i - 5); k <= std::min ((int) per.size() - 1, i + 5); ++k) w.push_back (llis[(size_t) k]);
+                std::nth_element (w.begin(), w.begin() + (long) w.size() / 2, w.end());
+                per[(size_t) i] = w[w.size() / 2];
+            }
+        }
+        auto periode = [&] (int t)
+        {
+            const double x = (double) t / salt;
+            const int k = std::clamp ((int) x, 0, (int) per.size() - 1), k1 = std::min (k + 1, (int) per.size() - 1);
+            return per[(size_t) k] + (per[(size_t) k1] - per[(size_t) k]) * (x - k);
+        };
+
+        // Els temps: programació dinàmica (Ellis 2007) amb el període local
+        std::vector<double> punts (e.begin(), e.end());
+        std::vector<int> enrere ((size_t) T, -1);
+        for (int t = 0; t < T; ++t)
+        {
+            const double p = periode (t);
+            const int lo = std::max (0, (int) (t - 2.0 * p)), hi = (int) (t - p / 2.0);
+            double mx = -1e18;
+            int arg = -1;
+            for (int q = lo; q < hi; ++q)
+            {
+                const double l = std::log ((t - q) / p);
+                if (const double v = punts[(size_t) q] - 100.0 * l * l; v > mx) { mx = v; arg = q; }
+            }
+            if (arg >= 0) { punts[(size_t) t] = e[(size_t) t] + mx; enrere[(size_t) t] = arg; }
+        }
+        std::vector<int> b;
+        {
+            const int ultim = (int) periode (T - 1);
+            int t = T - 1;
+            for (int q = std::max (0, T - ultim); q < T; ++q) if (punts[(size_t) q] > punts[(size_t) t]) t = q;
+            for (; t >= 0; t = enrere[(size_t) t]) b.push_back (t);
+            std::reverse (b.begin(), b.end());
+        }
+        const int n = (int) b.size();
+        if (n < 32) return std::nullopt;
+
+        // El primer temps del compàs: Viterbi (bombo a l'1, caixa al 2 i al 4; canviar de fase costa)
+        auto maxProp = [&] (int c, int t)
+        {
+            float m = 0.0f;
+            for (int k = std::max (0, t - 3); k <= std::min (T - 1, t + 3); ++k) m = std::max (m, a[(size_t) k][(size_t) c]);
+            return (double) m;
+        };
+        std::vector<std::array<double, 4>> D ((size_t) n);
+        std::vector<std::array<int, 4>> bk ((size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            const double K = maxProp (XBombo, b[(size_t) i]), S = maxProp (XCaixa, b[(size_t) i]);
+            const double em[4] = { K - S, S - 0.5 * K, 0.5 * K - S, S - 0.3 * K };
+            for (int p = 0; p < 4; ++p)
+            {
+                if (i == 0) { D[0][(size_t) p] = em[p]; continue; }
+                int arg = (p + 3) % 4;
+                double best = D[(size_t) i - 1][(size_t) arg];
+                for (int q = 0; q < 4; ++q)
+                    if (q != (p + 3) % 4 && D[(size_t) i - 1][(size_t) q] - 3.0 > best) { best = D[(size_t) i - 1][(size_t) q] - 3.0; arg = q; }
+                D[(size_t) i][(size_t) p] = best + em[p];
+                bk[(size_t) i][(size_t) p] = arg;
+            }
+        }
+        std::vector<int> pos ((size_t) n);
+        {
+            int p = 0;
+            for (int q = 1; q < 4; ++q) if (D[(size_t) n - 1][(size_t) q] > D[(size_t) n - 1][(size_t) p]) p = q;
+            for (int i = n - 1; i >= 0; --i) { pos[(size_t) i] = p; if (i > 0) p = bk[(size_t) i][(size_t) p]; }
+        }
+        std::vector<int> db;
+        for (int i = 0; i < n; ++i) if (pos[(size_t) i] == 0) db.push_back (i);
+        if (db.size() < 8) return std::nullopt;
+
+        // Compassos sempre de 4 temps: un compàs més curt o més llarg (un canvi de fase) es reparteix en 4 temps iguals
+        GraellaExterna r;
+        auto seg = [&] (int i) { return b[(size_t) i] / 100.0; };
+        for (int i = 0; i < db[0]; ++i) r.temps.push_back (seg (i));
+        r.fase = db[0] % 4;   // els temps de davant (intro sense bateria) també fan compassos, de 4 en 4 cap enrere
+        for (size_t k = 0; k + 1 < db.size(); ++k)
+        {
+            const int i0 = db[k], i1 = db[k + 1];
+            if (i1 - i0 == 4) for (int i = i0; i < i1; ++i) r.temps.push_back (seg (i));
+            else for (int j = 0; j < 4; ++j) r.temps.push_back (seg (i0) + (seg (i1) - seg (i0)) * j / 4.0);
+        }
+        for (int i = db.back(); i < n; ++i) r.temps.push_back (seg (i));
+        if (r.temps.size() < 16) return std::nullopt;
+        // com de bé encaixa: bombo a l'1, caixa al 2 i al 4 (i no a l'1 ni al 3), als compassos amb bateria
+        double suma = 0.0;
+        int quants = 0;
+        for (size_t k = 0; k < db.size(); ++k)
+        {
+            const int d = db[k];
+            if (d + 4 >= n) break;
+            float mx = 0.0f;
+            for (int t = b[(size_t) d]; t < b[(size_t) d + 4]; ++t) mx = std::max ({ mx, a[(size_t) t][XBombo], a[(size_t) t][XCaixa] });
+            if (mx < 0.3f) continue;
+            suma += maxProp (XBombo, b[(size_t) d]) + maxProp (XCaixa, b[(size_t) d + 1]) + maxProp (XCaixa, b[(size_t) d + 3])
+                    - maxProp (XCaixa, b[(size_t) d]) - maxProp (XCaixa, b[(size_t) d + 2]);
+            ++quants;
+        }
+        encaix = quants > 0 ? suma / quants : -1e9;
+        return r;
+    }
+    }
+
+    std::optional<GraellaExterna> graellaDeLaBateria (const std::vector<Activacio>& a)
+    {
+        double p2 = -1e9, p4 = -1e9;
+        auto g2 = graellaAmbPlec (a, 2, p2);
+        auto g4 = graellaAmbPlec (a, 4, p4);
+        return p4 > p2 ? g4 : g2;
+    }
+}

@@ -4,6 +4,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 #include <vector>
 
 /** 1.52: la bateria amb una xarxa entrenada (ADTOF, de Zehren, Alunno i Bientinesi; port a PyTorch de X. Riley).
@@ -36,6 +37,10 @@ namespace mibase::lector
 
     /** Els cops de cada classe (segons), amb la mateixa tria de pics que l'original (llindars per classe). */
     std::array<std::vector<std::pair<double, float>>, numClassesXarxa> copsXarxa (const std::vector<Activacio>& a);
+
+    /** 1.54: els temps i el primer temps de cada compàs a partir de la bateria (el tempo pot anar canviant: una cançó que
+        accelera). Bombo a l'1, caixa al 2 i al 4. nullopt si no hi ha prou bateria (llavors, la graella del Lector). */
+    std::optional<GraellaExterna> graellaDeLaBateria (const std::vector<Activacio>& a);
 
     /** Els cops posats a la graella de setzenes dels compassos de l'anàlisi. */
     std::vector<Graella> graellaDeCops (const std::array<std::vector<std::pair<double, float>>, numClassesXarxa>& cops, const Analisi& a);

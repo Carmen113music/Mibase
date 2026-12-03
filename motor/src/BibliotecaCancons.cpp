@@ -362,6 +362,21 @@ namespace mibase::cancons
             for (auto& c : a.acords) f.acords.push_back ({ c.compas, c.durada, c.arrel, c.menor, c.seguretat, c.baix });
         }
         if (! f.seccionsCorregides) f.seccions = a.seccions;
+        else if (f.compassos.size() >= 2 && ! a.temps.empty())
+        {
+            // 1.54: les parts corregides a mà es reubiquen pel temps (si la graella nova té els compassos en altres llocs)
+            const auto nous = iniciCompassos (a);
+            auto aCompas = [&] (int k)
+            {
+                const double t = k < (int) f.compassos.size() ? f.compassos[(size_t) std::max (0, k)] : f.compassos.back();
+                int millor = 0;
+                for (int j = 1; j < (int) nous.size(); ++j) if (std::abs (nous[(size_t) j] - t) < std::abs (nous[(size_t) millor] - t)) millor = j;
+                return millor;
+            };
+            for (auto& sc : f.seccions) { sc.compasIni = aCompas (sc.compasIni); sc.compasFi = aCompas (sc.compasFi); }
+            f.seccions.erase (std::remove_if (f.seccions.begin(), f.seccions.end(), [] (const lector::Seccio& sc) { return sc.compasFi <= sc.compasIni; }),
+                              f.seccions.end());
+        }
         f.compassos = iniciCompassos (a);
         reescriuGraus (f);
     }
