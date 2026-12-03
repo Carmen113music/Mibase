@@ -682,6 +682,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.52.0** — **Bateria amb una xarxa entrenada (ADTOF)**: el Lector transcriu la bateria a partir de la cançó sencera amb un model après de més de 100 hores de cançons reals. Ja no depèn de la separació d'instruments i surt a tota la cançó. Hi ha 5 carrils: bombo, caixa, charles, plats i **toms**, i l'«Escolta» també fa sonar els toms. Per aprofitar-ho, torna a analitzar els discs. (Pesos: CC BY-NC-SA 4.0, ús personal; vegeu `motor/dades/LLEGEIX.md`.) També s'arregla el quadre de suggeriments d'etiquetes, que sortia buit i tapava el tempo.
 - **1.51.0** — Bateria centrada en **bombo, caixa i charles**: els plats de remat (crash) ja no s'apunten. Els cops aguts llargs que es repeteixen (ride, charles obert) compten com a charles. A l'«Escolta», els plats no sonen i el charles és curt i fluix. Nou botó **«Desa la bateria»** a la fitxa: torna a separar la cançó i deixa a l'escriptori, a la carpeta «Mibase bateria», la bateria sola (.wav) i el que n'ha tret el Lector (.txt), per poder ajustar el detector amb exemples reals.
 - **1.50.0** — Song Creator: **botó «Biblioteca»** (a baix, al Lector):
   - **Còpies de seguretat**: tries una carpeta (pendrive, Google Drive, OneDrive…) i cada dia que facis servir el Song Creator s'hi deixa una còpia sola («Mibase biblioteca AAAA-MM-DD.json», se'n guarden 10). També hi ha «Fes una còpia ara» i «Recupera una còpia».

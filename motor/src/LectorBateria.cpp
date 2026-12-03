@@ -8,7 +8,7 @@ namespace mibase::lector
 {
     const char* nomCarril (int c)
     {
-        static const char* n[numCarrils] = { "Bombo", "Caixa", "Charles", "Plats" };
+        static const char* n[numCarrils] = { "Bombo", "Caixa", "Charles", "Plats", "Toms" };
         return c >= 0 && c < numCarrils ? n[c] : "";
     }
 

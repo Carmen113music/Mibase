@@ -10,6 +10,8 @@
 #include <mibase/EscoltaPart.h>
 #include <mibase/LectorBaix.h>
 #include <mibase/LectorBateria.h>
+#include <mibase/XarxaBateria.h>
+#include "BinaryData.h"
 #include <mibase/LectorCancons.h>
 #include <mibase/MixAssistant.h>
 
@@ -185,12 +187,24 @@ namespace
                 for (int i = 0; i < (int) llarg; ++i) mono[(size_t) i] = 0.5f * (estereo.getSample (0, i) + estereo.getSample (1, i));
                 double fsN = fs;
                 auto petit = mibase::lector::redueix (mono.data(), mono.size(), fs, fsN);
-                std::vector<float>().swap (mono);
                 a = mibase::lector::analitza (petit.data(), petit.size(), fsN, [this, pesMescla] (float p)
                 {
-                    prog = pesMescla * (0.25f + 0.75f * p);
+                    prog = pesMescla * (0.25f + 0.55f * p);
                     return ! threadShouldExit();
                 });
+                // 1.52: la bateria, amb la xarxa entrenada sobre la cançó sencera (no cal la separació)
+                if (a.correcte && ! threadShouldExit())
+                    if (const auto& x = xarxa(); x.llesta())
+                    {
+                        fase = 2;
+                        const auto act = x.activacions (mono.data(), mono.size(), fs, [this, pesMescla] (float p)
+                        {
+                            prog = pesMescla * (0.8f + 0.2f * p);
+                            return ! threadShouldExit();
+                        });
+                        if (! act.empty()) res.bateria = mibase::lector::graellaDeCops (mibase::lector::copsXarxa (act), a);
+                        fase = 0;
+                    }
             }
             if (! a.correcte || ! separa || threadShouldExit()) return res;
             separa44 (estereo, fs, res);
@@ -339,11 +353,15 @@ namespace
             const auto origen = mibase::lector::origenDeCompassos (a, trossos);
             {
                 const auto bat = recolloca ("drums.f32");
-                res.bateria = mibase::lector::transcriuBateria (bat.data(), bat.size(), fsS, a);
+                // si la xarxa no ha pogut (sense pesos), el detector d'abans sobre la bateria separada
+                if (res.bateria.empty())
+                {
+                    res.bateria = mibase::lector::transcriuBateria (bat.data(), bat.size(), fsS, a);
+                    mibase::lector::ompleDesDelOrigen (res.bateria, origen, mibase::lector::Graella {});
+                }
                 bool diag = false;
                 { const juce::ScopedLock l (cs); diag = desaBat.erase (actual) > 0; }
                 if (diag) escriuDiagnosi (bat, fsS, a, res.bateria);
-                mibase::lector::ompleDesDelOrigen (res.bateria, origen, mibase::lector::Graella {});
             }
             if (dir.getChildFile ("bass.f32").existsAsFile())
             {
@@ -373,6 +391,16 @@ namespace
         std::set<std::string> desaBat;   // 1.51: de quines cançons s'ha de desar la bateria separada (diagnosi)
 
     public:
+        static const mibase::lector::XarxaBateria& xarxa()
+        {
+            static const mibase::lector::XarxaBateria x = []
+            {
+                mibase::lector::XarxaBateria n;
+                n.carrega (BinaryData::adtof_bateria_bin, (size_t) BinaryData::adtof_bateria_binSize);
+                return n;
+            }();
+            return x;
+        }
         static juce::File carpetaDiagnosi() { return juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile ("Mibase bateria"); }
         void desaBateria (const std::string& f)
         {
@@ -679,6 +707,7 @@ public:
     std::function<void (const std::string&)> onTria;
     SuggerimentsEtiqueta() { setWantsKeyboardFocus (false); setMouseClickGrabsKeyboardFocus (false); setInterceptsMouseClicks (true, false); }
     void mostra (std::vector<std::string> v) { llista = std::move (v); setVisible (! llista.empty()); repaint(); }
+    void visibilityChanged() override { if (isVisible() && llista.empty()) setVisible (false); }
     void paint (juce::Graphics& g) override
     {
         zones.clear();
@@ -966,7 +995,7 @@ public:
                 g.drawText (noms[k], zXips[k], juce::Justification::centred, false);
             }
         }
-        const juce::Colour colors[mibase::lector::numCarrils] = { tema::accent, tema::guitarra, tema::veu, tema::sinte };
+        const juce::Colour colors[mibase::lector::numCarrils] = { tema::accent, tema::guitarra, tema::veu, tema::sinte, tema::bateria };
         std::set<std::string> vistesB;
         for (auto& sc : f->seccions)
         {
@@ -991,7 +1020,7 @@ public:
             g.drawText (S (sc.nom), fila.removeFromLeft (86), juce::Justification::centredLeft, true);
             auto dibuixaCompas = [&] (const mibase::lector::Graella& gr, juce::Rectangle<int> z)
             {
-                const float cw = (float) z.getWidth() / 16.0f, ch = 4.0f;
+                const float cw = (float) z.getWidth() / 16.0f, ch = 16.0f / (float) mibase::lector::numCarrils;
                 for (int pas = 0; pas < 16; pas += 4)
                 {
                     g.setColour (juce::Colour (0xff121216));
@@ -1143,6 +1172,7 @@ private:
     {
         // 1.50: proposa les etiquetes que ja fas servir (sense accents ni majúscules)
         if (&e != &edEtiquetes || ! biblioteca) return;
+        if (! edEtiquetes.hasKeyboardFocus (true)) { suggeriments.setVisible (false); return; }   // canvi de cançó, no s'escriu
         const auto text = e.getText();
         const int tall = juce::jmax (text.lastIndexOfChar (' '), text.lastIndexOfChar (','));
         const auto ara = text.substring (tall + 1).trimCharactersAtStart ("#");
@@ -2159,7 +2189,8 @@ private:
         auto* f = bib.busca (fitxer);
         if (f == nullptr || ! f->origen.empty()) return;   // s'ha tret el disc mentrestant (o és importada: no es toca)
         mibase::cancons::aplicaAnalisi (*f, r.analisi);
-        if (r.separada) { mibase::cancons::aplicaBateria (*f, r.bateria); mibase::cancons::aplicaBaix (*f, r.baix); mibase::cancons::aplicaVeu (*f, r.veu); }
+        if (r.separada) { mibase::cancons::aplicaBaix (*f, r.baix); mibase::cancons::aplicaVeu (*f, r.veu); }
+        if (! r.bateria.empty()) mibase::cancons::aplicaBateria (*f, r.bateria);   // 1.52: també sense separar (xarxa)
         if (r.dispositiu.isNotEmpty())
         {
             darrerDispositiu = r.dispositiu + " \xc2\xb7 "_ca + juce::String (r.segons, 1).replaceCharacter ('.', ',') + " s";

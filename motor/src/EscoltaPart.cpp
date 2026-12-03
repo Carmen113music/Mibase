@@ -74,13 +74,13 @@ namespace mibase::cancons
         m->L.assign ((size_t) std::ceil ((llarg + 1.5) * fs), 0.0f);
         m->R = m->L;
 
-        static const char* sons[lector::numCarrils] = { "intern:kick", "intern:snare", "intern:hihat", "intern:crash" };
-        static const float pans[lector::numCarrils] = { 0.0f, 0.0f, 0.25f, -0.3f };
-        // 1.51: bombo, caixa i charles; els plats no sonen. El charles, curt i fluix (que no ho tapi tot).
-        static const float guanys[lector::numCarrils] = { 0.85f, 0.7f, 0.22f, 0.0f };
+        static const char* sons[lector::numCarrils] = { "intern:kick", "intern:snare", "intern:hihat", "intern:crash", "intern:tom-mig" };
+        static const float pans[lector::numCarrils] = { 0.0f, 0.0f, 0.25f, -0.3f, -0.15f };
+        // 1.51: el charles, curt i fluix (que no ho tapi tot). 1.52: toms; els plats, fluixos
+        static const float guanys[lector::numCarrils] = { 0.85f, 0.7f, 0.22f, 0.15f, 0.6f };
         std::shared_ptr<const bateria::Mostra> mostres[lector::numCarrils];
         if (hiHaBat)
-            for (int c = 0; c < lector::Plat; ++c) mostres[c] = bateria::mostraInterna (sons[c], fs);
+            for (int c = 0; c < lector::numCarrils; ++c) mostres[c] = bateria::mostraInterna (sons[c], fs);
         if (mostres[lector::Charles] != nullptr)
         {
             auto curt = std::make_shared<bateria::Mostra> (*mostres[lector::Charles]);

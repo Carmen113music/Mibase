@@ -482,9 +482,11 @@ namespace mibase::cancons
         }
         bool descodifica (const std::string& s, lector::Graella& g)
         {
-            if (s.size() != (size_t) lector::numCarrils * 32) return false;
+            // 1.52: 5 carrils (amb toms); les fitxes d'abans en tenen 4
+            if (s.size() != (size_t) lector::numCarrils * 32 && s.size() != (size_t) lector::Toms * 32) return false;
             auto val = [] (char c) { return c >= '0' && c <= '9' ? c - '0' : (c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1); };
-            for (int c = 0; c < lector::numCarrils; ++c)
+            g = {};
+            for (int c = 0; c < (int) (s.size() / 32); ++c)
                 for (int i = 0; i < 16; ++i)
                 {
                     const int a = val (s[(size_t) (c * 32 + i * 2)]), b = val (s[(size_t) (c * 32 + i * 2 + 1)]);
