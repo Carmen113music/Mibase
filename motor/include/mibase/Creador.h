@@ -6,6 +6,9 @@
 // demanades, les revisades i les de referència, i el que en Roger ha marcat a la fitxa d'estil.
 
 #include "mibase/BibliotecaCancons.h"
+#include "mibase/Bateria.h"
+#include <array>
+#include <memory>
 
 #include <map>
 #include <random>
@@ -39,6 +42,19 @@ namespace mibase::creador
     /** El pes de cada cançó per a la petició (0 = no compta). */
     std::vector<double> pesos (const cancons::Biblioteca& b, const Peticio& p);
 
+    /** 1.57: el ritme d'una part: un compàs de bateria i de baix d'una cançó de la biblioteca (de la mateixa part i d'un
+        tempo semblant). El baix es desa en semitons sobre l'arrel de l'acord, perquè segueixi els acords nous. */
+    struct Ritme
+    {
+        bool hiHa = false;
+        lector::Graella bateria {};
+        std::array<int8_t, 16> baix;           // semitons sobre l'arrel (-128 = res)
+        std::array<uint8_t, 16> atacBaix {};
+        std::string origen;                    // «Gun (Soundgarden), Tornada»
+        bool cadenat = false;
+        Ritme() { baix.fill (-128); }
+    };
+
     struct Part
     {
         std::string nom;
@@ -46,6 +62,7 @@ namespace mibase::creador
         std::vector<std::string> graus;          // «vi IV I V»
         std::vector<std::string> acords;         // els mateixos, en la tonalitat triada
         bool cadenat = false;                    // el dau no la toca
+        Ritme ritme;                             // 1.57
     };
 
     struct Proposta
@@ -69,8 +86,18 @@ namespace mibase::creador
     /** Torna a escriure els acords de totes les parts en la tonalitat de la proposta (després de canviar-la). */
     void reescriuAcords (Proposta& r);
 
+    /** 1.57: un altre ritme (bateria i baix) per a les parts que es diuen com la «part» (si no tenen cadenat). */
+    void dauRitme (Proposta& r, size_t part, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar);
+    /** L'arrel (0..11) i si és menor d'un grau («bVII», «vi») en una tonalitat. false si no s'entén. */
+    bool arrelDeGrau (const std::string& grau, int to, int& arrel, bool& menorAcord);
+    /** Els graus que es poden triar per canviar un acord a mà: primer els de la tonalitat, després la resta. */
+    std::vector<std::string> grausPerTriar (bool tonMenor);
+
     /** «bVII» en Re major → «C». Buit si no s'entén. */
     std::string acordDeGrau (const std::string& grau, int to, bool tonMenor);
     /** Els noms de les parts que es poden afegir a l'estructura. */
     const std::vector<std::string>& nomsDeParts();
+
+    /** 1.57: la proposta sonant (bateria, baix i acords), estèreo a «fs». «part» = -1: tota la cançó; si no, només aquesta. */
+    std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs);
 }

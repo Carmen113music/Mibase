@@ -1572,6 +1572,7 @@ public:
 
         addChildComponent (crear);
         crear.onMissatge = [this] (const juce::String& t) { missatge = t; repaint(); };
+        crear.onEscolta = [this] (std::shared_ptr<const mibase::bateria::Mostra> m) { if (escolta) escolta (std::move (m)); };   // 1.57
         // ---- Estils ----
         modelEstils.files = [this] { return (int) bib.estils.size(); };
         modelEstils.pinta = [this] (int r, juce::Graphics& g, int w, int h, bool sel) { pintaEstil (r, g, w, h, sel); };

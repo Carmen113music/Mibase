@@ -1,4 +1,6 @@
 #include "mibase/Creador.h"
+#include "mibase/EscoltaPart.h"
+#include "mibase/LectorBaix.h"
 
 #include <algorithm>
 #include <cmath>
@@ -512,6 +514,13 @@ namespace mibase::creador
             fetes[pt.nom] = r.parts[i].graus;
         }
         reescriuAcords (r);
+        // 1.57: el ritme de cada part (els que tenien cadenat, de la proposta d'abans, es queden)
+        std::map<std::string, Ritme> ritmes;
+        if (abans != nullptr) for (auto& pt : abans->parts) if (pt.ritme.cadenat && pt.ritme.hiHa) ritmes.emplace (pt.nom, pt.ritme);
+        for (auto& pt : r.parts) if (auto it = ritmes.find (pt.nom); it != ritmes.end()) pt.ritme = it->second;
+        std::set<std::string> fets;
+        for (size_t i = 0; i < r.parts.size(); ++i)
+            if (! r.parts[i].ritme.cadenat && fets.insert (r.parts[i].nom).second) dauRitme (r, i, b, p, atzar);
         return r;
     }
 
@@ -540,5 +549,190 @@ namespace mibase::creador
     {
         static const std::vector<std::string> n = { "Intro", "Estrofa", "Pont", "Tornada", "C", "Solo", "Interludi", "Final" };
         return n;
+    }
+}
+
+// ---- 1.57: el ritme de cada part i la proposta sonant ------------------------------------------------------------------
+namespace mibase::creador
+{
+    bool arrelDeGrau (const std::string& grau, int to, int& arrel, bool& menorAcord)
+    {
+        size_t i = 0;
+        int alt = 0;
+        while (i < grau.size() && (grau[i] == 'b' || grau[i] == '#')) { alt += grau[i] == 'b' ? -1 : 1; ++i; }
+        static const char* romans[7] = { "VII", "VI", "IV", "V", "III", "II", "I" };
+        static const int index[7] = { 6, 5, 3, 4, 2, 1, 0 };
+        static const int semitons[7] = { 0, 2, 4, 5, 7, 9, 11 };
+        const std::string resta = grau.substr (i);
+        if (resta.empty()) return false;
+        std::string maj;
+        for (char c : resta) maj.push_back ((char) std::toupper ((unsigned char) c));
+        for (int k = 0; k < 7; ++k)
+        {
+            const std::string rm = romans[k];
+            if (maj.compare (0, rm.size(), rm) != 0) continue;
+            menorAcord = std::islower ((unsigned char) resta[0]) != 0;
+            arrel = ((to + semitons[index[k]] + alt) % 12 + 12) % 12;
+            return true;
+        }
+        return false;
+    }
+
+    std::vector<std::string> grausPerTriar (bool tonMenor)
+    {
+        static const std::vector<std::string> major = { "I", "ii", "iii", "IV", "V", "vi", "bVII", "II", "III", "bIII", "iv", "bVI", "v", "VI" };
+        static const std::vector<std::string> menor = { "i", "iv", "v", "bIII", "bVI", "bVII", "V", "IV", "ii", "I", "II", "bII", "III", "VI" };
+        return tonMenor ? menor : major;
+    }
+
+    void dauRitme (Proposta& r, size_t part, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar)
+    {
+        if (part >= r.parts.size() || r.parts[part].ritme.cadenat) return;
+        const auto nom = r.parts[part].nom;
+        const auto w = pesos (b, p);
+        struct Candidat { size_t canco; int compas; double pes; };
+        std::vector<Candidat> c;
+        for (int intent = 0; intent < 2 && c.empty(); ++intent)   // primer, de parts amb el mateix nom; si no n'hi ha, de qualsevol
+            for (size_t k = 0; k < b.cancons.size(); ++k)
+            {
+                const auto& f = b.cancons[k];
+                if (w[k] <= 0.0 || f.bateria.empty()) continue;
+                double d = 1e9;   // el tempo més proper (contant el doble i la meitat)
+                for (double x : { f.bpm, f.bpm * 2.0, f.bpm / 2.0 }) d = std::min (d, std::abs (x - r.bpm));
+                const double pesTempo = std::exp (-d / 12.0);
+                for (auto& s : f.seccions)
+                {
+                    if (intent == 0 && s.nom != nom) continue;
+                    // el compàs de bateria que més es repeteix a la part (el groove, no els redobles)
+                    std::map<std::string, std::pair<int, int>> vist;
+                    for (int m = s.compasIni; m < s.compasFi && m < (int) f.bateria.size(); ++m)
+                    {
+                        const auto& g = f.bateria[(size_t) m];
+                        std::string clau;
+                        int cops = 0;
+                        for (auto& carril : g) for (auto v : carril) { clau.push_back (v > 0 ? 'x' : '.'); cops += v > 0; }
+                        if (cops < 3) continue;
+                        auto& e = vist[clau];
+                        if (e.first++ == 0) e.second = m;
+                    }
+                    int millor = -1, mx = 0;
+                    for (auto& [k2, e] : vist) if (e.first > mx) { mx = e.first; millor = e.second; }
+                    if (millor >= 0) c.push_back ({ k, millor, w[k] * pesTempo * (1.0 + 0.1 * mx) });
+                }
+            }
+        Ritme rt;
+        if (! c.empty())
+        {
+            std::vector<double> pw;
+            for (auto& x : c) pw.push_back (x.pes);
+            const auto& tria = c[(size_t) std::discrete_distribution<size_t> (pw.begin(), pw.end()) (atzar)];
+            const auto& f = b.cancons[tria.canco];
+            rt.hiHa = true;
+            rt.bateria = f.bateria[(size_t) tria.compas];
+            if (tria.compas < (int) f.baix.size())
+            {
+                const auto& cb = f.baix[(size_t) tria.compas];
+                // l'arrel de l'acord d'aquell compàs (si no n'hi ha, la nota més greu del compàs)
+                int arrel = -1;
+                for (auto& a : f.acords) if (tria.compas + 0.01 >= a.compas && tria.compas + 0.01 < a.compas + a.durada) { arrel = a.arrel; break; }
+                int greu = 127;
+                for (auto n : cb.nota) if (n >= 0) greu = std::min (greu, (int) n);
+                if (greu < 127)
+                {
+                    if (arrel < 0) arrel = greu % 12;
+                    int base = greu - (((greu - arrel) % 12) + 12) % 12;   // l'arrel per sota de la nota més greu
+                    for (int s = 0; s < 16; ++s)
+                        if (cb.nota[(size_t) s] >= 0)
+                        {
+                            rt.baix[(size_t) s] = (int8_t) std::clamp (cb.nota[(size_t) s] - base, -24, 36);
+                            rt.atacBaix[(size_t) s] = cb.atac[(size_t) s];
+                        }
+                }
+            }
+            std::string sec;
+            for (auto& s : f.seccions) if (tria.compas >= s.compasIni && tria.compas < s.compasFi) sec = s.nom;
+            rt.origen = (f.meta.titol.empty() ? std::string ("?") : f.meta.titol) + (f.meta.grup.empty() ? "" : " (" + f.meta.grup + ")") + (sec.empty() ? "" : ", " + sec);
+        }
+        for (auto& pt : r.parts) if (pt.nom == nom && ! pt.ritme.cadenat) pt.ritme = rt;
+    }
+
+    namespace
+    {
+        void notaPad (bateria::Mostra& m, int nota, double t0, double t1, float guany)
+        {
+            const double fr = 440.0 * std::pow (2.0, (nota - 69) / 12.0), pas = 2.0 * 3.14159265358979 * fr / m.fs;
+            const auto i0 = (long long) std::llround (t0 * m.fs), n = (long long) std::llround ((t1 - t0 + 0.15) * m.fs);
+            double fase = 0.0;
+            for (long long j = 0; j < n; ++j)
+            {
+                const long long i = i0 + j;
+                if (i < 0) continue;
+                if (i >= (long long) m.L.size()) break;
+                const double t = (double) j / m.fs, d = t1 - t0;
+                double env = std::min (1.0, t / 0.04) * (t > d ? std::max (0.0, 1.0 - (t - d) / 0.15) : 1.0) * (0.75 + 0.25 * std::exp (-t * 3.0));
+                const double s = std::sin (fase) + 0.25 * std::sin (2.0 * fase) + 0.1 * std::sin (3.0 * fase);
+                const float v = (float) (guany * env * s);
+                m.L[(size_t) i] += v;
+                m.R[(size_t) i] += v;
+                fase += pas;
+            }
+        }
+    }
+
+    std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs)
+    {
+        if (r.parts.empty() || fs <= 0.0 || r.bpm <= 0.0) return nullptr;
+        const int p0 = part < 0 ? 0 : part, p1 = part < 0 ? (int) r.parts.size() : std::min (part + 1, (int) r.parts.size());
+        if (p0 >= p1) return nullptr;
+        // una «fitxa» de mentida amb els compassos de la proposta, per fer sonar bateria i baix com l'Escolta
+        cancons::Fitxa f;
+        f.bpm = r.bpm;
+        std::vector<std::pair<int, bool>> acordPerCompas;   // arrel, menor
+        for (int i = p0; i < p1; ++i)
+        {
+            const auto& pt = r.parts[(size_t) i];
+            for (int k = 0; k < pt.compassos; ++k)
+            {
+                int arrel = r.to;
+                bool men = r.menor;
+                if (! pt.graus.empty()) arrelDeGrau (pt.graus[(size_t) k % pt.graus.size()], r.to, arrel, men);
+                acordPerCompas.push_back ({ arrel, men });
+                f.bateria.push_back (pt.ritme.hiHa ? pt.ritme.bateria : lector::Graella {});
+                lector::CompasBaix cb;
+                if (pt.ritme.hiHa)
+                {
+                    const int base = 28 + ((arrel - 4) % 12 + 12) % 12;   // l'arrel entre E1 i D#2
+                    for (int s = 0; s < 16; ++s)
+                        if (pt.ritme.baix[(size_t) s] != -128)
+                        {
+                            cb.nota[(size_t) s] = (int8_t) std::clamp (base + pt.ritme.baix[(size_t) s], 24, 60);
+                            cb.atac[(size_t) s] = pt.ritme.atacBaix[(size_t) s];
+                        }
+                }
+                f.baix.push_back (cb);
+            }
+        }
+        const int n = (int) acordPerCompas.size();
+        const double compas = 240.0 / r.bpm;
+        for (int k = 0; k <= n; ++k) f.compassos.push_back (k * compas);
+        auto m = cancons::sonaPart (f, 0, n, fs, true, true);
+        if (m == nullptr)
+        {
+            m = std::make_shared<bateria::Mostra>();
+            m->fs = fs;
+            m->L.assign ((size_t) std::ceil ((n * compas + 1.5) * fs), 0.0f);
+            m->R = m->L;
+        }
+        // els acords: un so suau, a la zona del mig
+        for (int k = 0; k < n; ++k)
+        {
+            const auto [arrel, men] = acordPerCompas[(size_t) k];
+            const int base = 52 + ((arrel - 4) % 12 + 12) % 12;   // arrel entre E3 i D#4
+            for (int iv : { 0, men ? 3 : 4, 7 }) notaPad (*m, base + iv, k * compas, (k + 1) * compas - 0.02, 0.07f);
+        }
+        float pic = 0.0f;
+        for (size_t i = 0; i < m->L.size(); ++i) pic = std::max ({ pic, std::abs (m->L[i]), std::abs (m->R[i]) });
+        if (pic > 0.95f) for (size_t i = 0; i < m->L.size(); ++i) { m->L[i] *= 0.95f / pic; m->R[i] *= 0.95f / pic; }
+        return m;
     }
 }

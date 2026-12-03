@@ -9,10 +9,13 @@
 
 #include <mibase/Creador.h>
 
-class PanellCrear : public juce::Component
+class PanellCrear : public juce::Component, private juce::Timer
 {
 public:
     std::function<void (const juce::String&)> onMissatge;
+    // 1.57: fa sonar un so pel servei d'àudio (nullptr atura)
+    std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> onEscolta;
+    ~PanellCrear() override { atura(); }
 
     explicit PanellCrear (Biblioteca& b) : bib (b), atzar (std::random_device {}())
     {
@@ -22,7 +25,7 @@ public:
         frase.setTextToShowWhenEmpty ("Descriu la cançó: «una cançó rollo indie español, força canyera, que soni a himne d'estadi, però amb una intro íntima de piano i veus»"_ca, tema::suau);
         frase.onReturnKey = [this] { interpreta(); };
         addAndMakeVisible (frase);
-        for (auto* bt : { &btInterpreta, &btEstil, &btAfegeixEtiqueta, &btProposa, &btDauTon, &btCadTon, &btCadTempo, &btDauEstructura, &btCadEstructura })
+        for (auto* bt : { &btInterpreta, &btEstil, &btAfegeixEtiqueta, &btProposa, &btDauTon, &btCadTon, &btCadTempo, &btDauEstructura, &btCadEstructura, &btEscolta })
         {
             bt->setMidaText (12.5f);
             addAndMakeVisible (bt);
@@ -44,6 +47,8 @@ public:
             refesFiles();
         };
         btCadEstructura.onClick = [this] { proposta.cadenatEstructura = ! proposta.cadenatEstructura; actualitzaCadenats(); };
+        btEscolta.setTooltip ("Escolta la proposta: bateria, baix i acords"_ca);
+        btEscolta.onClick = [this] { escolta (-1); };
 
         tempo.setSliderStyle (juce::Slider::LinearHorizontal);
         tempo.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -159,24 +164,42 @@ public:
             g.setColour (tema::textMig);
             if (r.getWidth() > 14) g.drawText (juce::String (p.compassos), r.reduced (4, 3).toNearestInt(), juce::Justification::bottomLeft, true);
         }
-        titol ("Acords de cada part"_ca, zTitolAcords);
+        titol ("Acords i ritme de cada part (clica un acord per canviar-lo)"_ca, zTitolAcords);
+        zonesAcord.clear();
         for (auto& fa : filesAcords)
         {
             if (fa.part >= proposta.parts.size()) continue;
             const auto& p = proposta.parts[fa.part];
             g.setColour (colorPart (p.nom));
             g.fillRoundedRectangle (fa.z.withWidth (4).toFloat().reduced (0.0f, 5.0f), 1.5f);
+            const auto l1 = fa.z.withHeight (30);
             g.setColour (tema::text);
             g.setFont (dibuix::lletra (13.0f, true));
-            g.drawText (S (p.nom), fa.z.withTrimmedLeft (12).withWidth (90), juce::Justification::centredLeft, true);
-            juce::String a, gr;
-            for (auto& x : p.acords) a += (a.isEmpty() ? "" : "  ") + S (x);
+            g.drawText (S (p.nom), l1.withTrimmedLeft (42).withWidth (90), juce::Justification::centredLeft, true);
+            juce::String gr;
             for (auto& x : p.graus) gr += (gr.isEmpty() ? "" : " ") + S (x);
+            // 1.57: cada acord es pot clicar per canviar-lo
             g.setFont (dibuix::lletra (14.0f, true));
-            g.drawText (a, fa.z.withTrimmedLeft (108).withTrimmedRight (80).withWidth (juce::jmin (300, fa.z.getWidth() - 190)), juce::Justification::centredLeft, true);
+            auto za = l1.withTrimmedLeft (138).withWidth (juce::jmin (300, fa.z.getWidth() - 220));
+            for (size_t j = 0; j < p.acords.size(); ++j)
+            {
+                const auto t = S (p.acords[j]);
+                const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), t)) + 4;
+                if (w > za.getWidth()) break;
+                const auto z = za.removeFromLeft (w);
+                za.removeFromLeft (8);
+                const bool sobre = z.contains (getMouseXYRelative());
+                g.setColour (sobre ? tema::accent : tema::text);
+                g.drawText (t, z, juce::Justification::centredLeft, false);
+                zonesAcord.push_back ({ z, fa.part, j });
+            }
             g.setColour (tema::accent);
             g.setFont (dibuix::lletra (12.0f));
-            g.drawText (gr, fa.z.withTrimmedLeft (420).withTrimmedRight (80), juce::Justification::centredLeft, true);
+            g.drawText (gr, l1.withTrimmedLeft (450).withTrimmedRight (80), juce::Justification::centredLeft, true);
+            g.setColour (tema::suau);
+            g.setFont (dibuix::lletra (11.5f));
+            g.drawText (p.ritme.hiHa ? "Ritme: "_ca + S (p.ritme.origen) : "Ritme: no n'hi ha cap a la biblioteca per a aquesta part"_ca,
+                        fa.z.withTrimmedTop (30).withTrimmedLeft (42).withTrimmedRight (70), juce::Justification::centredLeft, true);
         }
         if (! proposta.avis.empty())
         {
@@ -253,6 +276,9 @@ public:
         btCadEstructura.setBounds (tEstr.removeFromRight (30));
         tEstr.removeFromRight (4);
         btDauEstructura.setBounds (tEstr.removeFromRight (30));
+        tEstr.removeFromRight (10);
+        btEscolta.setBounds (tEstr.removeFromRight (btEscolta.ampladaIdeal()).withSizeKeepingCentre (btEscolta.ampladaIdeal(), 24));
+        btEscolta.setVisible (! proposta.parts.empty());
         zTitolEstructura = tEstr;
         d.removeFromTop (6);
         zEstructura = d.removeFromTop (56);
@@ -264,13 +290,15 @@ public:
         int y = zAcords.getY();
         for (auto& fa : filesAcords)
         {
-            fa.z = { zAcords.getX(), y, zAcords.getWidth(), 34 };
-            const bool visible = y + 34 <= zAcords.getBottom();
-            fa.dau->setBounds (fa.z.getRight() - 64, y + 3, 30, 28);
-            fa.cadenat->setBounds (fa.z.getRight() - 32, y + 3, 30, 28);
-            fa.dau->setVisible (visible);
-            fa.cadenat->setVisible (visible);
-            y += 36;
+            fa.z = { zAcords.getX(), y, zAcords.getWidth(), 52 };
+            const bool visible = y + 52 <= zAcords.getBottom();
+            fa.play->setBounds (fa.z.getX() + 10, y + 2, 28, 26);
+            fa.dau->setBounds (fa.z.getRight() - 64, y + 1, 30, 28);
+            fa.cadenat->setBounds (fa.z.getRight() - 32, y + 1, 30, 28);
+            fa.dauRitme->setBounds (fa.z.getRight() - 60, y + 30, 26, 22);
+            fa.cadRitme->setBounds (fa.z.getRight() - 30, y + 30, 26, 22);
+            for (auto* b : { fa.play.get(), fa.dau.get(), fa.cadenat.get(), fa.dauRitme.get(), fa.cadRitme.get() }) b->setVisible (visible);
+            y += 56;
         }
     }
 
@@ -279,10 +307,17 @@ public:
         int s = -1;
         for (size_t i = 0; i < blocs.size(); ++i) if (blocs[i].contains (e.getPosition())) s = (int) i;
         if (s != blocSobre) { blocSobre = s; repaint (zEstructura); }
+        bool acord = false;
+        for (auto& za : zonesAcord) acord = acord || za.z.contains (e.getPosition());
+        if (acord || sobreAcord) repaint (zAcords);
+        sobreAcord = acord;
+        setMouseCursor (acord || s >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     }
     void mouseExit (const juce::MouseEvent&) override { if (blocSobre >= 0) { blocSobre = -1; repaint (zEstructura); } }
     void mouseUp (const juce::MouseEvent& e) override
     {
+        for (auto& za : zonesAcord)
+            if (za.z.contains (e.getPosition())) { menuAcord (za.part, za.j); return; }
         for (size_t i = 0; i < blocs.size(); ++i)
             if (blocs[i].contains (e.getPosition())) { menuPart (i); return; }
     }
@@ -417,6 +452,7 @@ private:
     // ---- Proposta ----
     void proposaTot()
     {
+        atura();
         proposta = mibase::creador::proposa (bib, peticio, atzar, proposta.parts.empty() ? nullptr : &proposta);
         refesFiles();
         actualitzaCadenats();
@@ -434,6 +470,89 @@ private:
             else { mibase::creador::dauAcords (proposta, i, bib, peticio, atzar); fetes[p.nom] = proposta.parts[i].graus; }
         }
         mibase::creador::reescriuAcords (proposta);
+        // 1.57: i el ritme de les parts que no en tenen (una part nova o reanomenada)
+        for (size_t i = 0; i < proposta.parts.size(); ++i)
+            if (! proposta.parts[i].ritme.hiHa)
+            {
+                bool copiat = false;
+                for (auto& q : proposta.parts) if (q.nom == proposta.parts[i].nom && q.ritme.hiHa) { proposta.parts[i].ritme = q.ritme; copiat = true; break; }
+                if (! copiat) mibase::creador::dauRitme (proposta, i, bib, peticio, atzar);
+            }
+    }
+
+    // ---- 1.57: escoltar la proposta ----
+    void escolta (int part)
+    {
+        if (sonant != -2 && sonant == part) { atura(); return; }
+        atura();
+        if (proposta.parts.empty() || ! onEscolta) return;
+        // el so es prepara en segon pla (una cançó sencera pot trigar un segon)
+        sonant = part;
+        fins = 0;
+        const int gen = ++generacio;
+        actualitzaPlay();
+        if (onMissatge) onMissatge ("Preparant el so..."_ca);
+        juce::Thread::launch ([sp = juce::Component::SafePointer<PanellCrear> (this), copia = proposta, part, gen]
+        {
+            std::shared_ptr<const mibase::bateria::Mostra> m = mibase::creador::sonaProposta (copia, part, 44100.0);
+            juce::MessageManager::callAsync ([sp, m, part, gen, nom = part >= 0 && part < (int) copia.parts.size() ? copia.parts[(size_t) part].nom : std::string()]
+            {
+                if (sp == nullptr || sp->generacio != gen || sp->sonant != part) return;
+                if (m == nullptr || ! sp->onEscolta) { sp->atura(); return; }
+                sp->onEscolta (m);
+                sp->fins = juce::Time::getMillisecondCounter() + (juce::uint32) (1000.0 * (double) m->L.size() / m->fs);
+                sp->startTimer (200);
+                if (sp->onMissatge) sp->onMissatge (part < 0 ? "Escoltant la proposta (torna a clicar per aturar-la)"_ca : "Escoltant: "_ca + S (nom));
+            });
+        });
+    }
+    void atura()
+    {
+        ++generacio;
+        if (sonant != -2 && onEscolta) onEscolta (nullptr);
+        sonant = -2;
+        stopTimer();
+        actualitzaPlay();
+    }
+    void timerCallback() override { if (fins != 0 && juce::Time::getMillisecondCounter() > fins) atura(); }
+    void actualitzaPlay()
+    {
+        btEscolta.setIcona (sonant == -1 ? dibuix::Icona::Atura : dibuix::Icona::Play);
+        btEscolta.setButtonText (sonant == -1 ? "Atura"_ca : "Escolta"_ca);
+        for (auto& fa : filesAcords)
+            if (fa.play) fa.play->setIcona (sonant == (int) fa.part ? dibuix::Icona::Atura : dibuix::Icona::Play);
+        resized();
+        repaint();
+    }
+
+    // canviar un acord concret (a totes les parts amb aquest nom)
+    void menuAcord (size_t part, size_t j)
+    {
+        if (part >= proposta.parts.size() || j >= proposta.parts[part].graus.size()) return;
+        const auto nom = proposta.parts[part].nom;
+        juce::PopupMenu m, altres;
+        m.addSectionHeader (S (proposta.parts[part].acords[j]) + " a " + S (nom) + ": canvia'l per..."_ca);
+        const auto g = mibase::creador::grausPerTriar (proposta.menor);
+        for (size_t k = 0; k < g.size(); ++k)
+        {
+            const auto t = S (mibase::creador::acordDeGrau (g[k], proposta.to, proposta.menor)) + "   (" + S (g[k]) + ")";
+            (k < 7 ? m : altres).addItem (1 + (int) k, t, true, g[k] == proposta.parts[part].graus[j]);
+        }
+        m.addSubMenu ("Fora de la tonalitat"_ca, altres);
+        m.addSeparator();
+        m.addItem (100, "Treu aquest acord"_ca, proposta.parts[part].graus.size() > 1);
+        m.addItem (101, "Afegeix-ne un al darrere (el mateix)"_ca);
+        m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [this, part, j, nom, g, sp = juce::Component::SafePointer<PanellCrear> (this)] (int r)
+        {
+            if (sp == nullptr || r <= 0 || part >= proposta.parts.size() || j >= proposta.parts[part].graus.size()) return;
+            auto graus = proposta.parts[part].graus;
+            if (r == 100) graus.erase (graus.begin() + (long) j);
+            else if (r == 101) graus.insert (graus.begin() + (long) j + 1, graus[j]);
+            else if (r - 1 < (int) g.size()) graus[j] = g[(size_t) r - 1];
+            for (auto& q : proposta.parts) if (q.nom == nom) { q.graus = graus; q.cadenat = true; }   // tocat a mà: amb cadenat
+            mibase::creador::reescriuAcords (proposta);
+            refesFiles();
+        });
     }
 
     int compassosTotals() const { int n = 0; for (auto& p : proposta.parts) n += p.compassos; return n; }
@@ -456,8 +575,11 @@ private:
     {
         size_t part = 0;
         std::unique_ptr<Boto> dau, cadenat;
+        std::unique_ptr<Boto> play, dauRitme, cadRitme;   // 1.57
         juce::Rectangle<int> z;
     };
+    struct ZonaAcord { juce::Rectangle<int> z; size_t part, j; };
+    std::vector<ZonaAcord> zonesAcord;   // 1.57
 
     // una fila per nom de part (les parts amb el mateix nom fan els mateixos acords)
     void refesFiles()
@@ -495,8 +617,31 @@ private:
                 for (auto& p : proposta.parts) if (p.nom == nom) p.cadenat = nou;
                 juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PanellCrear> (this)] { if (sp != nullptr) sp->refesFiles(); });
             };
-            addAndMakeVisible (*f.dau);
-            addAndMakeVisible (*f.cadenat);
+            // 1.57: escoltar la part; el ritme amb dau i cadenat
+            const int idx = (int) i;
+            f.play = std::make_unique<Boto> ("", sonant == idx ? dibuix::Icona::Atura : dibuix::Icona::Play, Boto::Estil::Subtil);
+            f.play->setTooltip ("Escolta aquesta part"_ca);
+            f.play->onClick = [this, idx] { escolta (idx); };
+            f.dauRitme = std::make_unique<Boto> ("", dibuix::Icona::Dau, Boto::Estil::Subtil);
+            f.dauRitme->setTooltip ("Un altre ritme (bateria i baix d'una altra cançó)"_ca);
+            f.dauRitme->onClick = [this, nom]
+            {
+                for (size_t k = 0; k < proposta.parts.size(); ++k)
+                    if (proposta.parts[k].nom == nom) { mibase::creador::dauRitme (proposta, k, bib, peticio, atzar); break; }
+                if (sonant != -2) { const int s0 = sonant; atura(); escolta (s0); }
+                repaint();
+            };
+            f.cadRitme = std::make_unique<Boto> ("", proposta.parts[i].ritme.cadenat ? dibuix::Icona::Cadenat : dibuix::Icona::CadenatObert, Boto::Estil::Subtil);
+            f.cadRitme->setTooltip ("Cadenat del ritme: el dau no el toca"_ca);
+            if (proposta.parts[i].ritme.cadenat) f.cadRitme->setColorIcona (tema::accent);
+            f.cadRitme->onClick = [this, nom]
+            {
+                bool nou = true;
+                for (auto& p : proposta.parts) if (p.nom == nom) nou = ! p.ritme.cadenat;
+                for (auto& p : proposta.parts) if (p.nom == nom) p.ritme.cadenat = nou;
+                juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PanellCrear> (this)] { if (sp != nullptr) sp->refesFiles(); });
+            };
+            for (auto* b : { f.dau.get(), f.cadenat.get(), f.play.get(), f.dauRitme.get(), f.cadRitme.get() }) addAndMakeVisible (*b);
             filesAcords.push_back (std::move (f));
         }
         resized();
@@ -530,6 +675,8 @@ private:
             afegeix.addItem (200 + (int) k, S (noms0[k]));
         }
         m.addSectionHeader (S (proposta.parts[i].nom) + " \xc2\xb7 "_ca + juce::String (proposta.parts[i].compassos) + " compassos");
+        m.addItem (7, sonant == (int) i ? "Atura"_ca : "Escolta aquesta part"_ca);   // 1.57
+        m.addSeparator();
         m.addSubMenu ("Canvia-li el nom"_ca, noms);
         m.addItem (1, "Allarga 2 compassos"_ca);
         m.addItem (2, "Escurça 2 compassos"_ca, proposta.parts[i].compassos > 2);
@@ -542,6 +689,8 @@ private:
         m.showMenuAsync (juce::PopupMenu::Options(), [this, i, sp = juce::Component::SafePointer<PanellCrear> (this)] (int r)
         {
             if (sp == nullptr || r == 0 || i >= proposta.parts.size()) return;
+            if (r == 7) { escolta ((int) i); return; }
+            atura();
             auto& ps = proposta.parts;
             const auto& nn = mibase::creador::nomsDeParts();
             if (r == 1) ps[i].compassos += 2;
@@ -585,6 +734,11 @@ private:
     std::vector<FilaAcords> filesAcords;
     std::vector<juce::Rectangle<int>> blocs;
     int blocSobre = -1;
+    bool sobreAcord = false;
+    int sonant = -2;                      // 1.57: -2 = res; -1 = tota la proposta; si no, la part
+    juce::uint32 fins = 0;
+    int generacio = 0;
+    Boto btEscolta { "Escolta"_ca, dibuix::Icona::Play, Boto::Estil::Secundari };
     Boto btInterpreta { "Interpreta", std::nullopt, Boto::Estil::Secundari };
     Boto btEstil { "Tots els estils"_ca, dibuix::Icona::FletxaAvall, Boto::Estil::Secundari };
     Boto btAfegeixEtiqueta { "Afegeix una etiqueta"_ca, dibuix::Icona::Mes, Boto::Estil::Discontinu };
