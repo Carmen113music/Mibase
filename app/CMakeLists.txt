@@ -32,6 +32,7 @@ target_sources(Mibase PRIVATE
     src/FinestraAtmos.cpp
     src/FinestraNeo.cpp
     src/FinestraVintage.cpp
+    src/FinestraVocal.cpp
     src/FinestraLimitador.cpp
     src/FinestraVocalStudio.cpp
     src/PanellsMaster.cpp

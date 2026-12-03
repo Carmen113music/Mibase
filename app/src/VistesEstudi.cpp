@@ -4,7 +4,7 @@
 #include <mibase/Atmos.h>
 #include <mibase/Neo.h>
 #include <mibase/Vintage.h>
-#include <mibase/Vintage.h>
+#include <mibase/VocalMelody.h>
 #include "BancGM.h"
 #include "Guitarres.h"
 #include "FinestraAcords.h"
@@ -3074,6 +3074,7 @@ void Capcaleres::menu (int pista)
         sons.addItem (60, "Mibase ATMOS (pads i atmosferes)"_ca, true, mibase::atmos::esAtmos (t));   // 0.90
         sons.addItem (61, "Mibase NEO (síntesi híbrida, disseny de so)"_ca, true, mibase::neo::esNeo (t));   // 0.93
         sons.addItem (62, "Mibase VINTAGE (analògic clàssic)"_ca, true, mibase::analogic::esVintage (t));   // 1.4
+        sons.addItem (63, "Mibase Vocal Melody (veu que taral·leja)"_ca, true, mibase::vocal::esVocal (t));   // 1.55
         sons.addSeparator();
         sons.addItem (59, "Plugins VST3: a la columna esquerra, «Instrument»"_ca, false);
     }
@@ -3165,6 +3166,12 @@ void Capcaleres::menu (int pista)
             tt.nomInstrument.clear(); tt.estatInstrument.clear();
             evolucio = "Pista «"_ca + dibuix::utf8 (tt.nom) + "»: General MIDI "_ca + juce::String::fromUTF8 (mibase::gm::nomPrograma (r - 200));
             juce::MessageManager::callAsync ([this] { bancgm::assegura (this, {}); });
+        }
+        else if (r == 63 && ! mibase::vocal::esVocal (tt))   // 1.55
+        {
+            tt.instrument = mibase::vocal::idInstrument;
+            tt.nomInstrument.clear(); tt.estatInstrument.clear();
+            evolucio = "Pista «"_ca + dibuix::utf8 (tt.nom) + "»: Mibase Vocal Melody"_ca;
         }
         else if (r == 62 && ! mibase::analogic::esVintage (tt))   // 1.4
         {
