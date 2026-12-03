@@ -4,6 +4,7 @@
 #include <mibase/Atmos.h>
 #include <mibase/Neo.h>
 #include <mibase/Vintage.h>
+#include <mibase/VocalMelody.h>
 #include "BancGM.h"
 #include "Guitarres.h"
 
@@ -248,9 +249,10 @@ public:
                                             : mibase::atmos::esAtmos (*pe) ? "Instrument: ATMOS"_ca   // 0.90
                                             : mibase::neo::esNeo (*pe) ? "Instrument: NEO"_ca   // 0.93
                                             : mibase::analogic::esVintage (*pe) ? "Instrument: VINTAGE"_ca   // 1.4
+                                            : mibase::vocal::esVocal (*pe) ? "Instrument: Vocal Melody"_ca   // 1.55
                                             : guitarres::part (pe->instrument, false).isNotEmpty() ? "Guitarra: "_ca + guitarres::part (pe->instrument, false) : "Instrument: sinte intern"_ca);
                 btSo.setButtonText ("So: "_ca + (guitarres::part (pe->instrument, true).isNotEmpty() ? guitarres::part (pe->instrument, true)
-                                     : mibase::subbass::esSubBass (*pe) || mibase::lead::esLead (*pe) || mibase::atmos::esAtmos (*pe) || mibase::neo::esNeo (*pe) || mibase::analogic::esVintage (*pe) ? "finestra del sinte"_ca
+                                     : mibase::subbass::esSubBass (*pe) || mibase::lead::esLead (*pe) || mibase::atmos::esAtmos (*pe) || mibase::neo::esNeo (*pe) || mibase::analogic::esVintage (*pe) || mibase::vocal::esVocal (*pe) ? "finestra del sinte"_ca
                                      : txt (midi::nomInstrument (pe->instrument.empty() ? "sinte:lead" : pe->instrument))));
             }
             btTeclat.setButtonText ("Teclat MIDI: "_ca + (pe->entradaMidi.empty() ? "qualsevol"_ca : txt (pe->entradaMidiNom)));
@@ -589,6 +591,7 @@ private:
         m.addItem (6, "Mibase ATMOS (pads i atmosferes)"_ca, true, mibase::atmos::esAtmos (*t));   // 0.90
         m.addItem (7, "Mibase NEO (síntesi híbrida, disseny de so)"_ca, true, mibase::neo::esNeo (*t));   // 0.93
         m.addItem (8, "Mibase VINTAGE (analògic clàssic)"_ca, true, mibase::analogic::esVintage (*t));   // 1.4
+        m.addItem (9, "Mibase Vocal Melody (veu que taral·leja)"_ca, true, mibase::vocal::esVocal (*t));   // 1.55
         m.addSeparator();
         m.addSubMenu ("General MIDI (128 sons)"_ca, bancgm::menu (500, gm), true, juce::Image(), gm >= 0);   // 0.31
         m.addSubMenu ("Guitarres (SoundFonts)"_ca, guitarres::menu (7000, t->instrument), true, juce::Image(), t->instrument.rfind ("sf2:", 0) == 0);   // 0.43
@@ -608,6 +611,13 @@ private:
                 if (! mibase::subbass::esSubBass (*p))
                     canviaPista ([] (Pista& q) { q.instrument = mibase::subbass::idInstrument; q.nomInstrument.clear(); q.estatInstrument.clear(); },
                                  "Instrument: Mibase SUB & BASS"_ca);
+                if (onObreSubBass) juce::MessageManager::callAsync ([f = onObreSubBass, id = p->id] { f (id); });
+                return;
+            }
+            if (r == 9)   // 1.55
+            {
+                if (! mibase::vocal::esVocal (*p))
+                    canviaPista ([] (Pista& q) { q.instrument = mibase::vocal::idInstrument; q.nomInstrument.clear(); q.estatInstrument.clear(); }, "Instrument: Mibase Vocal Melody"_ca);
                 if (onObreSubBass) juce::MessageManager::callAsync ([f = onObreSubBass, id = p->id] { f (id); });
                 return;
             }
@@ -654,7 +664,7 @@ private:
         if (t == nullptr) return;
         if (mibase::esSampler (*t)) { if (onObreSampler) onObreSampler(); return; }
         if (mibase::esKit (*t)) { if (onObreKits) onObreKits(); return; }   // 0.39: el «so» del kit és el kit
-        if (mibase::subbass::esSubBass (*t) || mibase::lead::esLead (*t) || mibase::atmos::esAtmos (*t) || mibase::neo::esNeo (*t) || mibase::analogic::esVintage (*t)) { if (onObreSubBass) onObreSubBass (t->id); return; }   // 0.88 / 0.89
+        if (mibase::subbass::esSubBass (*t) || mibase::lead::esLead (*t) || mibase::atmos::esAtmos (*t) || mibase::neo::esNeo (*t) || mibase::analogic::esVintage (*t) || mibase::vocal::esVocal (*t)) { if (onObreSubBass) onObreSubBass (t->id); return; }   // 0.88 / 0.89
         juce::PopupMenu m;
         const int gm = mibase::gm::programa (t->instrument);
         m.addSubMenu ("General MIDI (128 sons)"_ca, bancgm::menu (500, gm), true, juce::Image(), gm >= 0);   // 0.31
