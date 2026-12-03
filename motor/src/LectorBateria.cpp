@@ -158,6 +158,18 @@ namespace mibase::lector
                 else g[Charles][(size_t) p.pas] = vel (ag);
             }
         }
+        // 1.51: centrat en bombo, caixa i charles. Els cops aguts que s'allarguen: si es repeteixen al compàs (3 o més) porten
+        // el temps (ride, charles obert) i compten com a charles; si són pocs, són plats de remat (crash) i no s'apunten.
+        for (auto& g : r)
+        {
+            int llargs = 0;
+            for (int s = 0; s < 16; ++s) if (g[Plat][(size_t) s] > 0) ++llargs;
+            for (int s = 0; s < 16; ++s)
+            {
+                if (llargs >= 3 && g[Plat][(size_t) s] > 0) g[Charles][(size_t) s] = std::max (g[Charles][(size_t) s], g[Plat][(size_t) s]);
+                g[Plat][(size_t) s] = 0;
+            }
+        }
         // El charles regular: si toca gairebé totes les corxeres (o setzenes) i només falta on hi ha la caixa, s'hi posa.
         for (auto& g : r)
             for (int pas : { 2, 1 })

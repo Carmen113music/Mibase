@@ -340,6 +340,9 @@ namespace
             {
                 const auto bat = recolloca ("drums.f32");
                 res.bateria = mibase::lector::transcriuBateria (bat.data(), bat.size(), fsS, a);
+                bool diag = false;
+                { const juce::ScopedLock l (cs); diag = desaBat.erase (actual) > 0; }
+                if (diag) escriuDiagnosi (bat, fsS, a, res.bateria);
                 mibase::lector::ompleDesDelOrigen (res.bateria, origen, mibase::lector::Graella {});
             }
             if (dir.getChildFile ("bass.f32").existsAsFile())
@@ -367,6 +370,51 @@ namespace
         juce::CriticalSection cs, csProces;
         std::deque<std::string> cua;
         std::string actual;
+        std::set<std::string> desaBat;   // 1.51: de quines cançons s'ha de desar la bateria separada (diagnosi)
+
+    public:
+        static juce::File carpetaDiagnosi() { return juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile ("Mibase bateria"); }
+        void desaBateria (const std::string& f)
+        {
+            { const juce::ScopedLock l (cs); desaBat.insert (f); }
+            afegeix (f);
+        }
+    private:
+        // 1.51: la bateria separada (wav) i el que n'ha tret el Lector (txt), per poder-ho ajustar amb exemples reals
+        void escriuDiagnosi (const std::vector<float>& bat, double fs, const mibase::lector::Analisi& a, const std::vector<mibase::lector::Graella>& g)
+        {
+            const auto d = carpetaDiagnosi();
+            d.createDirectory();
+            const auto nom = juce::File::createLegalFileName (juce::File (S (actual)).getFileNameWithoutExtension());
+            const auto fw = d.getChildFile (nom + " - bateria.wav");
+            fw.deleteFile();
+            if (auto os = std::unique_ptr<juce::OutputStream> (fw.createOutputStream()))
+            {
+                juce::WavAudioFormat wav;
+                if (auto w = std::unique_ptr<juce::AudioFormatWriter> (wav.createWriterFor (os.get(), fs, 1, 16, {}, 0)))
+                {
+                    os.release();
+                    const float* canals[1] = { bat.data() };
+                    w->writeFromFloatArrays (canals, 1, (int) bat.size());
+                }
+            }
+            juce::String t;
+            t << "Mibase " << MIBASE_VERSIO << "\n" << S (actual) << "\nbpm " << a.bpm << "\niniciCompas " << a.iniciCompas << "\ntemps";
+            for (double x : a.temps) t << " " << juce::String (x, 4);
+            t << "\n\n# compas: bombo | caixa | charles  (x = cop, . = res, per setzenes)\n";
+            for (size_t c = 0; c < g.size(); ++c)
+            {
+                t << juce::String ((int) c + 1).paddedLeft (' ', 3) << ":";
+                for (int ca = 0; ca < mibase::lector::Plat; ++ca)
+                {
+                    t << " ";
+                    for (int st = 0; st < 16; ++st) t << (g[c][(size_t) ca][(size_t) st] > 0 ? "x" : ".");
+                }
+                t << "\n";
+            }
+            d.getChildFile (nom + " - bateria.txt").replaceWithText (t);
+        }
+    public:
         std::atomic<float> prog { 0.0f };
         std::atomic<int> fase { 0 };
         juce::ChildProcess* proces = nullptr;
@@ -673,6 +721,7 @@ public:
     std::function<Biblioteca&()> biblioteca;
     std::function<void (const juce::String&)> onCanvi;   // s'ha canviat alguna cosa (es desa)
     std::function<void()> onReanalitza;
+    std::function<void()> onDesaBateria;   // 1.51
     std::function<void (std::function<void (const std::string&)>)> onEstilNou;
     // 1.49: «Escolta» una part (índex de la secció); quina sona ara (-1 = cap); què s'hi sent
     std::function<void (int)> onEscolta;
@@ -681,7 +730,7 @@ public:
 
     PanellFitxa()
     {
-        for (auto* b : { &btEstils, &btAfegeixEtiqueta, &btDoble, &btMeitat, &btTon, &btReferencia, &btRevisada, &btReanalitza })
+        for (auto* b : { &btEstils, &btAfegeixEtiqueta, &btDoble, &btMeitat, &btTon, &btReferencia, &btRevisada, &btReanalitza, &btDesaBateria })
         {
             b->setMidaText (12.5f);
             addAndMakeVisible (b);
@@ -724,6 +773,8 @@ public:
         btReferencia.onClick = [this] { if (auto* f = fitxa()) { f->referencia = btReferencia.getToggleState(); canviat (f->referencia ? "Marcada com a referència" : "Ja no és de referència"); } };
         btRevisada.onClick = [this] { if (auto* f = fitxa()) { f->revisada = btRevisada.getToggleState(); canviat (f->revisada ? "Revisada" : "Torna a estar per revisar"); } };
         btReanalitza.onClick = [this] { if (onReanalitza) onReanalitza(); };
+        btDesaBateria.setTooltip ("Torna a separar la cançó i desa la bateria sola (.wav) i el que n'ha tret el Lector (.txt) a la carpeta «Mibase bateria» de l'escriptori, per passar-ho a Claude"_ca);
+        btDesaBateria.onClick = [this] { if (onDesaBateria) onDesaBateria(); };
     }
 
     void actualitza()
@@ -1022,6 +1073,8 @@ public:
         baix.removeFromLeft (6);
         btReferencia.setBounds (baix.removeFromLeft (btReferencia.ampladaIdeal()));
         btReanalitza.setBounds (baix.removeFromRight (btReanalitza.ampladaIdeal()));
+        baix.removeFromRight (6);
+        btDesaBateria.setBounds (baix.removeFromRight (btDesaBateria.ampladaIdeal()));
         r.removeFromBottom (8);
         r.removeFromTop (8);
         zEstructura = r;
@@ -1303,6 +1356,7 @@ private:
     Boto btReferencia { "Referència"_ca, std::nullopt, Boto::Estil::Tecla };
     Boto btRevisada { "Revisada", std::nullopt, Boto::Estil::Tecla };
     Boto btReanalitza { "Torna a analitzar", std::nullopt, Boto::Estil::Secundari };
+    Boto btDesaBateria { "Desa la bateria", std::nullopt, Boto::Estil::Secundari };   // 1.51
     juce::TextEditor edEtiquetes, edBpm;
     SuggerimentsEtiqueta suggeriments;   // 1.50
     juce::Rectangle<int> zEstils, zEtiquetes, zTempo, zTon, zTempoInfo, zTonInfo, zEstructura;
@@ -1388,6 +1442,19 @@ public:
                 fitxa.actualitza();
                 llistaCancons.repaint();
             }
+        };
+        fitxa.onDesaBateria = [this]
+        {
+            auto* f = bib.busca (cancoTriada);
+            if (f == nullptr) return;
+            if (! f->origen.empty()) { missatge = "Aquesta cançó és de "_ca + S (f->origen) + ": no tens el fitxer"_ca; repaint(); return; }
+            f->analitzada = false;
+            f->error.clear();
+            analitzador.desaBateria (f->fitxer);
+            missatge = "Es torna a separar «"_ca + S (f->meta.titol) + "»; quan acabi, la bateria serà a l'escriptori, a la carpeta «Mibase bateria»"_ca;
+            fitxa.actualitza();
+            llistaCancons.repaint();
+            repaint();
         };
         fitxa.onEscolta = [this] (int i) { escoltaPart (i); };
         fitxa.seccioSonant = [this] { return sonantSeccio; };

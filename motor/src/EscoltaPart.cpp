@@ -76,10 +76,25 @@ namespace mibase::cancons
 
         static const char* sons[lector::numCarrils] = { "intern:kick", "intern:snare", "intern:hihat", "intern:crash" };
         static const float pans[lector::numCarrils] = { 0.0f, 0.0f, 0.25f, -0.3f };
-        static const float guanys[lector::numCarrils] = { 0.8f, 0.7f, 0.35f, 0.4f };
+        // 1.51: bombo, caixa i charles; els plats no sonen. El charles, curt i fluix (que no ho tapi tot).
+        static const float guanys[lector::numCarrils] = { 0.85f, 0.7f, 0.22f, 0.0f };
         std::shared_ptr<const bateria::Mostra> mostres[lector::numCarrils];
         if (hiHaBat)
-            for (int c = 0; c < lector::numCarrils; ++c) mostres[c] = bateria::mostraInterna (sons[c], fs);
+            for (int c = 0; c < lector::Plat; ++c) mostres[c] = bateria::mostraInterna (sons[c], fs);
+        if (mostres[lector::Charles] != nullptr)
+        {
+            auto curt = std::make_shared<bateria::Mostra> (*mostres[lector::Charles]);
+            const size_t llarg = std::min (curt->L.size(), (size_t) (0.06 * fs)), fosa = (size_t) (0.02 * fs);
+            curt->L.resize (llarg);
+            if (! curt->R.empty()) curt->R.resize (llarg);
+            for (size_t j = 0; j < llarg; ++j)
+            {
+                const float k = j + fosa >= llarg ? (float) (llarg - j) / (float) fosa : 1.0f;
+                curt->L[j] *= k;
+                if (! curt->R.empty()) curt->R[j] *= k;
+            }
+            mostres[lector::Charles] = curt;
+        }
 
         for (int k = ini; k < fi; ++k)
         {
