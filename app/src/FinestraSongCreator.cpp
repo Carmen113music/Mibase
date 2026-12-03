@@ -887,7 +887,7 @@ public:
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (11.0f, true));
         const int total = f->energia.empty() ? 1 : (int) f->energia.size();
-        g.drawText ("ESTRUCTURA (" + juce::String (total) + " COMPASSOS) \xc2\xb7 CLIC A UNA PART PER CANVIAR-NE EL NOM"_ca,
+        g.drawText ("ESTRUCTURA (" + juce::String (total) + " COMPASSOS) \xc2\xb7 CLIC A UNA PART PER CANVIAR-LA \xc2\xb7 ARROSSEGA ELS LÍMITS"_ca,
                     zEstructura.withHeight (16), juce::Justification::centredLeft);
         const auto franja = zonaFranja();
         g.setColour (juce::Colour (0xff121216));
@@ -904,6 +904,27 @@ public:
             g.setFont (dibuix::lletra (10.5f));
             g.setColour (tema::textMig);
             g.drawText (juce::String (s.compasFi - s.compasIni), z.reduced (4, 3), juce::Justification::bottomLeft, false);
+        }
+        {
+            // 1.56: el límit que es pot arrossegar (o que s'arrossega), i on queda
+            const int l = arrossegant >= 0 ? arrossegant : limitSobre;
+            if (l >= 0 && l + 1 < (int) f->seccions.size())
+            {
+                const int x = zonaSeccio ((size_t) l + 1).getX();
+                g.setColour (tema::accent);
+                g.fillRect (x - 1, franja.getY() - 2, 3, franja.getHeight() + 4);
+                if (arrossegant >= 0)
+                {
+                    const auto t = "compàs "_ca + juce::String (f->seccions[(size_t) l + 1].compasIni + 1);
+                    g.setFont (dibuix::lletra (11.0f, true));
+                    const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), t)) + 12;
+                    const juce::Rectangle<int> et (juce::jlimit (franja.getX(), franja.getRight() - w, x - w / 2), franja.getY() - 18, w, 16);
+                    g.setColour (tema::accent);
+                    g.fillRoundedRectangle (et.toFloat(), 4.0f);
+                    g.setColour (juce::Colours::black);
+                    g.drawText (t, et, juce::Justification::centred, false);
+                }
+            }
         }
         if (! f->energia.empty())
         {
@@ -1115,8 +1136,52 @@ public:
         zEstructura = r;
     }
 
+    // 1.56: el límit entre dues parts seguides que hi ha sota el ratolí (índex de la part de l'esquerra), o -1
+    int limitA (juce::Point<int> p) const
+    {
+        auto* f = fitxa ? fitxa() : nullptr;
+        if (f == nullptr || ! zonaFranja().expanded (0, 2).contains (p)) return -1;
+        int millor = -1, dist = 6;
+        for (size_t i = 0; i + 1 < f->seccions.size(); ++i)
+        {
+            if (f->seccions[i].compasFi != f->seccions[i + 1].compasIni) continue;
+            if (const int d = std::abs (p.x - zonaSeccio (i + 1).getX()); d <= dist) { dist = d; millor = (int) i; }
+        }
+        return millor;
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        auto* f = fitxa ? fitxa() : nullptr;
+        if (arrossegant < 0 || f == nullptr || arrossegant + 1 >= (int) f->seccions.size()) return;
+        auto& a = f->seccions[(size_t) arrossegant];
+        auto& b = f->seccions[(size_t) arrossegant + 1];
+        const auto franja = zonaFranja();
+        const int total = juce::jmax (1, (int) f->energia.size(), f->seccions.back().compasFi);
+        const int c = (int) std::lround ((double) (e.x - franja.getX()) * total / juce::jmax (1, franja.getWidth()));
+        const int nou = juce::jlimit (a.compasIni + 1, b.compasFi - 1, c);
+        if (nou != a.compasFi) { a.compasFi = b.compasIni = nou; movut = true; repaint(); }
+    }
+
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (arrossegant < 0) return;
+        arrossegant = -1;
+        auto* f = fitxa ? fitxa() : nullptr;
+        if (f != nullptr && movut)
+        {
+            f->seccionsCorregides = true;
+            mibase::cancons::recalculaProgressions (*f);
+            canviat ("Límit entre parts mogut"_ca);
+        }
+        movut = false;
+        repaint();
+    }
+
     void mouseMove (const juce::MouseEvent& e) override
     {
+        if (const int l = limitA (e.getPosition()); l != limitSobre) { limitSobre = l; repaint (zonaFranja().expanded (4, 22)); }
+        if (limitSobre >= 0) { setMouseCursor (juce::MouseCursor::LeftRightResizeCursor); return; }
         int s = -1;
         if (auto* f = fitxa ? fitxa() : nullptr)
             for (size_t i = 0; i < f->seccions.size(); ++i) if (zonaSeccio (i).contains (e.getPosition())) s = (int) i;
@@ -1131,11 +1196,12 @@ public:
         if (s != seccioSobre) { seccioSobre = s; repaint(); }
         setMouseCursor (s >= 0 || boto ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     }
-    void mouseExit (const juce::MouseEvent&) override { if (seccioSobre >= 0) { seccioSobre = -1; repaint(); } }
+    void mouseExit (const juce::MouseEvent&) override { if (seccioSobre >= 0 || limitSobre >= 0) { seccioSobre = limitSobre = -1; repaint(); } }
     void mouseDown (const juce::MouseEvent& e) override
     {
         auto* f = fitxa ? fitxa() : nullptr;
         if (f == nullptr) return;
+        if (const int l = limitA (e.getPosition()); l >= 0) { arrossegant = l; movut = false; repaint(); return; }   // 1.56
         for (auto& [z, i] : zonesPlay)
             if (z.contains (e.getPosition())) { if (onEscolta) onEscolta (i); return; }
         for (auto& za : zonesAcord)
@@ -1345,6 +1411,7 @@ private:
         m.addItem (50, "Només aquesta (les altres "_ca + juce::String::charToString ((juce::juce_wchar) s.lletra) + " no canvien)", true, nomesAquesta);
         m.addSeparator();
         m.addItem (60, "Ajunta-la amb la part d'abans"_ca, i > 0);
+        m.addItem (62, "Ajunta-la amb la part de després"_ca, i + 1 < (int) f->seccions.size());   // 1.56
         m.addItem (61, "Divideix-la per la meitat"_ca, s.compasFi - s.compasIni >= 4);
         m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [this, i, sp = juce::Component::SafePointer<PanellFitxa> (this)] (int r)
         {
@@ -1358,6 +1425,11 @@ private:
             {
                 sc[(size_t) i - 1].compasFi = sc[(size_t) i].compasFi;
                 sc.erase (sc.begin() + i);
+            }
+            else if (r == 62 && i + 1 < (int) sc.size())
+            {
+                sc[(size_t) i].compasFi = sc[(size_t) i + 1].compasFi;
+                sc.erase (sc.begin() + i + 1);
             }
             else if (r == 61)
             {
@@ -1397,6 +1469,8 @@ private:
     SuggerimentsEtiqueta suggeriments;   // 1.50
     juce::Rectangle<int> zEstils, zEtiquetes, zTempo, zTon, zTempoInfo, zTonInfo, zEstructura;
     int seccioSobre = -1;
+    int limitSobre = -1, arrossegant = -1;   // 1.56: arrossegar el límit entre dues parts
+    bool movut = false;
     bool nomesAquesta = false;
     std::vector<std::string> llistaMenu;
 };
