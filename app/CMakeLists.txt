@@ -65,8 +65,12 @@ if(MSVC)
     target_compile_options(Mibase PRIVATE /utf-8)
 endif()
 
+# 1.52: els pesos de la xarxa de bateria (ADTOF, CC BY-NC-SA 4.0) dins del programa
+juce_add_binary_data(MibaseDades SOURCES ${CMAKE_SOURCE_DIR}/motor/dades/adtof_bateria.bin)
+
 target_link_libraries(Mibase
     PRIVATE
+        MibaseDades
         mibase_motor
         juce::juce_audio_devices
         juce::juce_audio_formats
