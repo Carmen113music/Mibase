@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <cctype>
 #include <set>
 
@@ -355,10 +356,22 @@ namespace mibase::cancons
         f.toAlternatiu = a.toAlternatiu;
         f.menorAlternatiu = a.menorAlternatiu;
         f.energia = a.energiaCompas;
-        f.acords.clear();
-        for (auto& c : a.acords) f.acords.push_back ({ c.compas, c.durada, c.arrel, c.menor, c.seguretat, c.baix });
+        if (! f.acordsCorregits)
+        {
+            f.acords.clear();
+            for (auto& c : a.acords) f.acords.push_back ({ c.compas, c.durada, c.arrel, c.menor, c.seguretat, c.baix });
+        }
         if (! f.seccionsCorregides) f.seccions = a.seccions;
+        f.compassos = iniciCompassos (a);
         reescriuGraus (f);
+    }
+
+    std::vector<double> iniciCompassos (const lector::Analisi& a)
+    {
+        std::vector<double> r;
+        if (a.temps.empty()) return r;
+        for (int k = 0; k <= a.numCompassos(); ++k) r.push_back (lector::iniciDeCompas (a, k));
+        return r;
     }
 
     void corregeixTonalitat (Fitxa& f, int to, bool menor)
@@ -469,9 +482,11 @@ namespace mibase::cancons
         }
         bool descodifica (const std::string& s, lector::Graella& g)
         {
-            if (s.size() != (size_t) lector::numCarrils * 32) return false;
+            // 1.52: 5 carrils (amb toms); les fitxes d'abans en tenen 4
+            if (s.size() != (size_t) lector::numCarrils * 32 && s.size() != (size_t) lector::Toms * 32) return false;
             auto val = [] (char c) { return c >= '0' && c <= '9' ? c - '0' : (c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1); };
-            for (int c = 0; c < lector::numCarrils; ++c)
+            g = {};
+            for (int c = 0; c < (int) (s.size() / 32); ++c)
                 for (int i = 0; i < 16; ++i)
                 {
                     const int a = val (s[(size_t) (c * 32 + i * 2)]), b = val (s[(size_t) (c * 32 + i * 2 + 1)]);
@@ -587,7 +602,8 @@ namespace mibase::cancons
     {
         EstadistiquesEstil e;
         std::map<std::string, double> etiq, estr;
-        std::map<std::string, std::map<std::string, double>> prog, bat, bx;
+        std::map<std::string, std::map<std::string, double>> prog, bat, bx, llarg;
+        std::map<std::string, double> tempos, tons;
         double pesTotal = 0.0, pesMenor = 0.0, bpmPes = 0.0;
         for (auto& f : b.cancons)
         {
@@ -605,9 +621,17 @@ namespace mibase::cancons
             bpmPes += f.bpm * pes;
             pesTotal += pes;
             if (f.menor) pesMenor += pes;
+            {
+                const int d = (int) std::floor (f.bpm / 10.0) * 10;
+                tempos[std::to_string (d) + "\xE2\x80\x93" + std::to_string (d + 9)] += pes;
+                tons[f.nomTonalitat()] += pes;
+            }
+            for (auto& sc : f.seccions)
+                if (sc.compasFi - sc.compasIni > 2) llarg[sc.nom][std::to_string (sc.compasFi - sc.compasIni)] += pes;
             std::string s;
             for (auto& sc : f.seccions)
             {
+                if (sc.compasFi - sc.compasIni <= 2) continue;   // 1.47: els trossets de 2 compassos o menys no compten (soroll de l'anàlisi)
                 // les parts seguides amb el mateix nom compten com una
                 if (! s.empty() && s.size() >= sc.nom.size() && s.compare (s.size() - sc.nom.size(), sc.nom.size(), sc.nom) == 0) continue;
                 if (! s.empty()) s += " \xC2\xB7 ";
@@ -667,7 +691,167 @@ namespace mibase::cancons
         for (auto& [nom, m] : prog) e.progressions[nom] = ordena (m, 6);
         for (auto& [nom, m] : bat) e.bateria[nom] = ordena (m, 4);
         for (auto& [nom, m] : bx) e.baix[nom] = ordena (m, 4);
+        e.tempos = ordena (tempos, 6);
+        e.tonalitats = ordena (tons, 6);
+        for (auto& [nom, m] : llarg) e.llargades[nom] = ordena (m, 3);
         return e;
+    }
+
+    std::vector<ElementEstil> elementsEstil (const Biblioteca& b, const std::string& estil)
+    {
+        std::vector<ElementEstil> r;
+        const auto e = estadistiques (b, estil);
+        const std::map<std::string, int>* pref = nullptr;
+        if (auto it = b.preferencies.find (estil); it != b.preferencies.end()) pref = &it->second;
+        auto afegeix = [&] (const std::string& cat, const std::string& part, const std::string& text, double pes, bool marcable = true)
+        {
+            ElementEstil x;
+            x.categoria = cat; x.part = part; x.text = text; x.pes = pes; x.marcable = marcable;
+            x.clau = cat + "|" + part + "|" + text;
+            if (pref) if (auto it = pref->find (x.clau); it != pref->end()) x.preferencia = it->second;
+            r.push_back (std::move (x));
+        };
+        for (auto& [t, p] : e.tempos) afegeix ("Tempo", "", t, p);
+        for (auto& [t, p] : e.tonalitats) afegeix ("Tonalitat", "", t, p);
+        for (auto& [t, p] : e.estructures) afegeix ("Estructura", "", t, p);
+        for (const char* part : { "Intro", "Estrofa", "Pont", "Tornada", "C", "Interludi", "Final" })
+        {
+            const std::string pt = part;
+            if (auto it = e.llargades.find (pt); it != e.llargades.end()) for (auto& [t, p] : it->second) afegeix ("Llargada", pt, t, p);
+            if (auto it = e.progressions.find (pt); it != e.progressions.end()) for (auto& [t, p] : it->second) afegeix ("Progressi\xC3\xB3", pt, t, p);
+            if (auto it = e.bateria.find (pt); it != e.bateria.end()) for (auto& [t, p] : it->second) afegeix ("Bateria", pt, t, p);
+            if (auto it = e.baix.find (pt); it != e.baix.end()) for (auto& [t, p] : it->second) afegeix ("Baix", pt, t, p);
+            if (auto it = e.veu.find (pt); it != e.veu.end() && ! it->second.buida()) afegeix ("Veu", pt, lector::textVeu (it->second, false), 0.0, false);
+        }
+        return r;
+    }
+
+    void marcaPreferencia (Biblioteca& b, const std::string& estil, const std::string& clau, int valor)
+    {
+        auto& m = b.preferencies[estil];
+        if (valor == 0) m.erase (clau); else m[clau] = valor > 0 ? 1 : -1;
+        if (m.empty()) b.preferencies.erase (estil);
+    }
+
+    void reanomenaEstil (Biblioteca& b, const std::string& vell, const std::string& nou)
+    {
+        if (vell == nou || nou.empty()) return;
+        for (auto& x : b.estils) if (x == vell) x = nou;
+        for (auto& f : b.cancons) for (auto& x : f.estils) if (x == vell) x = nou;
+        for (auto& [g, v] : b.estilsDeGrup) for (auto& x : v) if (x == vell) x = nou;
+        if (auto it = b.preferencies.find (vell); it != b.preferencies.end())
+        {
+            auto m = it->second;
+            b.preferencies.erase (it);
+            for (auto& [k, v] : m) b.preferencies[nou][k] = v;
+        }
+    }
+
+    // ---- 1.50 -------------------------------------------------------------------------------------------------------
+    int corregeixAcord (Fitxa& f, const std::string& part, const std::string& nomVell, int arrel, bool menor)
+    {
+        int n = 0;
+        for (auto& s : f.seccions)
+        {
+            if (s.nom != part) continue;
+            for (auto& a : f.acords)
+            {
+                if (a.compas < s.compasIni - 1e-6 || a.compas >= s.compasFi - 1e-6 || nomAcord (f, a) != nomVell) continue;
+                a.arrel = ((arrel % 12) + 12) % 12;
+                a.menor = menor;
+                a.baix = -1;
+                a.seguretat = 1.0f;
+                ++n;
+            }
+        }
+        if (n > 0) { f.acordsCorregits = true; reescriuGraus (f); }
+        return n;
+    }
+
+    namespace
+    {
+        // minúscules i sense accents (UTF-8), per comparar etiquetes
+        std::string plaEtiqueta (const std::string& t)
+        {
+            std::string s = netejaEtiqueta (t);
+            static const std::pair<const char*, const char*> subs[] = {
+                { "\xC3\xA0", "a" }, { "\xC3\xA1", "a" }, { "\xC3\xA8", "e" }, { "\xC3\xA9", "e" }, { "\xC3\xAD", "i" }, { "\xC3\xAF", "i" },
+                { "\xC3\xB2", "o" }, { "\xC3\xB3", "o" }, { "\xC3\xBA", "u" }, { "\xC3\xBC", "u" }, { "\xC3\xA7", "c" }, { "\xC3\xB1", "n" },
+                { "\xC3\x80", "a" }, { "\xC3\x81", "a" }, { "\xC3\x88", "e" }, { "\xC3\x89", "e" }, { "\xC3\x8D", "i" }, { "\xC3\x92", "o" },
+                { "\xC3\x93", "o" }, { "\xC3\x9A", "u" }, { "\xC3\x87", "c" }, { "\xC3\x91", "n" }, { "\xC2\xB7", "" } };
+            for (auto& [de, a] : subs)
+                for (size_t p = s.find (de); p != std::string::npos; p = s.find (de, p)) { s.replace (p, std::strlen (de), a); p += std::strlen (a); }
+            return s;
+        }
+    }
+
+    std::vector<std::string> completaEtiqueta (const Biblioteca& b, const std::string& inici, const std::vector<std::string>& jaHiSon, size_t maxim)
+    {
+        const auto ini = plaEtiqueta (inici);
+        std::set<std::string> ja;
+        for (auto& e : jaHiSon) ja.insert (plaEtiqueta (e));
+        std::map<std::string, int> compte;
+        for (auto& f : b.cancons) for (auto& e : f.etiquetes) ++compte[e];
+        std::vector<std::pair<int, std::string>> v;
+        for (auto& [e, n] : compte)
+        {
+            const auto p = plaEtiqueta (e);
+            if (p.rfind (ini, 0) != 0 || ja.count (p) > 0) continue;
+            v.push_back ({ -n, e });
+        }
+        std::sort (v.begin(), v.end());
+        std::vector<std::string> r;
+        for (auto& [n, e] : v) { if (r.size() >= maxim) break; r.push_back (e); }
+        return r;
+    }
+
+    int importa (Biblioteca& b, const Biblioteca& altra, const std::string& origen)
+    {
+        if (origen.empty()) return 0;
+        int n = 0;
+        for (auto f : altra.cancons)
+        {
+            if (! f.analitzada) continue;
+            if (f.origen.empty())
+            {
+                f.origen = origen;
+                f.fitxer = "[" + origen + "] " + f.fitxer;
+                f.meta.disc += " \xC2\xB7 " + origen;   // als discs del Lector, separat dels teus
+            }
+            if (auto* ja = b.busca (f.fitxer)) *ja = std::move (f);
+            else b.cancons.push_back (std::move (f));
+            ++n;
+        }
+        for (auto& f : b.cancons)
+            for (auto& e : f.estils)
+                if (std::find (b.estils.begin(), b.estils.end(), e) == b.estils.end()) b.estils.push_back (e);
+        for (auto& [k, v] : altra.preferencies) if (b.preferencies.count (k) == 0) b.preferencies[k] = v;
+        return n;
+    }
+
+    int treuOrigen (Biblioteca& b, const std::string& origen)
+    {
+        const auto abans = b.cancons.size();
+        b.cancons.erase (std::remove_if (b.cancons.begin(), b.cancons.end(), [&] (const Fitxa& f) { return ! origen.empty() && f.origen == origen; }),
+                         b.cancons.end());
+        return (int) (abans - b.cancons.size());
+    }
+
+    std::map<std::string, int> origens (const Biblioteca& b)
+    {
+        std::map<std::string, int> r;
+        for (auto& f : b.cancons) if (! f.origen.empty()) ++r[f.origen];
+        return r;
+    }
+
+    Biblioteca nomesEstil (const Biblioteca& b, const std::string& estil)
+    {
+        Biblioteca r;
+        r.estils = { estil };
+        for (auto& f : b.cancons)
+            if (f.analitzada && std::find (f.estils.begin(), f.estils.end(), estil) != f.estils.end()) r.cancons.push_back (f);
+        if (auto it = b.preferencies.find (estil); it != b.preferencies.end()) r.preferencies[estil] = it->second;
+        return r;
     }
 
     std::string desa (const Biblioteca& b)
@@ -676,6 +860,7 @@ namespace mibase::cancons
         j["versio"] = 2;   // 1.43: compacte (sense sagnat), compassos repetits com a «@n» i la veu
         j["estils"] = b.estils;
         j["estilsDeGrup"] = b.estilsDeGrup;
+        if (! b.preferencies.empty()) j["preferencies"] = b.preferencies;
         auto& cs = j["cancons"] = nlohmann::json::array();
         for (auto& f : b.cancons)
         {
@@ -692,6 +877,7 @@ namespace mibase::cancons
             c["etiquetes"] = f.etiquetes;
             c["referencia"] = f.referencia;
             c["revisada"] = f.revisada;
+            if (! f.origen.empty()) c["origen"] = f.origen;
             c["analitzada"] = f.analitzada;
             if (! f.error.empty()) c["error"] = f.error;
             if (f.analitzada)
@@ -715,6 +901,12 @@ namespace mibase::cancons
                 auto& sc = c["seccions"] = nlohmann::json::array();
                 for (auto& s : f.seccions)
                     sc.push_back ({ { "lletra", std::string (1, s.lletra) }, { "nom", s.nom }, { "ini", s.compasIni }, { "fi", s.compasFi }, { "energia", s.energia } });
+                if (! f.compassos.empty())
+                {
+                    std::vector<long long> ms;   // en mil·lisegons
+                    for (double t : f.compassos) ms.push_back (std::llround (t * 1000.0));
+                    c["compassos"] = ms;
+                }
                 if (! f.baix.empty())
                 {
                     auto& bx = c["baix"] = nlohmann::json::array();
@@ -735,104 +927,174 @@ namespace mibase::cancons
                 c["bpmCorregit"] = f.bpmCorregit;
                 c["tonCorregida"] = f.tonCorregida;
                 c["seccionsCorregides"] = f.seccionsCorregides;
+                if (f.acordsCorregits) c["acordsCorregits"] = true;
             }
             cs.push_back (c);
         }
-        return j.dump();
+        return j.dump (-1, ' ', false, nlohmann::json::error_handler_t::replace);   // un text mal codificat no impedeix desar
     }
 
-    std::optional<Biblioteca> llegeix (const std::string& text)
+    namespace
     {
+        // 1.47: lectura tolerant. Un valor que no és del tipus esperat (per exemple un «null», que és com es desa un
+        // número que no és un número) ja no fa perdre tota la biblioteca: es fa servir el valor per defecte.
+        double nombre (const nlohmann::json& o, const char* k, double d)
+        {
+            auto it = o.find (k);
+            return (it != o.end() && it->is_number()) ? it->get<double>() : d;
+        }
+        long long enter (const nlohmann::json& o, const char* k, long long d)
+        {
+            auto it = o.find (k);
+            return (it != o.end() && it->is_number()) ? it->get<long long>() : d;
+        }
+        bool boolea (const nlohmann::json& o, const char* k, bool d)
+        {
+            auto it = o.find (k);
+            return (it != o.end() && it->is_boolean()) ? it->get<bool>() : d;
+        }
+        std::string text (const nlohmann::json& o, const char* k)
+        {
+            auto it = o.find (k);
+            return (it != o.end() && it->is_string()) ? it->get<std::string>() : std::string();
+        }
+        std::vector<std::string> textos (const nlohmann::json& o, const char* k)
+        {
+            std::vector<std::string> r;
+            auto it = o.find (k);
+            if (it != o.end() && it->is_array()) for (auto& x : *it) if (x.is_string()) r.push_back (x.get<std::string>());
+            return r;
+        }
+        double num (const nlohmann::json& x, double d = 0.0) { return x.is_number() ? x.get<double>() : d; }
+    }
+
+    std::optional<Biblioteca> llegeix (const std::string& text_)
+    {
+        nlohmann::json j;
         try
         {
-            const auto j = nlohmann::json::parse (text);
-            Biblioteca b;
-            b.estils = j.value ("estils", std::vector<std::string> {});
-            if (j.contains ("estilsDeGrup")) b.estilsDeGrup = j["estilsDeGrup"].get<std::map<std::string, std::vector<std::string>>>();
-            for (auto& c : j.value ("cancons", nlohmann::json::array()))
+            j = nlohmann::json::parse (text_);
+        }
+        catch (...)
+        {
+            return std::nullopt;   // no és JSON (el fitxer està tallat o no és la biblioteca)
+        }
+        if (! j.is_object()) return std::nullopt;
+        Biblioteca b;
+        b.estils = textos (j, "estils");
+        try
+        {
+            if (j.contains ("estilsDeGrup") && j["estilsDeGrup"].is_object())
+                for (auto& [g, v] : j["estilsDeGrup"].items())
+                    if (v.is_array()) for (auto& x : v) if (x.is_string()) b.estilsDeGrup[g].push_back (x.get<std::string>());
+            if (j.contains ("preferencies") && j["preferencies"].is_object())
+                for (auto& [e, m] : j["preferencies"].items())
+                    if (m.is_object()) for (auto& [k, v] : m.items()) if (v.is_number()) b.preferencies[e][k] = v.get<int>();
+        }
+        catch (...) {}
+        if (! j.contains ("cancons") || ! j["cancons"].is_array()) return b;
+        for (auto& c : j["cancons"])
+        {
+            if (! c.is_object()) continue;
+            Fitxa f;
+            f.fitxer = text (c, "fitxer");
+            if (f.fitxer.empty()) continue;
+            f.mida = enter (c, "mida", 0);
+            f.data = enter (c, "data", 0);
+            f.meta.grup = text (c, "grup");
+            f.meta.disc = text (c, "disc");
+            f.meta.titol = text (c, "titol");
+            f.meta.pista = (int) enter (c, "pista", 0);
+            f.meta.any = (int) enter (c, "any", 0);
+            f.estils = textos (c, "estils");
+            f.etiquetes = textos (c, "etiquetes");
+            f.referencia = boolea (c, "referencia", false);
+            f.revisada = boolea (c, "revisada", false);
+            f.origen = text (c, "origen");
+            f.analitzada = boolea (c, "analitzada", false);
+            f.error = text (c, "error");
+            if (f.analitzada)
             {
-                Fitxa f;
-                f.fitxer = c.value ("fitxer", "");
-                if (f.fitxer.empty()) continue;
-                f.mida = c.value ("mida", 0LL);
-                f.data = c.value ("data", 0LL);
-                f.meta.grup = c.value ("grup", "");
-                f.meta.disc = c.value ("disc", "");
-                f.meta.titol = c.value ("titol", "");
-                f.meta.pista = c.value ("pista", 0);
-                f.meta.any = c.value ("any", 0);
-                f.estils = c.value ("estils", std::vector<std::string> {});
-                f.etiquetes = c.value ("etiquetes", std::vector<std::string> {});
-                f.referencia = c.value ("referencia", false);
-                f.revisada = c.value ("revisada", false);
-                f.analitzada = c.value ("analitzada", false);
-                f.error = c.value ("error", "");
-                if (f.analitzada)
+                try
                 {
-                    f.durada = c.value ("durada", 0.0);
-                    f.bpm = c.value ("bpm", 0.0);
-                    f.bpmAlternatiu = c.value ("bpmAlt", 0.0);
-                    f.seguretatBpm = c.value ("segBpm", 0.0f);
-                    f.to = c.value ("to", 0);
-                    f.menor = c.value ("menor", false);
-                    f.seguretatTon = c.value ("segTon", 0.0f);
-                    f.toAlternatiu = c.value ("toAlt", 0);
-                    f.menorAlternatiu = c.value ("menorAlt", false);
-                    f.energia = c.value ("energia", std::vector<float> {});
-                    for (auto& a : c.value ("acords", nlohmann::json::array()))
-                        if (a.is_array() && a.size() >= 5)
-                            f.acords.push_back ({ a[0].get<double>(), a[1].get<double>(), a[2].get<int>(), a[3].get<bool>(), a[4].get<float>(),
-                                                  a.size() >= 6 ? a[5].get<int>() : -1 });
-                    for (auto& s : c.value ("seccions", nlohmann::json::array()))
-                    {
-                        lector::Seccio sc;
-                        const auto l = s.value ("lletra", std::string ("A"));
-                        sc.lletra = l.empty() ? 'A' : l[0];
-                        sc.nom = s.value ("nom", "");
-                        sc.compasIni = s.value ("ini", 0);
-                        sc.compasFi = s.value ("fi", 0);
-                        sc.energia = s.value ("energia", 0.0f);
-                        f.seccions.push_back (sc);
-                    }
-                    for (auto& t : c.value ("baix", nlohmann::json::array()))
-                    {
-                        lector::CompasBaix b;
-                        if (t.is_string() && llegeixAmbReferencia (t.get<std::string>(), f.baix, b, descodificaBaix)) f.baix.push_back (b);
-                        else { f.baix.clear(); break; }
-                    }
-                    for (auto& t : c.value ("bateria", nlohmann::json::array()))
-                    {
-                        lector::Graella g {};
-                        if (t.is_string() && llegeixAmbReferencia (t.get<std::string>(), f.bateria, g, descodifica)) f.bateria.push_back (g);
-                        else { f.bateria.clear(); break; }
-                    }
+                    f.durada = nombre (c, "durada", 0.0);
+                    f.bpm = nombre (c, "bpm", 0.0);
+                    f.bpmAlternatiu = nombre (c, "bpmAlt", 0.0);
+                    f.seguretatBpm = (float) nombre (c, "segBpm", 0.0);
+                    f.to = (int) enter (c, "to", 0);
+                    f.menor = boolea (c, "menor", false);
+                    f.seguretatTon = (float) nombre (c, "segTon", 0.0);
+                    f.toAlternatiu = (int) enter (c, "toAlt", 0);
+                    f.menorAlternatiu = boolea (c, "menorAlt", false);
+                    if (c.contains ("energia") && c["energia"].is_array())
+                        for (auto& x : c["energia"]) f.energia.push_back ((float) num (x));
+                    if (c.contains ("compassos") && c["compassos"].is_array())
+                        for (auto& x : c["compassos"]) f.compassos.push_back (num (x) / 1000.0);
+                    if (c.contains ("acords") && c["acords"].is_array())
+                        for (auto& a : c["acords"])
+                            if (a.is_array() && a.size() >= 5)
+                                f.acords.push_back ({ num (a[0]), num (a[1]), (int) num (a[2]), a[3].is_boolean() && a[3].get<bool>(), (float) num (a[4]),
+                                                      a.size() >= 6 ? (int) num (a[5], -1) : -1 });
+                    if (c.contains ("seccions") && c["seccions"].is_array())
+                        for (auto& s : c["seccions"])
+                        {
+                            if (! s.is_object()) continue;
+                            lector::Seccio sc;
+                            const auto l = text (s, "lletra");
+                            sc.lletra = l.empty() ? 'A' : l[0];
+                            sc.nom = text (s, "nom");
+                            sc.compasIni = (int) enter (s, "ini", 0);
+                            sc.compasFi = (int) enter (s, "fi", 0);
+                            sc.energia = (float) nombre (s, "energia", 0.0);
+                            f.seccions.push_back (sc);
+                        }
+                    if (c.contains ("baix") && c["baix"].is_array())
+                        for (auto& t : c["baix"])
+                        {
+                            lector::CompasBaix bx;
+                            if (t.is_string() && llegeixAmbReferencia (t.get<std::string>(), f.baix, bx, descodificaBaix)) f.baix.push_back (bx);
+                            else { f.baix.clear(); break; }
+                        }
+                    if (c.contains ("bateria") && c["bateria"].is_array())
+                        for (auto& t : c["bateria"])
+                        {
+                            lector::Graella g {};
+                            if (t.is_string() && llegeixAmbReferencia (t.get<std::string>(), f.bateria, g, descodifica)) f.bateria.push_back (g);
+                            else { f.bateria.clear(); break; }
+                        }
                     if (c.contains ("veu") && c["veu"].is_object())
                         for (auto& [part, v] : c["veu"].items())
                         {
                             if (! v.is_array() || v.size() < 10) continue;
                             lector::EstadistiquesVeu e;
-                            e.notes = v[0].get<int>(); e.frases = v[1].get<int>(); e.setzenesFrases = v[2].get<int>(); e.compassos = v[3].get<int>();
-                            e.notaMin = v[4].get<int>(); e.notaMax = v[5].get<int>();
+                            e.notes = (int) num (v[0]); e.frases = (int) num (v[1]); e.setzenesFrases = (int) num (v[2]); e.compassos = (int) num (v[3]);
+                            e.notaMin = (int) num (v[4], 127); e.notaMax = (int) num (v[5]);
                             auto copia = [] (const nlohmann::json& a, auto& dest)
                             {
                                 if (! a.is_array()) return;
-                                for (size_t i = 0; i < dest.size() && i < a.size(); ++i) dest[i] = a[i].get<int>();
+                                for (size_t i = 0; i < dest.size() && i < a.size(); ++i) dest[i] = (int) num (a[i]);
                             };
                             copia (v[6], e.intervals); copia (v[7], e.graus); copia (v[8], e.posicio); copia (v[9], e.registre);
                             f.veu[part] = e;
                         }
-                    f.bpmCorregit = c.value ("bpmCorregit", false);
-                    f.tonCorregida = c.value ("tonCorregida", false);
-                    f.seccionsCorregides = c.value ("seccionsCorregides", false);
+                    f.bpmCorregit = boolea (c, "bpmCorregit", false);
+                    f.tonCorregida = boolea (c, "tonCorregida", false);
+                    f.seccionsCorregides = boolea (c, "seccionsCorregides", false);
+                    f.acordsCorregits = boolea (c, "acordsCorregits", false);
                     reescriuGraus (f);
                 }
-                b.cancons.push_back (std::move (f));
+                catch (...)
+                {
+                    // l'anàlisi d'aquesta cançó no s'entén: es manté la fitxa (estils, etiquetes, revisada) i es torna a analitzar
+                    const auto fitxer = f.fitxer; const auto meta = f.meta; const auto estils = f.estils; const auto etiq = f.etiquetes;
+                    const bool rev = f.revisada, ref = f.referencia;
+                    f = Fitxa {};
+                    f.fitxer = fitxer; f.meta = meta; f.estils = estils; f.etiquetes = etiq; f.revisada = rev; f.referencia = ref;
+                    f.analitzada = false;
+                }
             }
-            return b;
+            b.cancons.push_back (std::move (f));
         }
-        catch (...)
-        {
-            return std::nullopt;
-        }
+        return b;
     }
 }

@@ -13,9 +13,9 @@
     el redoble. No són les notes exactes (ni les notes fantasma, ni els toms): és l'esquelet del groove. */
 namespace mibase::lector
 {
-    enum Carril { Bombo = 0, Caixa, Charles, Plat, numCarrils };
+    enum Carril { Bombo = 0, Caixa, Charles, Plat, Toms, numCarrils };   // 1.52: toms (al final: les fitxes d'abans en tenen 4)
     /** Les notes General MIDI de cada carril (bombo 36, caixa 38, charles tancat 42, crash 49). */
-    constexpr int notaGM[numCarrils] = { 36, 38, 42, 49 };
+    constexpr int notaGM[numCarrils] = { 36, 38, 42, 49, 47 };
     const char* nomCarril (int c);
 
     using Graella = std::array<std::array<uint8_t, 16>, numCarrils>;   // velocitat (0 = res) per carril i setzena
