@@ -692,6 +692,14 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.62.0** — **Lector: compassos, acords i parts**. Nou botó **«Mou l'u»** a la fitxa (al costat del tempo): si els compassos han
+  quedat desplaçats (les parts comencen mig compàs abans o després), tries «Mig compàs», «Un temps més tard» o «més aviat» i la
+  cançó es torna a analitzar amb l'u al lloc nou (les parts corregides es mantenen; es recorda per a les properes anàlisis).
+  **Acords**: ara surten sobretot de l'acompanyament separat (guitarres, sintes, teclats) i el baix només ajuda; canviar d'acord a
+  mig compàs costa més. Així una intro d'un sol acord amb un baix que camina ja no s'omple d'acords inventats (cal tornar a
+  analitzar les cançons, amb la separació d'instruments activada). **Parts**: un clic a una part la fa sonar (un altre clic
+  l'atura); el botó dret obre les opcions. **Internet**: el menú del disc mostra tots els estils trobats per triar-ne
+  (abans s'agafava qualsevol estil teu que contingués «rock»).
 - **1.61.0** — **Lector: estil i etiquetes d'internet**. Quan afegeixes un disc, Mibase busca a MusicBrainz (gratuït, sense
   compte) l'estil del disc i les etiquetes de cada cançó, i les tradueix a les teves (#canyera, #íntima, #himne...). **Només són
   suggeriments**: l'estil apareix al menú del disc (clic dret → «Posa l'estil trobat a internet») i les etiquetes al botó d'afegir

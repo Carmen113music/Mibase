@@ -17,7 +17,7 @@ namespace
             comprova (g.size() == 2 && g[0] == "grunge", "els gèneres, els més votats primer (les etiquetes, no)");
             const auto t = internet::generes (R"({"artists":[{"tags":[{"name":"alternative rock","count":3}]}]})");
             comprova (t.size() == 1 && t[0] == "alternative rock", "d'un grup, si no hi ha gèneres, les etiquetes");
-            comprova (internet::estilSuggerit ({ "grunge", "rock" }, { "Indie-pop", "Grunge / Rock alternatiu" }) == "Grunge / Rock alternatiu", "un estil que ja tens");
+            comprova (internet::estilSuggerit ({ "alternative rock", "grunge" }, { "Rock", "Grunge" }) == "Grunge", "un estil que ja tens (1.62: el nom sencer, no «rock» dins d'«alternative rock»)");
             comprova (internet::estilSuggerit ({ "grunge" }, { "Indie-pop" }) == "Grunge", "si no, el gènere");
             const auto u = internet::urlCercaDisc ("Soundgarden", "Louder Than Love");
             comprova (u.find ("musicbrainz.org/ws/2/release-group/?query=") != std::string::npos && u.find (' ') == std::string::npos && u.find ("fmt=json") != std::string::npos, "l'adreça");

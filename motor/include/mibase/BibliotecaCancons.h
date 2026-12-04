@@ -42,6 +42,8 @@ namespace mibase::cancons
         std::vector<std::string> etiquetesSuggerides;
         std::string estilSuggerit;
         bool cercadaInternet = false;
+        std::vector<std::string> generesInternet;   // 1.62: els estils que hi ha a internet (per triar-ne)
+        int desplacamentCompas = 0;                 // 1.62: el primer temps, mogut a mà (0..3 temps)
         bool referencia = false;            // pesa més a l'estil
         bool revisada = false;              // en Roger ja l'ha revisada
         std::string origen;                 // 1.50: buit = meva; si no, de qui s'ha importat («Alfredo»). La clau porta «[Alfredo] » davant

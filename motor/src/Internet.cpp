@@ -206,15 +206,10 @@ namespace mibase::internet
 
     std::string estilSuggerit (const std::vector<std::string>& generes, const std::vector<std::string>& estils)
     {
+        // 1.62: només si es diu igual (abans, «alternative rock» triava qualsevol estil amb «rock»)
         for (auto& g : generes)
-        {
-            const auto gm = minuscules (g);
             for (auto& e : estils)
-            {
-                const auto em = minuscules (e);
-                if (em == gm || (gm.size() >= 4 && em.find (gm) != std::string::npos) || (em.size() >= 4 && gm.find (em) != std::string::npos)) return e;
-            }
-        }
+                if (minuscules (e) == minuscules (g)) return e;
         if (generes.empty()) return {};
         auto r = generes.front();
         if (! r.empty()) r[0] = (char) std::toupper ((unsigned char) r[0]);

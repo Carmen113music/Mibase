@@ -45,6 +45,6 @@ namespace mibase::internet
     /** Les etiquetes d'en Roger que corresponen a les de Last.fm (les que tenen prou pes), sense repetir. */
     std::vector<std::string> tradueix (const std::vector<std::pair<std::string, int>>& lastfm,
                                        const std::vector<std::pair<std::string, std::string>>& taula, int pesMinim = 15);
-    /** L'estil de la biblioteca que s'assembla al primer gènere que en tingui un; si no, el primer gènere amb majúscula. */
+    /** L'estil de la biblioteca que es diu igual que un gènere (el més votat primer); si no, el primer gènere amb majúscula. */
     std::string estilSuggerit (const std::vector<std::string>& generes, const std::vector<std::string>& estils);
 }
