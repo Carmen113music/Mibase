@@ -692,6 +692,10 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.59.0** — Taulell de treball:
+  - **Alçada de les pistes**: totes comencen a l'alçada mínima. Arrossega la vora de sota d'una pista (a la columna dels noms) per fer-la més alta. Es desa amb el projecte. Alt+rodeta canvia l'alçada de totes i manté la proporció de les que has fet més altes. Z i Maj+Z només fan zoom del temps.
+  - **Inserts**: arrossega un efecte sobre un altre de la mateixa pista i s'intercanvien. Amb Ctrl, el copies (amb els mateixos ajustos) a una altra casella, també d'una altra pista. Sense Ctrl, a una altra pista, el mous. Fora de les caselles, el treus (com abans).
+  - **Enviaments**: clica un enviament (no la llumeta) i surt un fader amb la quantitat que s'envia. Mou-lo sense deixar anar; doble clic: 0 dB.
 - **1.58.0** — Song Creator, Lector:
   - **Discs agrupats per grup**: cada grup té una capçalera (clic per plegar-lo o desplegar-lo) i a sota els seus discs. Amb el botó dret pots canviar el nom d'un grup (si ja n'hi ha un amb aquest nom, s'ajunten amb els seus estils), canviar el nom d'un disc o moure el disc a un altre grup.
   - **Estructura**: quan deixes anar un límit arrossegat, sona la part que comença al límit nou (si ja sonava alguna cosa, s'atura abans). Un clic a la franja ho atura.

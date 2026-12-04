@@ -685,7 +685,7 @@ juce::Rectangle<float> VistaPistes::rectClip (int pista, const Clip& c) const
 {
     const float y = (float) estat.yPista (pista);
     const float xa = estat.x (c.iniciVisible()), xb = estat.x (c.fiVisible());
-    return { xa, y + 5.0f, juce::jmax (2.0f, xb - xa), (float) estat.altPista - 10.0f };
+    return { xa, y + 5.0f, juce::jmax (2.0f, xb - xa), (float) estat.altP (pista) - 10.0f };
 }
 
 float VistaPistes::yGuany (const Clip& c, juce::Rectangle<float> r) const
@@ -1144,7 +1144,7 @@ void VistaPistes::pintaFilaCarpeta (juce::Graphics& g, int fila)
     const auto idCarpeta = p.pistes[(size_t) fila].carpeta;
     const auto membres = ed::pistesDeCarpeta (p, idCarpeta);
     if (membres.empty()) return;
-    const float y0 = (float) estat.yPista (fila) + 5.0f, alt = (float) estat.altPista - 10.0f;
+    const float y0 = (float) estat.yPista (fila) + 5.0f, alt = (float) estat.altP (fila) - 10.0f;
     const float franja = alt / (float) membres.size();
     for (int m = 0; m < (int) membres.size(); ++m)
     {
@@ -1193,37 +1193,37 @@ void VistaPistes::paint (juce::Graphics& g)
     for (int i = 0; i < estat.numPistes(); ++i)
     {
         const int y = estat.yPista (i);
-        if (estat.altDe (i) == 0 || y > getHeight() || y + estat.altPista < 0) continue;
+        if (estat.altDe (i) == 0 || y > getHeight() || y + estat.altP (i) < 0) continue;
         g.setColour (estat.pistaEsTriada (i) ? tema::triat : (i % 2 == 0 ? tema::fons : juce::Colour (0xff19191e)));
         if (estat.filaCarpeta (i)) g.setColour (juce::Colour (0xff1d1d23));
-        g.fillRect (0, y, getWidth(), estat.altPista);
+        g.fillRect (0, y, getWidth(), estat.altP (i));
         const auto& t = estat.projecte.pistes[(size_t) i];
         if (! estat.filaCarpeta (i) && ! mibase::esBus (t) && ! mibase::esAcords (t))
         {
             // 0.84: tota la fila, una mica tenyida del color de la pista (per distingir-les d'un cop d'ull)
             g.setColour (EstatEstudi::colorPista (t).withAlpha (0.075f));
-            g.fillRect (0, y, getWidth(), estat.altPista);
+            g.fillRect (0, y, getWidth(), estat.altP (i));
         }
         if (mibase::esAcords (t))
         {
             g.setColour (juce::Colour (0xffa98bff).withAlpha (0.05f));   // 0.36: la pista d'Acords
-            g.fillRect (0, y, getWidth(), estat.altPista);
+            g.fillRect (0, y, getWidth(), estat.altP (i));
             g.setColour (juce::Colour (0xffa98bff).withAlpha (0.5f));
-            g.fillRect (0, y + estat.altPista - 2, getWidth(), 2);
+            g.fillRect (0, y + estat.altP (i) - 2, getWidth(), 2);
         }
         if (mibase::esBus (t))
         {
             // 0.34: fila d'un grup o retorn: tenyida i ratllada (no hi van clips)
             const auto col = EstatEstudi::colorPista (t);
             g.setColour (col.withAlpha (0.07f));
-            g.fillRect (0, y, getWidth(), estat.altPista);
+            g.fillRect (0, y, getWidth(), estat.altP (i));
             g.setColour (col.withAlpha (0.05f));
-            for (int x = -estat.altPista; x < getWidth(); x += 14)
-                g.drawLine ((float) x, (float) (y + estat.altPista), (float) (x + estat.altPista), (float) y, 4.0f);
+            for (int x = -estat.altP (i); x < getWidth(); x += 14)
+                g.drawLine ((float) x, (float) (y + estat.altP (i)), (float) (x + estat.altP (i)), (float) y, 4.0f);
             g.setColour (col.withAlpha (0.45f));
             g.setFont (dibuix::lletra (11.0f, true));
             g.drawText (dibuix::majuscules (t.tipus == "fx" ? "Retorn d'efectes"_ca : "Grup"_ca) + "  ·  " + dibuix::utf8 (t.nom),
-                        juce::Rectangle<int> (12, y, getWidth() - 24, estat.altPista), juce::Justification::centredLeft, false);
+                        juce::Rectangle<int> (12, y, getWidth() - 24, estat.altP (i)), juce::Justification::centredLeft, false);
             if (i == 0 || ! mibase::esBus (estat.projecte.pistes[(size_t) (i - 1)]))
             {
                 g.setColour (tema::accent.withAlpha (0.7f));
@@ -1231,7 +1231,7 @@ void VistaPistes::paint (juce::Graphics& g)
             }
         }
         g.setColour (tema::linia.withAlpha (0.6f));
-        g.fillRect (0, y + estat.altPista - 1, getWidth(), 1);
+        g.fillRect (0, y + estat.altP (i) - 1, getWidth(), 1);
     }
 
     // Abans del començament (quan el zoom centrat hi arriba): més fosc.
@@ -1267,7 +1267,7 @@ void VistaPistes::paint (juce::Graphics& g)
             for (const auto& c : t.clips)
             {
                 if (! c.midi || ! c.acordsPropis || c.blocs.empty()) continue;
-                auto r = juce::Rectangle<float> (estat.x (c.iniciVisible()), (float) estat.yPista (i) + 5.0f, estat.x (c.fiVisible()) - estat.x (c.iniciVisible()), (float) estat.altPista - 10.0f);
+                auto r = juce::Rectangle<float> (estat.x (c.iniciVisible()), (float) estat.yPista (i) + 5.0f, estat.x (c.fiVisible()) - estat.x (c.iniciVisible()), (float) estat.altP (i) - 10.0f);
                 if (r.getRight() < 0.0f || r.getX() > w) continue;
                 juce::Graphics::ScopedSaveState guarda (g);
                 g.reduceClipRegion (r.toNearestInt());
@@ -1285,7 +1285,7 @@ void VistaPistes::paint (juce::Graphics& g)
                 if (tb - ta <= 1.0e-6) continue;
                 // 0.81: el crossfade curt entre dos trossos de preses del comp no és una trepitjada
                 if (tb - ta <= ed::crossfadeComp + 1.0e-6 && ed::takeDe (t, t.clips[(size_t) a]) >= 0 && ed::takeDe (t, t.clips[(size_t) b]) >= 0) continue;
-                auto r = juce::Rectangle<float> (estat.x (ta), (float) estat.yPista (i) + 5.0f, estat.x (tb) - estat.x (ta), (float) estat.altPista - 10.0f);
+                auto r = juce::Rectangle<float> (estat.x (ta), (float) estat.yPista (i) + 5.0f, estat.x (tb) - estat.x (ta), (float) estat.altP (i) - 10.0f);
                 if (r.getRight() < 0.0f || r.getX() > w) continue;
                 juce::Graphics::ScopedSaveState guarda (g);
                 g.reduceClipRegion (r.toNearestInt());
@@ -1345,7 +1345,7 @@ void VistaPistes::paint (juce::Graphics& g)
     {
         const double a = juce::jmin (tLlapis, t0), b = juce::jmax (tLlapis, t0);
         const double fi = b - a < 1e-6 ? a + ed::segonsPerCompas (estat.projecte) : b;
-        auto r = juce::Rectangle<float> (estat.x (a), (float) estat.yPista (lloc0.pista) + 5.0f, estat.x (fi) - estat.x (a), (float) estat.altPista - 10.0f);
+        auto r = juce::Rectangle<float> (estat.x (a), (float) estat.yPista (lloc0.pista) + 5.0f, estat.x (fi) - estat.x (a), (float) estat.altP (lloc0.pista) - 10.0f);
         g.setColour (tema::accent.withAlpha (0.18f));
         g.fillRoundedRectangle (r, 6.0f);
         g.setColour (tema::accent);
@@ -1380,7 +1380,7 @@ void VistaPistes::paint (juce::Graphics& g)
     {
         const int fila = juce::jlimit (0, estat.numPistes(), filaDeixar);
         g.setColour (tema::accent.withAlpha (0.12f));
-        g.fillRect (0, estat.yPista (fila), getWidth(), fila < estat.numPistes() ? estat.altPista : 44);
+        g.fillRect (0, estat.yPista (fila), getWidth(), fila < estat.numPistes() ? estat.altP (fila) : 44);
     }
 
     // Gravant: la zona que s'està gravant, a la pista amb el botó encès.
@@ -1394,7 +1394,7 @@ void VistaPistes::paint (juce::Graphics& g)
         {
             if (! estat.projecte.pistes[(size_t) i].grava || estat.altDe (i) == 0) continue;
             auto r = juce::Rectangle<float> (estat.x (desDeGrav), (float) estat.yPista (i) + 5.0f,
-                                             estat.x (estat.capcal) - estat.x (desDeGrav), (float) estat.altPista - 10.0f);
+                                             estat.x (estat.capcal) - estat.x (desDeGrav), (float) estat.altP (i) - 10.0f);
             g.setColour (vintage::ledVermell.withAlpha (0.18f));
             g.fillRoundedRectangle (r, 6.0f);
             g.setColour (vintage::ledVermell.withAlpha (0.8f));
@@ -1417,7 +1417,7 @@ void VistaPistes::paint (juce::Graphics& g)
             g.setColour (tema::accent);
             g.setFont (dibuix::lletra (11.0f, true));
             g.drawText ("Pre-roll", r.reduced (6.0f, 0.0f), juce::Justification::centredLeft, false);
-            g.fillRect (juce::Rectangle<float> (estat.x (estat.cursorGravacio) - 1.0f, (float) estat.yPista (i) + 3.0f, 2.0f, (float) estat.altPista - 6.0f));
+            g.fillRect (juce::Rectangle<float> (estat.x (estat.cursorGravacio) - 1.0f, (float) estat.yPista (i) + 3.0f, 2.0f, (float) estat.altP (i) - 6.0f));
         }
     }
 
@@ -1807,7 +1807,7 @@ void VistaPistes::pintaTakes (juce::Graphics& g, int pista)
         g.setColour (tema::accent);
         g.drawRect (r, 1.5f);
         // i a la pista principal, on anirà
-        auto rp = juce::Rectangle<float> (r.getX(), (float) estat.yPista (pista) + 5.0f, r.getWidth(), (float) estat.altPista - 10.0f);
+        auto rp = juce::Rectangle<float> (r.getX(), (float) estat.yPista (pista) + 5.0f, r.getWidth(), (float) estat.altP (pista) - 10.0f);
         g.setColour (tema::accent.withAlpha (0.12f));
         g.fillRect (rp);
     }
@@ -2472,7 +2472,7 @@ void VistaPistes::mouseDrag (const juce::MouseEvent& e)
                     break;
                 case Mode::Guany:
                 {
-                    const double alt = (estat.altPista - 10) * 0.8;
+                    const double alt = (estat.altP (lloc0.pista) - 10) * 0.8;
                     ed::guany (c, guany0 - (e.y - inici.y) * (-ed::guanyMinDb) / alt);
                     estat.info = "Volum del clip: " + EstatEstudi::textDb (c.guanyDb);
                     break;
@@ -2765,8 +2765,8 @@ juce::Rectangle<int> Capcaleres::rectTecla (int pista, int quina) const
     // 1.20: tecles en una graella de 3 columnes: a baix M / S / gravar; a sobre instrument / Ac / E/S.
     // L'alçada s'ajusta perquè hi càpiguen el nom i les dues files.
     const int y = estat.yPista (pista);
-    const int h = juce::jlimit (14, 20, (estat.altPista - 33) / 2);
-    const int baix = y + estat.altPista - 6;
+    const int h = juce::jlimit (14, 20, (estat.altP (pista) - 33) / 2);
+    const int baix = y + estat.altP (pista) - 6;
     return { 14 + quina * 31, baix - h, 28, h };
 }
 
@@ -2818,8 +2818,8 @@ void Capcaleres::paint (juce::Graphics& g)
     {
         const auto& t = p.pistes[(size_t) i];
         const int y = estat.yPista (i);
-        if (estat.altDe (i) == 0 || y > getHeight() || y + estat.altPista < 0) continue;
-        auto r = juce::Rectangle<int> (0, y, getWidth(), estat.altPista);
+        if (estat.altDe (i) == 0 || y > getHeight() || y + estat.altP (i) < 0) continue;
+        auto r = juce::Rectangle<int> (0, y, getWidth(), estat.altP (i));
 
         if (estat.filaCarpeta (i))
         {
@@ -2915,7 +2915,7 @@ void Capcaleres::paint (juce::Graphics& g)
             g.drawFittedText (juce::String::fromUTF8 ("\xe2\x86\x92 ") + EstatEstudi::textDesti (p, t),
                               juce::Rectangle<int> (rectTecla (i, 1).getRight() + 10, rectTecla (i, 1).getY(), getWidth() - rectTecla (i, 1).getRight() - 32, rectTecla (i, 1).getHeight()),
                               juce::Justification::centredLeft, 1, 0.8f);
-            dibuixEstudi::vumetres (g, juce::Rectangle<float> ((float) getWidth() - 16.0f, (float) y + 8.0f, 10.0f, (float) estat.altPista - 16.0f),
+            dibuixEstudi::vumetres (g, juce::Rectangle<float> ((float) getWidth() - 16.0f, (float) y + 8.0f, 10.0f, (float) estat.altP (i) - 16.0f),
                                     estat.nivell (i, 0), estat.nivell (i, 1));
             g.setColour (tema::linia.withAlpha (0.6f));
             g.fillRect (0, r.getBottom() - 1, getWidth(), 1);
@@ -3004,7 +3004,7 @@ void Capcaleres::paint (juce::Graphics& g)
         }
 
         // Vúmetre de la pista (si té el botó de gravar encès, també el que entra).
-        dibuixEstudi::vumetres (g, juce::Rectangle<float> ((float) getWidth() - 16.0f, (float) y + 8.0f, 10.0f, (float) estat.altPista - 16.0f),
+        dibuixEstudi::vumetres (g, juce::Rectangle<float> ((float) getWidth() - 16.0f, (float) y + 8.0f, 10.0f, (float) estat.altP (i) - 16.0f),
                                 estat.nivell (i, 0), estat.nivell (i, t.canals == 2 ? 1 : 0));
 
         g.setColour (tema::linia.withAlpha (0.6f));
@@ -3246,7 +3246,7 @@ juce::Rectangle<int> Capcaleres::rectAltraTonalitat (int fila) const
     if (fila < 0 || fila >= estat.numPistes() || ! mibase::esAcords (estat.projecte.pistes[(size_t) fila])) return {};
     const int y = estat.yPista (fila) + 6 + 20;
     const juce::Rectangle<int> r (getWidth() - 10 - 64, y + 1, 64, 20);
-    return r.getX() > 110 && estat.altPista >= 50 ? r : juce::Rectangle<int>();
+    return r.getX() > 110 && estat.altP (fila) >= 50 ? r : juce::Rectangle<int>();
 }
 
 bool Capcaleres::esEstreta (int fila) const
@@ -3293,10 +3293,35 @@ juce::Rectangle<int> Capcaleres::rectObreInstrument (int fila) const
     return rectCellaDalt (fila, 0);   // 1.20: a sobre de la M
 }
 
+int Capcaleres::voraA (juce::Point<int> p) const
+{
+    for (int i = 0; i < estat.numPistes(); ++i)
+    {
+        if (estat.modeFila (i) != 1) continue;
+        const int baix = estat.yPista (i) + estat.altP (i);
+        if (std::abs (p.y - baix) <= 3) return i;
+    }
+    return -1;
+}
+
+void Capcaleres::mouseMove (const juce::MouseEvent& e)
+{
+    setMouseCursor (voraA (e.getPosition()) >= 0 ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
+}
+
 void Capcaleres::mouseDown (const juce::MouseEvent& e)
 {
     const int fila = estat.pistaA (e.y);
     arrossegant = desti = -1;
+    redimensiona = voraA (e.getPosition());
+    if (redimensiona >= 0)
+    {
+        // 1.59: la pista es fa més alta (o més baixa, fins a la mínima); queda desada amb el projecte
+        alcada0 = estat.altP (redimensiona);
+        inici = e.getPosition();
+        comencaCanvi();
+        return;
+    }
 
     if (fila == estat.numPistes() && e.y < estat.yPista (fila) + 44)
     {
@@ -3517,6 +3542,14 @@ void Capcaleres::mouseDown (const juce::MouseEvent& e)
 
 void Capcaleres::mouseDrag (const juce::MouseEvent& e)
 {
+    if (redimensiona >= 0 && redimensiona < estat.numPistes())
+    {
+        const int h = juce::jmax (estat.altPista, alcada0 + e.y - inici.y);
+        estat.projecte.pistes[(size_t) redimensiona].alcada = juce::jlimit (1.0f, 6.0f, (float) h / (float) estat.altPista);
+        estat.info = "Alçada de la pista: "_ca + juce::String (estat.altP (redimensiona)) + " px";
+        estat.avisa();
+        return;
+    }
     if (arrossegant < 0) return;
     // 0.10: una pista MIDI arrossegada fora dels noms es pot deixar al botó de notes fantasma d'un Piano Roll.
     if (! getLocalBounds().contains (e.getPosition()) && arrossegant < estat.numPistes()
@@ -3548,6 +3581,14 @@ void Capcaleres::mouseDrag (const juce::MouseEvent& e)
 
 void Capcaleres::mouseUp (const juce::MouseEvent&)
 {
+    if (redimensiona >= 0)
+    {
+        redimensiona = -1;
+        acabaCanvi();
+        estat.info.clear();
+        estat.avisa();
+        return;
+    }
     if (arrossegant >= 0 && desti >= 0 && desti != arrossegant)
     {
         comencaCanvi();

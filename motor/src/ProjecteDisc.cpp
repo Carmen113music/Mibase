@@ -676,6 +676,7 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                     }
                 if (t.takes.size() <= 1) t.takes.clear();
                 t.takesObertes = e.value ("takesObertes", true);
+                if (e.contains ("alcada") && e["alcada"].is_number()) t.alcada = std::clamp ((float) e["alcada"].get<double>(), 1.0f, 6.0f);
                 if (t.id.empty()) t.id = "t" + std::to_string (++p.comptador);
                 p.pistes.push_back (t);
             }
@@ -972,6 +973,7 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                 pista["takes"] = tk;
                 pista["takesObertes"] = t.takesObertes;
             }
+            if (t.alcada > 1.001f) pista["alcada"] = t.alcada;   // 1.59
             if (! t.instrument.empty()) pista["instrument"] = t.instrument;
             if (! t.nomInstrument.empty()) { pista["nomInstrument"] = t.nomInstrument; pista["estatInstrument"] = t.estatInstrument; }
             else if (! t.estatInstrument.empty()) pista["estatInstrument"] = t.estatInstrument;   // 0.88: el SUB & BASS (sense nom de plugin)
