@@ -692,6 +692,8 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.65.0** — Les etiquetes que proposa Mibase escoltant la cançó (agressiva, heavy metal, suau...) **es posen soles** a la
+  cançó en analitzar-la. Si en treus alguna, no torna a aparèixer quan la tornis a analitzar.
 - **1.64.0** — **Lector: tonalitat i acords**. Els acords i les tonalitats s'escriuen sempre amb **sostinguts** (A#, D#m, G#
   major), mai amb bemolls. El Lector mesura l'**afinació** de cada cançó (no totes són a La 440: discos antics, cintes,
   bandes que afinen una mica diferent) i hi ajusta les notes dels acords, de la tonalitat i del baix (cal tornar a analitzar).

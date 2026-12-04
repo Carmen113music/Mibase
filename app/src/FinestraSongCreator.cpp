@@ -2755,6 +2755,7 @@ private:
         if (! r.etiquetesAmbient.empty())   // 1.63: amb les equivalències d'en Roger («agressiva = canyera»)
         {
             const auto taula = mibase::internet::taula (fitxerTaulaInternet().loadFileAsString().toStdString());
+            const auto abans = f->etiquetesEscoltades;
             f->etiquetesEscoltades.clear();
             for (auto& e : r.etiquetesAmbient)
             {
@@ -2762,6 +2763,10 @@ private:
                 for (auto& [de, a] : taula) if (de == x) { x = a; break; }
                 if (std::find (f->etiquetesEscoltades.begin(), f->etiquetesEscoltades.end(), x) == f->etiquetesEscoltades.end()) f->etiquetesEscoltades.push_back (x);
             }
+            // 1.65: es posen soles a la cançó; les que ja havia proposat abans no (si les has tret, no tornen)
+            for (auto& x : f->etiquetesEscoltades)
+                if (std::find (abans.begin(), abans.end(), x) == abans.end() && std::find (f->etiquetes.begin(), f->etiquetes.end(), x) == f->etiquetes.end())
+                    f->etiquetes.push_back (x);
         }
         desa();
         omplDiscs();
