@@ -106,6 +106,7 @@ private:
                                   "Model Demucs v4 (174 MB, ús personal). El Lector separa bateria, baix, veu i la resta; en treu el baix i la veu."_ca });
             elements.push_back ({ "Separació d'instruments (processador)"_ca, "Model Demucs v4 de 6 instruments (55 MB, ús personal). Més lent; només si no va la targeta gràfica."_ca });
             elements.push_back ({ "Transcripció de bateria"_ca, "Xarxa ADTOF (bombo, caixa, charles, plats i toms). Ja ve dins de Mibase: no cal baixar res."_ca });
+            elements.push_back ({ "Ambient de les cançons"_ca, "MusiCNN i classificadors d'Essentia (UPF): agressiva, trista, ballable... Ja ve dins de Mibase."_ca });   // 1.63
             for (size_t i = 0; i < elements.size(); ++i)
             {
                 auto& e = elements[i];
@@ -235,6 +236,7 @@ private:
             else posa (3, false, gpu ? "No cal (ja tens el de la targeta)"_ca : "No instal·lat"_ca, "Baixa (55 MB)"_ca, baixant < 0);
             // 5 xarxa de bateria
             posa (4, true, "Inclosa"_ca, {}, false);
+            posa (5, true, "Inclosa"_ca, {}, false);
             for (auto& e : elements) if (e.boto->getButtonText().startsWith ("Obre")) e.boto->setButtonText ("Obre la carpeta"_ca);
             repaint();
         }

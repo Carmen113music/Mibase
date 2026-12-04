@@ -188,7 +188,9 @@ namespace mibase::internet
                "dark = fosca\nmoody = fosca\n"
                "dance = ballable\ndanceable = ballable\ngroovy = ballable\nfunky = ballable\n"
                "love = romàntica\nromantic = romàntica\nlove songs = romàntica\n"
-               "instrumental = instrumental\nlive = directe\n";
+               "instrumental = instrumental\nlive = directe\n"
+               "# També serveix per a les que proposa Mibase escoltant la cançó (en català). Per exemple:\n"
+               "# agressiva = canyera\n";
     }
 
     std::vector<std::string> tradueix (const std::vector<std::pair<std::string, int>>& lastfm,

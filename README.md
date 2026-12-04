@@ -692,6 +692,13 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.63.0** — **Lector: etiquetes escoltant la cançó**. En analitzar una cançó, Mibase l'escolta (16 trossos de 3 segons)
+  amb els models d'Essentia (Universitat Pompeu Fabra) i en proposa etiquetes en català: com sona (agressiva, alegre, trista,
+  relaxada, festiva, acústica, electrònica, ballable, instrumental) i les que li posaria la gent (rock, heavy metal, suau,
+  enganxosa, veu femenina, anys 90...). Surten al botó «Afegeix» de les etiquetes, a «Escoltant la cançó»; res no es posa sol.
+  Funciona sense internet i amb qualsevol cançó (també maquetes). Les cançons que ja tens les tindran quan les tornis a
+  analitzar. A Biblioteca → Equivalències d'etiquetes pots canviar-les per les teves (per exemple «agressiva = canyera»).
+  Model inclòs (Fitxer → Descàrregues essencials: «Inclosa»), llicència CC BY-NC-SA 4.0 (ús personal).
 - **1.62.0** — **Lector: compassos, acords i parts**. Nou botó **«Mou l'u»** a la fitxa (al costat del tempo): si els compassos han
   quedat desplaçats (les parts comencen mig compàs abans o després), tries «Mig compàs», «Un temps més tard» o «més aviat» i la
   cançó es torna a analitzar amb l'u al lloc nou (les parts corregides es mantenen; es recorda per a les properes anàlisis).

@@ -12,6 +12,7 @@
 #include <mibase/LectorBateria.h>
 #include <mibase/XarxaBateria.h>
 #include <mibase/Internet.h>
+#include <mibase/XarxaAmbient.h>
 #include "BinaryData.h"
 #include <mibase/LectorCancons.h>
 #include <mibase/MixAssistant.h>
@@ -154,6 +155,7 @@ namespace
         double segons = 0.0;
         bool separada = false;
         bool graellaDeBateria = false;   // 1.54: els compassos surten de la bateria
+        std::vector<std::string> etiquetesAmbient;   // 1.63: escoltant la cançó (en català)
     };
 
     /** El fil que analitza les cançons, una rere l'altra. Mai toca la interfície: el resultat va amb callAsync. */
@@ -261,6 +263,13 @@ namespace
                         return ! threadShouldExit();
                     });
                     fase = 0;
+                    if (threadShouldExit()) return res;
+                }
+                // 1.63: com sona (agressiva, trista, ballable...): 16 trossos de 3 s repartits per la cançó
+                if (const auto& xa = xarxaAmbient(); xa.llesta())
+                {
+                    const auto amb = xa.escolta (mono.data(), mono.size(), fs, 16, [this] (float) { return ! threadShouldExit(); });
+                    res.etiquetesAmbient = mibase::lector::etiquetesAmbient (amb);
                     if (threadShouldExit()) return res;
                 }
                 // 1.54: els temps i els compassos, a partir de la bateria (si n'hi ha prou)
@@ -486,6 +495,16 @@ namespace
             {
                 mibase::lector::XarxaBateria n;
                 n.carrega (BinaryData::adtof_bateria_bin, (size_t) BinaryData::adtof_bateria_binSize);
+                return n;
+            }();
+            return x;
+        }
+        static const mibase::lector::XarxaAmbient& xarxaAmbient()   // 1.63
+        {
+            static const mibase::lector::XarxaAmbient x = []
+            {
+                mibase::lector::XarxaAmbient n;
+                n.carrega (BinaryData::essentia_ambient_bin, (size_t) BinaryData::essentia_ambient_binSize);
                 return n;
             }();
             return x;
@@ -1514,6 +1533,15 @@ private:
             m.addSectionHeader ("Proposades pel Lector"_ca);
             for (auto& e : suggerides) afegeix (e);
         }
+        // 1.63: les que proposa Mibase escoltant la cançó
+        std::vector<std::string> escoltades;
+        for (auto& e : f->etiquetesEscoltades) if (std::find (suggerides.begin(), suggerides.end(), e) == suggerides.end()) escoltades.push_back (e);
+        if (! escoltades.empty())
+        {
+            m.addSectionHeader ("Escoltant la cançó"_ca);
+            for (auto& e : escoltades) afegeix (e);
+        }
+        suggerides.insert (suggerides.end(), escoltades.begin(), escoltades.end());
         // 1.61: les trobades a internet
         std::vector<std::string> internet;
         for (auto& e : f->etiquetesSuggerides) if (std::find (suggerides.begin(), suggerides.end(), e) == suggerides.end()) internet.push_back (e);
@@ -2723,6 +2751,17 @@ private:
         f->mida = fl.getSize();
         f->data = fl.getLastModificationTime().toMilliseconds();
         // les etiquetes que proposa el Lector no s'hi posen soles: es mostren al menú «Afegeix»
+        if (! r.etiquetesAmbient.empty())   // 1.63: amb les equivalències d'en Roger («agressiva = canyera»)
+        {
+            const auto taula = mibase::internet::taula (fitxerTaulaInternet().loadFileAsString().toStdString());
+            f->etiquetesEscoltades.clear();
+            for (auto& e : r.etiquetesAmbient)
+            {
+                auto x = mibase::cancons::netejaEtiqueta (e);
+                for (auto& [de, a] : taula) if (de == x) { x = a; break; }
+                if (std::find (f->etiquetesEscoltades.begin(), f->etiquetesEscoltades.end(), x) == f->etiquetesEscoltades.end()) f->etiquetesEscoltades.push_back (x);
+            }
+        }
         desa();
         omplDiscs();
         if (fitxer == cancoTriada) fitxa.actualitza();

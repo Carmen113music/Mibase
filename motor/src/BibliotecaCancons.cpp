@@ -918,6 +918,7 @@ namespace mibase::cancons
             if (f.cercadaInternet) c["cercadaInternet"] = true;
             if (! f.generesInternet.empty()) c["generesInternet"] = f.generesInternet;
             if (f.desplacamentCompas != 0) c["desplacamentCompas"] = f.desplacamentCompas;
+            if (! f.etiquetesEscoltades.empty()) c["etiquetesEscoltades"] = f.etiquetesEscoltades;
             c["referencia"] = f.referencia;
             c["revisada"] = f.revisada;
             if (! f.origen.empty()) c["origen"] = f.origen;
@@ -1056,6 +1057,7 @@ namespace mibase::cancons
             f.cercadaInternet = boolea (c, "cercadaInternet", false);
             f.generesInternet = textos (c, "generesInternet");
             f.desplacamentCompas = (int) nombre (c, "desplacamentCompas", 0.0);
+            f.etiquetesEscoltades = textos (c, "etiquetesEscoltades");
             f.referencia = boolea (c, "referencia", false);
             f.revisada = boolea (c, "revisada", false);
             f.origen = text (c, "origen");
