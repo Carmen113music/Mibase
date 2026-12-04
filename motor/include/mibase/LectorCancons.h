@@ -78,7 +78,12 @@ namespace mibase::lector
 
     /** Analitza una cançó. «mono» a «fs» Hz (qualsevol; va més ràpid a ~11 kHz: vegeu redueix()).
         «progres» (si n'hi ha) rep 0..1; si torna false, s'atura i el resultat queda sense «correcte». */
-    Analisi analitza (const float* mono, size_t n, double fs, const std::function<bool (float)>& progres = {});
+    /** 1.54: uns temps i un inici de compàs que vénen de fora (de la bateria): si n'hi ha, l'anàlisi els fa servir en lloc
+        de buscar-los ella mateixa. «fase»: quin dels temps és el primer d'un compàs (0..3). */
+    struct GraellaExterna { std::vector<double> temps; int fase = 0; };
+
+    Analisi analitza (const float* mono, size_t n, double fs, const std::function<bool (float)>& progres = {},
+                      const GraellaExterna* graella = nullptr);
 
     /** 1.35: torna a triar els acords sabent quina nota toca el baix a cada mig compàs (classe de to, o -1 si no se
         sap). La nota del baix pesa molt per a l'arrel; si és la tercera o la quinta de l'acord tota l'estona, és una
