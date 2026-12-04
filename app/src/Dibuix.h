@@ -12,7 +12,7 @@ namespace dibuix
                        Principi, Grava, Desfes, Refes, Metronom, Importa, Rebobina, Endavant, Atura,
                        Fletxa2, Llapis, Goma, Tisores, Cola, Silenci, Mescla, Pistes, Requadre, Insereix,
                        Piano, Desenganxa, Enganxa, Fantasma, Quantitza, Amaga, Notes, Cadenat, Bucle,
-                       Encen, Canvia, Bateria, Finestra, Elastic, Font, Assistent };
+                       Encen, Canvia, Bateria, Finestra, Elastic, Font, Assistent, Dau, CadenatObert };
 
     inline juce::Path icona (Icona i, juce::Rectangle<float> r)
     {
@@ -229,6 +229,16 @@ namespace dibuix
                 p.startNewSubPath (4.5f, 15); p.lineTo (4.5f, 12); p.cubicTo (4.5f, 2.5f, 19.5f, 2.5f, 19.5f, 12); p.lineTo (19.5f, 15);
                 p.addRoundedRectangle (3.0f, 13.0f, 4.0f, 7.0f, 1.5f); p.addRoundedRectangle (17.0f, 13.0f, 4.0f, 7.0f, 1.5f);
                 p.startNewSubPath (9, 16); p.lineTo (10.5f, 12.5f); p.lineTo (12, 18); p.lineTo (13.5f, 14); p.lineTo (15, 16);
+                break;
+            case Icona::Dau:   // 1.47: un dau amb cinc punts
+                p.addRoundedRectangle (4.0f, 4.0f, 16.0f, 16.0f, 3.0f);
+                for (auto [x, y] : { std::pair<float, float> { 8.5f, 8.5f }, { 15.5f, 8.5f }, { 12.0f, 12.0f }, { 8.5f, 15.5f }, { 15.5f, 15.5f } })
+                    p.addEllipse (x - 0.9f, y - 0.9f, 1.8f, 1.8f);
+                break;
+            case Icona::CadenatObert:   // 1.47: cadenat obert (l'arc aixecat cap a un costat)
+                p.addRoundedRectangle (5.0f, 11.0f, 14.0f, 10.0f, 2.0f);
+                p.startNewSubPath (16, 11); p.lineTo (16, 7); p.quadraticTo (16, 3, 20, 3); p.quadraticTo (23, 3, 23, 7);
+                p.startNewSubPath (12, 15); p.lineTo (12, 17);
                 break;
             case Icona::Casa:
                 p.startNewSubPath (4, 11); p.lineTo (12, 4); p.lineTo (20, 11);

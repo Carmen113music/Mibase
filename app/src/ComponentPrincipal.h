@@ -2,6 +2,7 @@
 #include <mibase/Lead.h>
 
 #include "Capcalera.h"
+#include "Descarregues.h"
 #include "FinestraSongCreator.h"
 #include "Historial.h"
 #include "PantallaDiagnostic.h"
@@ -249,7 +250,7 @@ private:
         songCreator = std::make_unique<FinestraSongCreator> (p, [sp = juce::Component::SafePointer<ComponentPrincipal> (this)]
         {
             if (sp != nullptr) sp->songCreator = nullptr;
-        });
+        }, [this] (std::shared_ptr<const mibase::bateria::Mostra> m) { servei.escoltaSo (std::move (m)); });
     }
 
     void menuFitxer (juce::Component& on)
@@ -268,6 +269,7 @@ private:
         m.addItem (8, "Exporta la mescla (WAV)…"_ca, hiHaProjecte);
         m.addSeparator();
         m.addItem (10, "Preferències (targeta d'àudio, MIDI i latència)…"_ca);
+        m.addItem (11, "Descàrregues essencials…"_ca);   // 1.53
         {
             juce::PopupMenu mida;
             const int ara = servei.getAjustos().getIntValue ("interficie.mida", 100);
@@ -292,6 +294,14 @@ private:
                 case 8: if (estudi) estudi->exportaMescla(); break;
                 case 9: juce::JUCEApplication::getInstance()->systemRequestedQuit(); break;
                 case 10: obrePreferencies(); break;
+                case 11:
+                    if (descarregues == nullptr)
+                        descarregues = std::make_unique<FinestraDescarregues> ([sp = juce::Component::SafePointer<ComponentPrincipal> (this)]
+                        {
+                            if (sp != nullptr) sp->descarregues = nullptr;
+                        });
+                    else descarregues->toFront (true);
+                    break;
                 default:
                     if (r >= 170 && r <= 230)   // mida de la interfície (100 + %)
                     {
@@ -312,6 +322,7 @@ private:
     std::unique_ptr<PantallaEstudi> estudi;
     std::unique_ptr<PantallaDiagnostic> diagnostic;
     std::unique_ptr<FinestraSongCreator> songCreator;   // 1.33
+    std::unique_ptr<FinestraDescarregues> descarregues;   // 1.53
     juce::TooltipWindow tooltips { this, 600 };
     Capcalera::Pantalla actual = Capcalera::Pantalla::Inici;
 };
