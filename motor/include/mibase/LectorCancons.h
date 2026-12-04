@@ -54,6 +54,7 @@ namespace mibase::lector
         float seguretatBpm = 0.0f;
         int tempsPerCompas = 4;            // de moment sempre 4 (suposat)
         double iniciCompas = 0.0;          // segons del primer temps fort
+        double afinacio = 0.0;             // 1.64: semitons respecte de La 440 (−0,5..0,5; +0,2 = 20 cèntims amunt)
         std::vector<double> temps;         // els cops, en segons
 
         int to = 0;                        // classe de to de la tònica

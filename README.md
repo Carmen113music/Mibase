@@ -692,6 +692,10 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.64.0** — **Lector: tonalitat i acords**. Els acords i les tonalitats s'escriuen sempre amb **sostinguts** (A#, D#m, G#
+  major), mai amb bemolls. El Lector mesura l'**afinació** de cada cançó (no totes són a La 440: discos antics, cintes,
+  bandes que afinen una mica diferent) i hi ajusta les notes dels acords, de la tonalitat i del baix (cal tornar a analitzar).
+  Al menú d'una part (botó dret) ara es veu el nom que té («Estrofa (C)»), no només la lletra.
 - **1.63.0** — **Lector: etiquetes escoltant la cançó**. En analitzar una cançó, Mibase l'escolta (16 trossos de 3 segons)
   amb els models d'Essentia (Universitat Pompeu Fabra) i en proposa etiquetes en català: com sona (agressiva, alegre, trista,
   relaxada, festiva, acústica, electrònica, ballable, instrumental) i les que li posaria la gent (rock, heavy metal, suau,

@@ -214,7 +214,7 @@ namespace mibase::lector
                         const double f0 = yin (&y[(size_t) i0], w, fsN, 35.0, 400.0);
                         if (f0 > 0.0)
                         {
-                            const int m = (int) std::lround (69.0 + 12.0 * std::log2 (f0 / 440.0));
+                            const int m = (int) std::lround (69.0 + 12.0 * std::log2 (f0 / 440.0) - a.afinacio);   // 1.64: amb l'afinació de la cançó
                             if (m >= 23 && m <= 67) nota = m;
                         }
                     }

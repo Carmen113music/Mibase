@@ -552,7 +552,8 @@ namespace mibase::cancons
             Tonalitat t;
             t.to = f.to;
             t.escala = f.menor ? 1 : 0;
-            n += "/" + harmonia::nomTo (a.baix, t);
+            (void) t;
+            n += "/" + harmonia::nomTo (a.baix);   // 1.64: sostinguts
         }
         return n;
     }

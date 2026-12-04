@@ -1648,7 +1648,8 @@ private:
         if (f == nullptr) return;
         const auto s = f->seccions[(size_t) i];
         juce::PopupMenu m;
-        m.addSectionHeader ("Part " + juce::String::charToString ((juce::juce_wchar) s.lletra) + " (compassos " + juce::String (s.compasIni + 1) + "-" + juce::String (s.compasFi) + ")");
+        // 1.64: el nom que té ara (la lletra només diu quines parts s'assemblen)
+        m.addSectionHeader (S (s.nom) + " (" + juce::String::charToString ((juce::juce_wchar) s.lletra) + ") \xc2\xb7 compassos "_ca + juce::String (s.compasIni + 1) + "-" + juce::String (s.compasFi));
         m.addItem (70, seccioSonant && seccioSonant() == i ? "Atura" : "Escolta aquesta part");   // 1.49
         m.addSeparator();
         for (int k = 0; k < 8; ++k) m.addItem (1 + k, juce::String::fromUTF8 (nomsParts[k]), true, s.nom == nomsParts[k]);
