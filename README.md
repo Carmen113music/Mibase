@@ -692,6 +692,11 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.66.0** — **«Mou l'u» instantani**. En analitzar una cançó, Mibase guarda el que ha sentit a cada temps (notes, cops de
+  bateria, baix i veu; unes desenes de kB per cançó, a la carpeta «Song Creator/dades»). Quan mous l'u, els compassos,
+  els acords, la bateria, el baix i les parts es tornen a fer en un moment, exactament igual que si l'hagués tornat a
+  analitzar, i sense separar els instruments una altra vegada. Només per a les cançons analitzades amb aquesta versió o
+  posteriors (les d'abans es tornen a analitzar un cop). L'etiqueta «alegre» ara és «animada».
 - **1.65.0** — Les etiquetes que proposa Mibase escoltant la cançó (agressiva, heavy metal, suau...) **es posen soles** a la
   cançó en analitzar-la. Si en treus alguna, no torna a aparèixer quan la tornis a analitzar.
 - **1.64.0** — **Lector: tonalitat i acords**. Els acords i les tonalitats s'escriuen sempre amb **sostinguts** (A#, D#m, G#

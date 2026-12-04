@@ -25,10 +25,10 @@ namespace mibase::lector
             "bonica", "metal", "tranquil·la", "veu masculina", "rock clàssic", "soul", "indie rock", "suau", "electrònica", "anys 80",
             "folk", "anys 90", "tranquil·la", "instrumental", "punk", "antiga", "blues", "hard rock", "ambiental", "acústica",
             "experimental", "veu femenina", "guitarres", "hip-hop", "anys 70", "festiva", "country", "fàcil d'escoltar", "sensual", "enganxosa",
-            "funk", "electro", "heavy metal", "rock progressiu", "anys 60", "r&b", "indie pop", "trista", "house", "alegre" };
+            "funk", "electro", "heavy metal", "rock progressiu", "anys 60", "r&b", "indie pop", "trista", "house", "animada" };
         const char* const caps[9] = { "mood_aggressive", "mood_happy", "mood_sad", "mood_relaxed", "mood_party",
                                       "mood_acoustic", "mood_electronic", "danceability", "voice_instrumental" };
-        const char* const capsCa[9] = { "agressiva", "alegre", "trista", "relaxada", "festiva", "acústica", "electrònica", "ballable", "amb veu" };
+        const char* const capsCa[9] = { "agressiva", "animada", "trista", "relaxada", "festiva", "acústica", "electrònica", "ballable", "amb veu" };
 
         double hzAMel (double f)   // Slaney
         {

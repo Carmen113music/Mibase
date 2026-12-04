@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <memory>
 #include <vector>
 
 /** 1.33: el Lector de cançons del Song Creator. Escolta una cançó sencera (ja descodificada, en mono) i en treu:
@@ -43,6 +44,8 @@ namespace mibase::lector
         std::vector<std::string> graus;   // la progressió que es repeteix a la part («vi IV I V»)
     };
 
+    struct Escoltat;   // 1.66: vegeu més avall
+
     struct Analisi
     {
         bool correcte = false;
@@ -75,7 +78,33 @@ namespace mibase::lector
         std::vector<std::array<double, 11>> tretsCompas;
 
         int numCompassos() const { return (int) energiaCompas.size(); }
+
+        // 1.66: el que s'ha sentit a cada temps (per tornar a fer els compassos sense tornar a escoltar la cançó)
+        std::shared_ptr<const Escoltat> escoltat;
     };
+
+    /** 1.66: el que el Lector ha sentit a cada temps de la cançó. Amb això es poden tornar a fer els compassos (per
+        exemple, si en Roger mou l'u) en un moment i exactament igual que si s'hagués tornat a analitzar. */
+    struct TempsSentit
+    {
+        std::array<float, 12> croma {}, baix {};   // notes que sonen (tot i només els greus), sense normalitzar
+        float e = 0.0f, eb = 0.0f, em = 0.0f, ea = 0.0f;   // energia: total, greus, mitjos, aguts
+        float atacBaix = 0.0f;                     // com pica el baix just al temps
+        std::array<float, 11> timbre {};           // sumes del timbre de les trames del temps (vegeu LectorEstructura)
+        float tramesTimbre = 0.0f;
+    };
+    struct Escoltat
+    {
+        double durada = 0.0, bpm = 0.0, bpmAlternatiu = 0.0, afinacio = 0.0;
+        float seguretatBpm = 0.0f;
+        std::vector<double> temps;                 // un més que perTemps (on acaba l'últim)
+        std::vector<TempsSentit> perTemps;
+        int fase = 0;                              // el primer u que s'ha trobat (0..3), sense moure'l
+    };
+
+    /** 1.66: els compassos, els acords, la tonalitat i l'estructura a partir del que s'ha sentit, amb l'u mogut
+        «desplacament» temps. analitza() fa servir això mateix, així que el resultat és idèntic. */
+    Analisi reagrupa (const Escoltat& e, int desplacament, const std::function<bool (float)>& progres = {});
 
     /** Analitza una cançó. «mono» a «fs» Hz (qualsevol; va més ràpid a ~11 kHz: vegeu redueix()).
         «progres» (si n'hi ha) rep 0..1; si torna false, s'atura i el resultat queda sense «correcte». */
@@ -100,6 +129,13 @@ namespace mibase::lector
         que és qui fa els acords; la mescla queda com a ajuda. «valids»: per compàs, si el tros és separat de debò
         (els compassos copiats no es toquen). S'ha de cridar abans de milloraAmbBaix. */
     void milloraAmbHarmonia (Analisi& a, const float* altres, size_t n, double fs, const std::vector<bool>& valids);
+
+    /** 1.66: les notes que sonen a cada temps (12 + l'energia a la posició 12), per guardar-les i fer-les servir després. */
+    std::vector<std::array<float, 13>> cromaPerTemps (const float* x, size_t n, double fs, const std::vector<double>& temps, double afinacio);
+    /** 1.66: el mateix que l'altra, a partir de cromaPerTemps. «valids»: per temps (els copiats, 0). */
+    void milloraAmbHarmonia (Analisi& a, const std::vector<std::array<float, 13>>& perTemps, const std::vector<uint8_t>& valids);
+    /** 1.66: quin dels temps és l'u del primer compàs. */
+    int temps1 (const Analisi& a);
 
     /** Baixa la freqüència de mostreig a la més propera a ~11 kHz (divisió entera), amb filtre per no fer soroll.
         Torna les mostres noves i posa a «fsNova» la freqüència resultant. */

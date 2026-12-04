@@ -13,6 +13,7 @@
 #include <mibase/XarxaBateria.h>
 #include <mibase/Internet.h>
 #include <mibase/XarxaAmbient.h>
+#include <mibase/DadesCanco.h>
 #include "BinaryData.h"
 #include <mibase/LectorCancons.h>
 #include <mibase/MixAssistant.h>
@@ -156,7 +157,36 @@ namespace
         bool separada = false;
         bool graellaDeBateria = false;   // 1.54: els compassos surten de la bateria
         std::vector<std::string> etiquetesAmbient;   // 1.63: escoltant la cançó (en català)
+        std::shared_ptr<mibase::lector::DadesCanco> dades;   // 1.66: el que s'ha sentit (per moure l'u sense tornar a analitzar)
     };
+
+    // ---- 1.66: les dades de cada cançó (el que s'ha sentit, temps a temps), comprimides, a «Song Creator/dades» ----
+    juce::File fitxerDades (const std::string& canco)
+    {
+        return carpetaSongCreator().getChildFile ("dades").getChildFile (juce::String::toHexString (juce::String (S (canco)).hashCode64()) + ".mbd");
+    }
+    bool desaDades (const std::string& canco, const mibase::lector::DadesCanco& d)
+    {
+        const auto bytes = mibase::lector::desa (d);
+        juce::MemoryOutputStream mo;
+        {
+            juce::GZIPCompressorOutputStream gz (mo, 9);
+            gz.write (bytes.data(), bytes.size());
+        }
+        auto f = fitxerDades (canco);
+        f.getParentDirectory().createDirectory();
+        return f.replaceWithData (mo.getData(), mo.getDataSize());
+    }
+    std::optional<mibase::lector::DadesCanco> llegeixDadesDe (const std::string& canco)
+    {
+        juce::MemoryBlock mb;
+        if (! fitxerDades (canco).loadFileAsData (mb)) return std::nullopt;
+        juce::MemoryInputStream mi (mb, false);
+        juce::GZIPDecompressorInputStream gz (mi);
+        juce::MemoryOutputStream mo;
+        mo.writeFromInputStream (gz, -1);
+        return mibase::lector::llegeixDades (std::string ((const char*) mo.getData(), mo.getDataSize()));
+    }
 
     /** El fil que analitza les cançons, una rere l'altra. Mai toca la interfície: el resultat va amb callAsync. */
     class Analitzador : public juce::Thread
@@ -293,10 +323,32 @@ namespace
                     return ! threadShouldExit();
                 }, graella ? &*graella : nullptr);
                 res.graellaDeBateria = graella.has_value() && ! graella->temps.empty();
+                if (a.correcte && a.escoltat != nullptr)   // 1.66
+                {
+                    res.dades = std::make_shared<mibase::lector::DadesCanco>();
+                    res.dades->escoltat = *a.escoltat;
+                    res.dades->graellaDeBateria = res.graellaDeBateria;
+                    if (! act.empty()) res.dades->cops = mibase::lector::copsXarxa (act);
+                }
                 if (a.correcte && ! act.empty()) res.bateria = mibase::lector::graellaDeCops (mibase::lector::copsXarxa (act), a);
+                desplacamentActual = desplacament;
             }
-            if (! a.correcte || ! separa || threadShouldExit()) return res;
-            separa44 (estereo, fs, res);
+            if (a.correcte && separa && ! threadShouldExit()) separa44 (estereo, fs, res);
+            // 1.66: el resultat final surt de les dades (com quan es mou l'u), i les dades es desen
+            if (a.correcte && res.dades != nullptr && ! threadShouldExit())
+            {
+                res.dades->separada = res.separada;
+                mibase::lector::arrodoneix (*res.dades);
+                auto rc = mibase::lector::reconstrueix (*res.dades, desplacamentActual);
+                if (rc.analisi.correcte)
+                {
+                    rc.analisi.escoltat = a.escoltat;
+                    res.analisi = std::move (rc.analisi);
+                    if (! rc.bateria.empty()) res.bateria = std::move (rc.bateria);
+                    if (res.separada) { res.baix = std::move (rc.baix); res.veu = std::move (rc.veu); }
+                }
+                desaDades (actual, *res.dades);
+            }
             return res;
         }
 
@@ -447,35 +499,46 @@ namespace
                 {
                     res.bateria = mibase::lector::transcriuBateria (bat.data(), bat.size(), fsS, a);
                     mibase::lector::ompleDesDelOrigen (res.bateria, origen, mibase::lector::Graella {});
+                    if (res.dades != nullptr)
+                        mibase::lector::compassosASetzenes (res.bateria, mibase::lector::temps1 (a), res.dades->escoltat.perTemps.size(), res.dades->bateria16);
                 }
                 bool diag = false;
                 { const juce::ScopedLock l (cs); diag = desaBat.erase (actual) > 0; }
                 if (diag) escriuDiagnosi (bat, fsS, a, res.bateria);
             }
             // 1.62: els acords, sobretot de l'acompanyament (guitarres, sintes, teclats); el baix només ajuda
+            // 1.66: es guarda el que s'ha sentit, temps a temps; els acords, el baix i la veu es fan després (reconstrueix)
+            const int t0 = mibase::lector::temps1 (a);
+            const size_t nT = a.temps.size() > 0 ? a.temps.size() - 1 : 0;
+            auto separatDeDebo = [&] (size_t temps)   // el compàs d'aquest temps és separat de debò (no copiat)?
+            {
+                if ((long long) temps < t0) return false;
+                const size_t c = (temps - (size_t) t0) / 4;
+                return c < origen.size() && origen[c] == (int) c;
+            };
+            if (res.dades == nullptr) res.dades = std::make_shared<mibase::lector::DadesCanco>();
+            auto& dd = *res.dades;
             if (dir.getChildFile ("other.f32").existsAsFile())
             {
                 const auto ot = recolloca ("other.f32");
-                std::vector<bool> valids (origen.size(), false);
-                for (size_t c = 0; c < origen.size(); ++c) valids[c] = origen[c] == (int) c;
-                mibase::lector::milloraAmbHarmonia (a, ot.data(), ot.size(), fsS, valids);
+                dd.acomp = mibase::lector::cromaPerTemps (ot.data(), ot.size(), fsS, a.temps, a.afinacio);
+                dd.acompValid.assign (dd.acomp.size(), 0);
+                for (size_t i = 0; i < dd.acompValid.size(); ++i) dd.acompValid[i] = separatDeDebo (i) ? 1 : 0;
             }
             if (dir.getChildFile ("bass.f32").existsAsFile())
             {
                 const auto bx = recolloca ("bass.f32");
-                res.baix = mibase::lector::transcriuBaix (bx.data(), bx.size(), fsS, a);
-                // Els acords, amb el baix dels compassos separats de debò (els copiats podrien no coincidir)
-                auto mig = mibase::lector::baixPerMig (res.baix);
-                for (size_t m = 0; m < mig.size(); ++m)
-                    if (m / 2 >= origen.size() || origen[m / 2] != (int) (m / 2)) mig[m] = -1;
-                mibase::lector::milloraAmbBaix (a, mig);
-                mibase::lector::ompleDesDelOrigen (res.baix, origen, mibase::lector::CompasBaix {});
+                auto baix = mibase::lector::transcriuBaix (bx.data(), bx.size(), fsS, a);
+                mibase::lector::ompleDesDelOrigen (baix, origen, mibase::lector::CompasBaix {});
+                mibase::lector::compassosASetzenes (baix, t0, nT, dd.baixNota, dd.baixAtac);
+                dd.baixValid.assign (dd.baixNota.size(), 0);
+                for (size_t i = 0; i < dd.baixValid.size(); ++i) dd.baixValid[i] = separatDeDebo (i / 4) ? 1 : 0;
             }
-            // 1.43: com canta la veu de cada part (només estadístiques; la melodia no es guarda)
+            // 1.43: com canta la veu de cada part (les notes es guarden a les dades; a la fitxa, només estadístiques)
             if (dir.getChildFile ("vocals.f32").existsAsFile())
             {
                 const auto vx = recolloca ("vocals.f32");
-                res.veu = mibase::lector::estadistiquesVeu (mibase::lector::transcriuVeu (vx.data(), vx.size(), fsS, a), a);
+                dd.veu = mibase::lector::transcriuVeu (vx.data(), vx.size(), fsS, a);
             }
             res.separada = true;
             prog = 1.0f;
@@ -486,6 +549,7 @@ namespace
         std::deque<std::string> cua;
         std::string actual;
         std::map<std::string, int> desplacaments;   // 1.62
+        int desplacamentActual = 0;                 // 1.66
         std::set<std::string> desaBat;   // 1.51: de quines cançons s'ha de desar la bateria separada (diagnosi)
 
     public:
@@ -1824,8 +1888,28 @@ public:
             if (f == nullptr || ! f->origen.empty()) return;
             f->desplacamentCompas = d;
             desa();
+            // 1.66: si hi ha el que es va sentir, es tornen a fer els compassos en un moment
+            if (auto dades = llegeixDadesDe (cancoTriada))
+            {
+                auto rc = mibase::lector::reconstrueix (*dades, d);
+                if (rc.analisi.correcte)
+                {
+                    Resultat r;
+                    r.analisi = std::move (rc.analisi);
+                    r.bateria = std::move (rc.bateria);
+                    r.baix = std::move (rc.baix);
+                    r.veu = std::move (rc.veu);
+                    r.separada = dades->separada;
+                    r.graellaDeBateria = dades->graellaDeBateria;
+                    analitzador.posaDesplacament (cancoTriada, d);
+                    analitzada (cancoTriada, r);
+                    missatge = "S'ha mogut l'u del compàs (les parts que havies corregit es mantenen)"_ca;
+                    repaint();
+                    return;
+                }
+            }
             if (fitxa.onReanalitza) fitxa.onReanalitza();
-            missatge = "S'ha mogut l'u del compàs: es torna a analitzar la cançó (les parts que havies corregit es mantenen)"_ca;
+            missatge = "S'ha mogut l'u del compàs: com que aquesta cançó es va analitzar amb una versió d'abans, es torna a analitzar (les parts corregides es mantenen)"_ca;
             repaint();
         };
         fitxa.onDesaBateria = [this]

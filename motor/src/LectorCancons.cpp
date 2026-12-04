@@ -1,4 +1,5 @@
 #include "mibase/LectorCancons.h"
+#include "mibase/DadesCanco.h"
 #include "mibase/FFT.h"
 #include "mibase/Harmonia.h"
 #include "mibase/LectorEstructura.h"
@@ -106,6 +107,40 @@ namespace mibase::lector
             const int rel = ((arrel - casa) % 12 + 12) % 12;
             if (! menorAcord) return rel == 0 || rel == 5 || rel == 7;
             return rel == 2 || rel == 4 || rel == 9;
+        }
+
+        Croma aCroma (const std::array<float, 12>& c) { Croma r {}; for (int k = 0; k < 12; ++k) r[(size_t) k] = c[(size_t) k]; return r; }
+
+        /** 1.66: el primer temps del compàs (pas 5): on canvien més els acords i on pica més el baix. */
+        int faseDe (const Escoltat& esc)
+        {
+            const auto& perTemps = esc.perTemps;
+            const int numT = (int) perTemps.size();
+            auto cromaNorm = [] (Croma c)
+            {
+                const double mn = *std::min_element (c.begin(), c.end());
+                for (auto& v : c) v -= mn;
+                const double nn = norma (c);
+                if (nn > 0.0) for (auto& v : c) v /= nn;
+                return c;
+            };
+            int fase = 0;
+            {
+                std::array<double, 4> punts {};
+                std::array<int, 4> quants {};
+                for (int i = 1; i < numT; ++i)
+                {
+                    const auto c0 = cromaNorm (aCroma (perTemps[(size_t) i - 1].croma)), c1 = cromaNorm (aCroma (perTemps[(size_t) i].croma));
+                    double dot = 0.0;
+                    for (int k = 0; k < 12; ++k) dot += c0[(size_t) k] * c1[(size_t) k];
+                    punts[(size_t) (i % 4)] += (1.0 - dot) * 2.0 + 0.3 * perTemps[(size_t) i].atacBaix;
+                    ++quants[(size_t) (i % 4)];
+                }
+                for (int f = 1; f < 4; ++f)
+                    if (quants[(size_t) f] > 0 && punts[(size_t) f] / quants[(size_t) f] > punts[(size_t) fase] / std::max (1, quants[(size_t) fase])) fase = f;
+            }
+
+            return fase;
         }
 
         /** 1.64: l'afinació de la cançó (semitons respecte de La 440, −0,5..0,5): on cauen els pics de l'espectre
@@ -336,13 +371,18 @@ namespace mibase::lector
         grausSeccions (a);
     }
 
-    void milloraAmbHarmonia (Analisi& a, const float* x, size_t n, double fs, const std::vector<bool>& valids)
+    int temps1 (const Analisi& a)
     {
-        if (! a.correcte || a.puntsMig.empty() || x == nullptr || n == 0 || fs <= 0.0 || a.temps.size() < 3) return;
-        // el primer temps del primer compàs
         size_t f0 = 0;
         for (size_t i = 0; i < a.temps.size(); ++i)
             if (std::abs (a.temps[i] - a.iniciCompas) < std::abs (a.temps[f0] - a.iniciCompas)) f0 = i;
+        return (int) f0;
+    }
+
+    std::vector<std::array<float, 13>> cromaPerTemps (const float* x, size_t n, double fs, const std::vector<double>& temps, double afinacio)
+    {
+        std::vector<std::array<float, 13>> r (temps.size() > 0 ? temps.size() - 1 : 0);
+        if (x == nullptr || n == 0 || fs <= 0.0 || r.empty()) return r;
         const int nC = potencia2 (0.36 * fs);
         const int hop = std::max (1, (int) std::lround (fs * 0.046));
         Espectre e (nC);
@@ -353,32 +393,56 @@ namespace mibase::lector
         for (int k = kMin; k <= kMax; ++k)
         {
             const double f = k * fs / nC;
-            const double midi = 69.0 + 12.0 * std::log2 (f / 440.0) - a.afinacio;   // 1.64
+            const double midi = 69.0 + 12.0 * std::log2 (f / 440.0) - afinacio;   // 1.64
             pc[(size_t) k] = (((int) std::lround (midi)) % 12 + 12) % 12;
             pes[(size_t) k] = (float) std::max (0.0, 1.0 - 2.0 * std::abs (midi - std::round (midi)));
             if (f > 450.0) pes[(size_t) k] *= (float) std::max (0.35, 1.0 - 0.65 * std::log2 (f / 450.0) / 2.0);
         }
-        const auto pl = plantilles();
-        const size_t numM = a.puntsMig.size();
-        for (size_t m = 0; m < numM; ++m)
+        for (size_t i = 0; i < r.size(); ++i)
         {
-            const size_t compas = m / 2;
-            if (compas >= valids.size() || ! valids[compas]) continue;
-            const size_t i0 = f0 + m * 2, i1 = i0 + 2;
-            if (i1 >= a.temps.size()) break;
-            Croma c {};
+            auto& c = r[i];
             double energia = 0.0;
-            for (long long ini = (long long) (a.temps[i0] * fs); ini < (long long) (a.temps[i1] * fs); ini += hop)
+            std::array<double, 12> cr {};
+            for (long long ini = (long long) (temps[i] * fs); ini < (long long) (temps[i + 1] * fs); ini += hop)
             {
+                if (ini >= (long long) n) break;
                 e.fes (x, n, ini - nC / 2);
                 for (int k = kMin; k <= kMax; ++k)
                 {
-                    const double v = std::sqrt ((double) e.mag[(size_t) k]) * pes[(size_t) k];
-                    c[(size_t) pc[(size_t) k]] += v;
+                    cr[(size_t) pc[(size_t) k]] += std::sqrt ((double) e.mag[(size_t) k]) * pes[(size_t) k];
                     energia += (double) e.mag[(size_t) k] * e.mag[(size_t) k];
                 }
             }
-            if (energia < 1e-6) continue;   // l'acompanyament calla: es queda el que deia la mescla
+            for (int k = 0; k < 12; ++k) c[(size_t) k] = (float) cr[(size_t) k];
+            c[12] = (float) energia;
+        }
+        return r;
+    }
+
+    void milloraAmbHarmonia (Analisi& a, const float* x, size_t n, double fs, const std::vector<bool>& valids)
+    {
+        if (! a.correcte || x == nullptr || n == 0 || a.temps.size() < 3) return;
+        const int f0 = temps1 (a);
+        std::vector<uint8_t> v (a.temps.size() - 1, 0);
+        for (size_t c = 0; c < valids.size(); ++c)
+            for (int j = 0; j < 4; ++j)
+                if (valids[c] && (size_t) f0 + c * 4 + (size_t) j < v.size()) v[(size_t) f0 + c * 4 + (size_t) j] = 1;
+        milloraAmbHarmonia (a, cromaPerTemps (x, n, fs, a.temps, a.afinacio), v);
+    }
+
+    void milloraAmbHarmonia (Analisi& a, const std::vector<std::array<float, 13>>& perTemps, const std::vector<uint8_t>& valids)
+    {
+        if (! a.correcte || a.puntsMig.empty() || perTemps.empty()) return;
+        const size_t f0 = (size_t) temps1 (a);
+        const auto pl = plantilles();
+        for (size_t m = 0; m < a.puntsMig.size(); ++m)
+        {
+            const size_t i0 = f0 + m * 2;
+            if (i0 + 1 >= perTemps.size() || i0 + 1 >= valids.size()) break;
+            if (! valids[i0] || ! valids[i0 + 1]) continue;   // els compassos copiats no es toquen
+            Croma c {};
+            for (int k = 0; k < 12; ++k) c[(size_t) k] = (double) perTemps[i0][(size_t) k] + perTemps[i0 + 1][(size_t) k];
+            if ((double) perTemps[i0][12] + perTemps[i0 + 1][12] < 1e-6) continue;   // l'acompanyament calla
             const double mn = *std::min_element (c.begin(), c.end());
             for (auto& v : c) v -= mn;
             const double nn = norma (c);
@@ -743,7 +807,41 @@ namespace mibase::lector
                 if (o + d >= 0 && o + d < numO) atacBaix[(size_t) i] = std::max (atacBaix[(size_t) i], onsetBaix[(size_t) (o + d)]);
         }
 
-        // ---- 5. El primer temps del compàs (4 temps): on canvien més els acords i on pica més el baix ----
+        // 1.66: el que s'ha sentit a cada temps, guardat (en float) per poder tornar a fer els compassos més tard
+        auto esc = std::make_shared<Escoltat>();
+        esc->durada = a.durada; esc->bpm = a.bpm; esc->bpmAlternatiu = a.bpmAlternatiu; esc->seguretatBpm = a.seguretatBpm;
+        esc->afinacio = a.afinacio; esc->temps = temps;
+        esc->perTemps.resize ((size_t) numT);
+        for (int i = 0; i < numT; ++i)
+        {
+            const auto& pt = perTemps[(size_t) i];
+            auto& d = esc->perTemps[(size_t) i];
+            for (int k = 0; k < 12; ++k) { d.croma[(size_t) k] = (float) pt.croma[(size_t) k]; d.baix[(size_t) k] = (float) pt.baix[(size_t) k]; }
+            d.e = (float) pt.e; d.eb = (float) pt.eb; d.em = (float) pt.em; d.ea = (float) pt.ea;
+            d.atacBaix = (float) atacBaix[(size_t) i];
+            const int c0 = std::max (0, (int) std::ceil (temps[(size_t) i] * fs / hopO)), c1 = std::min (numO, (int) std::ceil (temps[(size_t) i + 1] * fs / hopO));
+            for (int c = c0; c < c1; ++c)
+                for (int q = 0; q < 11; ++q) d.timbre[(size_t) q] += (float) timbreTrama[(size_t) c][(size_t) q];
+            d.tramesTimbre = (float) std::max (0, c1 - c0);
+        }
+        arrodoneix (*esc);   // com es desarà (16 bits): així moure l'u després dona exactament el mateix
+        esc->fase = faseDe (*esc);
+        if (graella != nullptr && graella->temps.size() >= 16) esc->fase = std::clamp (graella->fase, 0, 3);
+        auto r = reagrupa (*esc, graella != nullptr ? graella->desplacament : 0, progres);
+        r.escoltat = esc;
+        return r;
+    }
+
+    Analisi reagrupa (const Escoltat& esc, int desplacament, const std::function<bool (float)>& progres)
+    {
+        Analisi a;
+        auto avanca = [&] (float p) { return ! progres || progres (p); };
+        a.durada = esc.durada; a.bpm = esc.bpm; a.bpmAlternatiu = esc.bpmAlternatiu; a.seguretatBpm = esc.seguretatBpm;
+        a.afinacio = esc.afinacio; a.temps = esc.temps;
+        const auto& temps = esc.temps;
+        const auto& perTemps = esc.perTemps;
+        const int numT = (int) perTemps.size();
+        if (numT < 16 || temps.size() != perTemps.size() + 1) { a.error = "No s'hi troben prou compassos"; return a; }
         auto cromaNorm = [] (Croma c)
         {
             const double mn = *std::min_element (c.begin(), c.end());
@@ -752,23 +850,7 @@ namespace mibase::lector
             if (nn > 0.0) for (auto& v : c) v /= nn;
             return c;
         };
-        int fase = 0;
-        {
-            std::array<double, 4> punts {};
-            std::array<int, 4> quants {};
-            for (int i = 1; i < numT; ++i)
-            {
-                const auto c0 = cromaNorm (perTemps[(size_t) i - 1].croma), c1 = cromaNorm (perTemps[(size_t) i].croma);
-                double dot = 0.0;
-                for (int k = 0; k < 12; ++k) dot += c0[(size_t) k] * c1[(size_t) k];
-                punts[(size_t) (i % 4)] += (1.0 - dot) * 2.0 + 0.3 * atacBaix[(size_t) i];
-                ++quants[(size_t) (i % 4)];
-            }
-            for (int f = 1; f < 4; ++f)
-                if (quants[(size_t) f] > 0 && punts[(size_t) f] / quants[(size_t) f] > punts[(size_t) fase] / std::max (1, quants[(size_t) fase])) fase = f;
-        }
-        if (graella != nullptr && graella->temps.size() >= 16) fase = std::clamp (graella->fase, 0, 3);
-        if (graella != nullptr) fase = ((fase + graella->desplacament) % 4 + 4) % 4;   // 1.62
+        const int fase = ((esc.fase + desplacament) % 4 + 4) % 4;
         const int numCompassos = (numT - fase) / 4;
         if (numCompassos < 4) { a.error = "No s'hi troben prou compassos"; return a; }
         a.iniciCompas = temps[(size_t) fase];
@@ -864,7 +946,7 @@ namespace mibase::lector
             double eMax = -1e9;
             for (int k = 0; k < numCompassos; ++k)
             {
-                Trama s;
+                struct { Croma croma {}; double e = 0.0, eb = 0.0, em = 0.0, ea = 0.0; } s;
                 for (int j = 0; j < 4; ++j)
                 {
                     const auto& pt = perTemps[(size_t) (fase + k * 4 + j)];
@@ -895,20 +977,20 @@ namespace mibase::lector
             std::vector<std::array<double, estructura::numTrets>> trets ((size_t) numCompassos);
             for (int k = 0; k < numCompassos; ++k)
             {
-                const double t0 = temps[(size_t) (fase + k * 4)], t1 = temps[(size_t) std::min (fase + k * 4 + 4, (int) temps.size() - 1)];
-                const int c0 = std::max (0, (int) std::ceil (t0 * fs / hopO)), c1 = std::min (numO, std::max (c0 + 1, (int) std::ceil (t1 * fs / hopO)));
+                // 1.66: de les sumes de cada temps (les trames dels 4 temps són les mateixes que les del compàs)
                 auto& x = trets[(size_t) k];
-                double flux = 0.0, agut = 0.0, tot = 0.0;
-                for (int c = c0; c < c1; ++c)
+                double sm[11] = {}, nT = 0.0;
+                for (int j = 0; j < 4; ++j)
                 {
-                    for (int j = 0; j < 8; ++j) x[(size_t) j] += timbreTrama[(size_t) c][(size_t) j] / (c1 - c0);
-                    flux += timbreTrama[(size_t) c][8] / (c1 - c0);
-                    agut += timbreTrama[(size_t) c][9];
-                    tot += timbreTrama[(size_t) c][10];
+                    const auto& pt = perTemps[(size_t) (fase + k * 4 + j)];
+                    for (int q = 0; q < 11; ++q) sm[q] += pt.timbre[(size_t) q];
+                    nT += pt.tramesTimbre;
                 }
-                x[8] = std::log (flux + 1.0) * 2.0;
-                x[9] = std::log ((agut + 1e-12) / (tot + 1e-12));
-                x[10] = std::log (tot / (c1 - c0) + 1e-12);
+                nT = std::max (1.0, nT);
+                for (int j = 0; j < 8; ++j) x[(size_t) j] = sm[j] / nT;
+                x[8] = std::log (sm[8] / nT + 1.0) * 2.0;
+                x[9] = std::log ((sm[9] + 1e-12) / (sm[10] + 1e-12));
+                x[10] = std::log (sm[10] / nT + 1e-12);
             }
             a.tretsCompas = trets;
             const auto parts = estructura::calcula (trets);
