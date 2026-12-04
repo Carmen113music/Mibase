@@ -38,6 +38,10 @@ namespace mibase::cancons
         Metadades meta;
 
         std::vector<std::string> estils, etiquetes;
+        // 1.61: el que s'ha trobat a internet (només suggeriments: en Roger els accepta o no)
+        std::vector<std::string> etiquetesSuggerides;
+        std::string estilSuggerit;
+        bool cercadaInternet = false;
         bool referencia = false;            // pesa més a l'estil
         bool revisada = false;              // en Roger ja l'ha revisada
         std::string origen;                 // 1.50: buit = meva; si no, de qui s'ha importat («Alfredo»). La clau porta «[Alfredo] » davant

@@ -692,6 +692,12 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.61.0** — **Lector: estil i etiquetes d'internet**. Quan afegeixes un disc, Mibase busca a MusicBrainz (gratuït, sense
+  compte) l'estil del disc i les etiquetes de cada cançó, i les tradueix a les teves (#canyera, #íntima, #himne...). **Només són
+  suggeriments**: l'estil apareix al menú del disc (clic dret → «Posa l'estil trobat a internet») i les etiquetes al botó d'afegir
+  etiquetes de la fitxa, a «Trobades a internet». També es pot tornar a buscar des del menú del disc. Biblioteca → Internet:
+  «Equivalències d'etiquetes» (un fitxer de text, «energetic = canyera», que pots canviar) i una clau de Last.fm opcional (ara
+  només per a comptes Pro) per tenir-ne més. Sense connexió no passa res: simplement no hi ha suggeriments.
 - **1.60.0** — **Song Creator: una cançó amb sentit**. Ja no s'enganxen ritmes de cançons diferents a cada part:
   - **Un sol groove per a tota la cançó** (a dalt, «Groove de la cançó», amb dau i cadenat): el compàs de bateria i baix més típic de les cançons que encaixen amb el que has demanat. Totes les parts en són variacions.
   - **Intensitat de cada part** (Suau, Base, Intensa, Màxima). Canvia la bateria (bombos, charles a negres o a corxeres, plats) i el baix (notes llargues, el groove, corxeres, octaves). L'última tornada puja un nivell sola.

@@ -16,6 +16,7 @@ add_library(mibase_motor STATIC
     src/BibliotecaCancons.cpp
     src/EscoltaPart.cpp
     src/XarxaBateria.cpp
+    src/Internet.cpp
     src/LectorBateria.cpp
     src/LectorBaix.cpp
     src/Wav.cpp

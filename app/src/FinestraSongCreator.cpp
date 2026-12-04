@@ -11,6 +11,7 @@
 #include <mibase/LectorBaix.h>
 #include <mibase/LectorBateria.h>
 #include <mibase/XarxaBateria.h>
+#include <mibase/Internet.h>
 #include "BinaryData.h"
 #include <mibase/LectorCancons.h>
 #include <mibase/MixAssistant.h>
@@ -41,6 +42,62 @@ namespace
         return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Mibase").getChildFile ("Song Creator");
     }
     juce::File fitxerBiblioteca() { return carpetaSongCreator().getChildFile ("biblioteca.json"); }
+
+    // ---- 1.61: suggeriments d'internet (MusicBrainz sense clau; Last.fm si hi ha clau) ----------------------------------
+    juce::File fitxerClauLastfm() { return carpetaSongCreator().getChildFile ("clau-lastfm.txt"); }
+    juce::File fitxerTaulaInternet()
+    {
+        auto f = carpetaSongCreator().getChildFile ("etiquetes-internet.txt");
+        if (! f.existsAsFile()) { f.getParentDirectory().createDirectory(); f.replaceWithText (juce::String::fromUTF8 (mibase::internet::taulaPerDefecte().c_str())); }
+        return f;
+    }
+
+    /** Demana una adreça i en torna el text (buit si no hi ha connexió o falla). */
+    std::string baixaText (const std::string& adreca)
+    {
+        const juce::URL u (juce::String::fromUTF8 (adreca.c_str()));
+        auto op = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
+                      .withExtraHeaders ("User-Agent: " + juce::String::fromUTF8 (mibase::internet::agentUsuari (MIBASE_VERSIO).c_str()) + "\r\nAccept: application/json")
+                      .withConnectionTimeoutMs (10000);
+        if (auto in = u.createInputStream (op)) return in->readEntireStreamAsString().toStdString();
+        return {};
+    }
+
+    struct CancoACercar { std::string fitxer, titol; };
+    struct ResultatInternet
+    {
+        bool connexio = false;
+        std::vector<std::string> generes;
+        std::vector<std::pair<std::string, std::vector<std::string>>> etiquetes;   // fitxer → etiquetes traduïdes
+    };
+
+    /** Tota la cerca d'un disc (en un fil a part): MusicBrainz a 1 petició per segon, com demanen. */
+    ResultatInternet cercaDisc (const std::string& grup, const std::string& disc, const std::vector<CancoACercar>& cancons,
+                                const std::string& clauLastfm, const std::string& textTaula, const std::atomic<bool>& atura)
+    {
+        namespace in = mibase::internet;
+        ResultatInternet r;
+        const auto taula = in::taula (textTaula);
+        auto mb = [&] (const std::string& url) { if (atura) return std::string(); juce::Thread::sleep (1100); return baixaText (url); };
+        const auto cerca = mb (in::urlCercaDisc (grup, disc));
+        r.connexio = ! cerca.empty();
+        if (! r.connexio) return r;
+        if (const auto id = in::idDelDisc (cerca); ! id.empty()) r.generes = in::generes (mb (in::urlGeneresDisc (id)));
+        if (r.generes.empty()) r.generes = in::generes (mb (in::urlCercaGrup (grup)));
+        for (auto& c : cancons)
+        {
+            if (atura) break;
+            std::vector<std::pair<std::string, int>> tots;
+            if (const auto id = in::idDeLaCanco (mb (in::urlCercaCanco (grup, c.titol))); ! id.empty())
+                for (auto& e : in::tradueix (in::etiquetesMusicBrainz (mb (in::urlEtiquetesCanco (id))), taula, 1)) tots.push_back ({ e, 100 });
+            if (! clauLastfm.empty() && ! atura)
+                for (auto& e : in::tradueix (in::etiquetesLastfm (baixaText (in::urlEtiquetesLastfm (grup, c.titol, clauLastfm))), taula)) tots.push_back ({ e, 100 });
+            std::vector<std::string> v;
+            for (auto& [e, p] : tots) if (std::find (v.begin(), v.end(), e) == v.end()) v.push_back (e);
+            r.etiquetes.push_back ({ c.fitxer, v });
+        }
+        return r;
+    }
 
     const char* extensionsAudio = "*.mp3;*.flac;*.wav;*.ogg;*.aif;*.aiff";
 
@@ -1415,6 +1472,15 @@ private:
             m.addSectionHeader ("Proposades pel Lector"_ca);
             for (auto& e : suggerides) afegeix (e);
         }
+        // 1.61: les trobades a internet
+        std::vector<std::string> internet;
+        for (auto& e : f->etiquetesSuggerides) if (std::find (suggerides.begin(), suggerides.end(), e) == suggerides.end()) internet.push_back (e);
+        if (! internet.empty())
+        {
+            m.addSectionHeader ("Trobades a internet"_ca);
+            for (auto& e : internet) afegeix (e);
+        }
+        suggerides.insert (suggerides.end(), internet.begin(), internet.end());
         std::vector<std::string> altres;
         for (auto& e : totes) if (std::find (suggerides.begin(), suggerides.end(), e) == suggerides.end()) altres.push_back (e);
         if (! altres.empty())
@@ -1724,6 +1790,7 @@ public:
 
     ~Contingut() override
     {
+        aturaInternet->store (true);
         aturaEscolta();
         analitzador.onFet = nullptr;
         baixada.reset();
@@ -2029,6 +2096,10 @@ private:
         for (int k = 0; k < (int) bib.estils.size(); ++k) e.addItem (200 + k, S (bib.estils[(size_t) k]));
         m.addSubMenu ("Exporta un estil..."_ca, e, ! bib.estils.empty());
         m.addItem (11, "Exporta tota la biblioteca..."_ca);
+        m.addSeparator();
+        m.addSectionHeader ("Internet"_ca);
+        m.addItem (12, "Equivalències d'etiquetes (energetic = canyera...)"_ca);
+        m.addItem (13, fitxerClauLastfm().loadFileAsString().trim().isEmpty() ? "Clau de Last.fm (opcional)..."_ca : "Clau de Last.fm (posada)..."_ca);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btBiblioteca), [this, ori, sp = juce::Component::SafePointer<Contingut> (this)] (int r)
         {
             if (sp == nullptr || r <= 0) return;
@@ -2042,6 +2113,26 @@ private:
             else if (r == 3) recuperaCopia();
             else if (r == 10) importaBiblioteca();
             else if (r == 11) exporta (bib, "Mibase biblioteca.json");
+            else if (r == 12)
+            {
+                fitxerTaulaInternet().startAsProcess();
+                missatge = "S'obre la taula al Bloc de notes: una línia per etiqueta (etiqueta d'internet = la teva). Desa-la i torna a buscar el disc."_ca;
+                repaint();
+            }
+            else if (r == 13)
+            {
+                dialeg = std::make_unique<DialegText> ("Clau de Last.fm"_ca,
+                    "Opcional: amb una clau de Last.fm hi haurà més etiquetes per cançó (Last.fm ara la dona només als comptes Pro). Sense clau es fa servir MusicBrainz. Deixa-ho buit per treure-la."_ca,
+                    "Desa"_ca, [] (const juce::String&) { return juce::String(); },
+                    [this] (const juce::String& t)
+                    {
+                        fitxerClauLastfm().getParentDirectory().createDirectory();
+                        fitxerClauLastfm().replaceWithText (t.trim());
+                        missatge = t.trim().isEmpty() ? "Clau de Last.fm treta"_ca : "Clau de Last.fm desada"_ca;
+                        repaint();
+                    }, fitxerClauLastfm().loadFileAsString().trim());
+                DialegText::mostra (*this, dialeg);
+            }
             else if (r >= 200 && r - 200 < (int) bib.estils.size())
             {
                 const auto estil = bib.estils[(size_t) (r - 200)];
@@ -2392,9 +2483,26 @@ private:
             grups.addSeparator();
             grups.addItem (3, "Un grup nou..."_ca);
             m.addSubMenu ("Mou-lo a un altre grup"_ca, grups);
-            m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [this, d, noms, sp = juce::Component::SafePointer<Contingut> (this)] (int r)
+            // 1.61: internet
+            m.addSeparator();
+            std::string estilSug;
+            bool cercat = false, jaHiEs = true;
+            for (auto& f : bib.cancons)
+                if (f.meta.grup == d.grup && f.meta.disc == d.disc)
+                {
+                    cercat = cercat || f.cercadaInternet;
+                    if (! f.estilSuggerit.empty()) estilSug = f.estilSuggerit;
+                    if (! estilSug.empty() && std::find (f.estils.begin(), f.estils.end(), estilSug) == f.estils.end()) jaHiEs = false;
+                }
+            m.addItem (4, cercat ? "Torna a buscar l'estil i les etiquetes a internet"_ca : "Busca l'estil i les etiquetes a internet"_ca);
+            if (! estilSug.empty())
+                m.addItem (5, jaHiEs ? "Estil trobat a internet: "_ca + S (estilSug) + " (ja el té)" : "Posa l'estil trobat a internet: "_ca + S (estilSug), ! jaHiEs);
+            else if (cercat) m.addItem (0, "Internet no n'ha trobat l'estil"_ca, false);
+            m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [this, d, noms, estilSug, sp = juce::Component::SafePointer<Contingut> (this)] (int r)
             {
                 if (sp == nullptr || r <= 0) return;
+                if (r == 4) { buscaInternet (d.grup, d.disc, true); return; }
+                if (r == 5) { aplicaEstilSuggerit (d.grup, d.disc, estilSug); return; }
                 if (r == 2) demanaNom ("Nom del disc"_ca, "El nom nou del disc «"_ca + S (d.disc) + "».", S (d.disc),
                                        [this, d] (const std::string& t) { return mibase::cancons::reanomenaDisc (bib, d.grup, d.disc, d.grup, t); }, d.grup, true);
                 else if (r == 3) demanaNom ("Grup nou"_ca, "A quin grup va el disc «"_ca + S (d.disc) + "»?", {},
@@ -2683,6 +2791,74 @@ private:
         for (size_t i = 0; i < discs.size(); ++i)
             if (! cands.empty() && discs[i].grup == cands.front().meta.grup && discs[i].disc == cands.front().meta.disc) { triaDisc ((int) i); break; }
         missatge = juce::String (afegides) + (afegides == 1 ? " cançó afegida"_ca : " cançons afegides"_ca) + ": s'analitzen en segon pla";
+        repaint();
+        if (! cands.empty() && afegides > 0) buscaInternet (cands.front().meta.grup, cands.front().meta.disc, false);
+    }
+
+    // ---- 1.61: busca a internet l'estil del disc i les etiquetes de cada cançó (només suggeriments) -------------------
+    void buscaInternet (const std::string& grup, const std::string& disc, bool avisa)
+    {
+        std::vector<CancoACercar> v;
+        for (auto& f : bib.cancons)
+            if (f.meta.grup == grup && f.meta.disc == disc && f.origen.empty() && ! f.meta.titol.empty()) v.push_back ({ f.fitxer, f.meta.titol });
+        if (v.empty() || grup.empty()) return;
+        const auto clau = fitxerClauLastfm().loadFileAsString().trim().toStdString();
+        const auto taula = fitxerTaulaInternet().loadFileAsString().toStdString();
+        ++cerquesInternet;
+        if (avisa) { missatge = "Buscant «"_ca + S (disc) + "» a internet (uns "_ca + juce::String ((int) v.size() * 2 + 2) + " segons)..."; repaint(); }
+        auto atura = aturaInternet;
+        juce::Thread::launch ([grup, disc, v, clau, taula, atura, avisa, sp = juce::Component::SafePointer<Contingut> (this)]
+        {
+            auto r = std::make_shared<ResultatInternet> (cercaDisc (grup, disc, v, clau, taula, *atura));
+            if (*atura) return;
+            juce::MessageManager::callAsync ([sp, r, grup, disc, avisa]
+            {
+                if (sp == nullptr) return;
+                sp->acabaInternet (*r, grup, disc, avisa);
+            });
+        });
+    }
+
+    void acabaInternet (const ResultatInternet& r, const std::string& grup, const std::string& disc, bool avisa)
+    {
+        cerquesInternet = juce::jmax (0, cerquesInternet - 1);
+        if (! r.connexio)
+        {
+            if (avisa) { missatge = "No s'ha pogut connectar a internet (MusicBrainz). Torna-ho a provar més tard des del menú del disc (clic dret)."_ca; repaint(); }
+            return;
+        }
+        const auto estil = mibase::internet::estilSuggerit (r.generes, bib.estils);
+        int ambEtiquetes = 0;
+        for (auto& f : bib.cancons)
+        {
+            if (f.meta.grup != grup || f.meta.disc != disc || ! f.origen.empty()) continue;
+            f.cercadaInternet = true;
+            f.estilSuggerit = estil;
+            for (auto& [fitxer, e] : r.etiquetes)
+                if (fitxer == f.fitxer) { f.etiquetesSuggerides = e; if (! e.empty()) ++ambEtiquetes; }
+        }
+        desa();
+        if (! cancoTriada.empty()) fitxa.actualitza();
+        juce::String t = "Internet («"_ca + S (disc) + "»): ";
+        t << (estil.empty() ? "no s'hi ha trobat l'estil"_ca : "estil suggerit «"_ca + S (estil) + "»");
+        t << "; " << ambEtiquetes << (ambEtiquetes == 1 ? " cançó amb etiquetes suggerides"_ca : " cançons amb etiquetes suggerides"_ca);
+        t << ". Les trobaràs al menú del disc (clic dret) i al botó d'afegir etiquetes."_ca;
+        missatge = t;
+        repaint();
+    }
+
+    void aplicaEstilSuggerit (const std::string& grup, const std::string& disc, const std::string& estil)
+    {
+        if (estil.empty()) return;
+        if (std::find (bib.estils.begin(), bib.estils.end(), estil) == bib.estils.end()) bib.estils.push_back (estil);
+        std::vector<std::string> estilsGrup;
+        for (auto& f : bib.cancons)
+            if (f.meta.grup == grup && f.meta.disc == disc && std::find (f.estils.begin(), f.estils.end(), estil) == f.estils.end())
+            { f.estils.push_back (estil); estilsGrup = f.estils; }
+        if (! estilsGrup.empty()) bib.estilsDeGrup[grup] = estilsGrup;
+        desa();
+        refresca();
+        missatge = "Estil «"_ca + S (estil) + "» posat a tot el disc"_ca;
         repaint();
     }
 
@@ -3155,6 +3331,8 @@ private:
     std::unique_ptr<juce::FileChooser> tria;
     std::unique_ptr<PanellAfegeixDisc> afegir;
     std::unique_ptr<DialegText> dialeg;
+    std::shared_ptr<std::atomic<bool>> aturaInternet = std::make_shared<std::atomic<bool>> (false);
+    int cerquesInternet = 0;
     Analitzador analitzador;   // l'últim: s'atura abans que es destrueixi la resta
 };
 

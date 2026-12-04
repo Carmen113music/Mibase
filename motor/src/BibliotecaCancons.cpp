@@ -913,6 +913,9 @@ namespace mibase::cancons
             c["any"] = f.meta.any;
             c["estils"] = f.estils;
             c["etiquetes"] = f.etiquetes;
+            if (! f.etiquetesSuggerides.empty()) c["etiquetesSuggerides"] = f.etiquetesSuggerides;   // 1.61
+            if (! f.estilSuggerit.empty()) c["estilSuggerit"] = f.estilSuggerit;
+            if (f.cercadaInternet) c["cercadaInternet"] = true;
             c["referencia"] = f.referencia;
             c["revisada"] = f.revisada;
             if (! f.origen.empty()) c["origen"] = f.origen;
@@ -1046,6 +1049,9 @@ namespace mibase::cancons
             f.meta.any = (int) enter (c, "any", 0);
             f.estils = textos (c, "estils");
             f.etiquetes = textos (c, "etiquetes");
+            f.etiquetesSuggerides = textos (c, "etiquetesSuggerides");
+            f.estilSuggerit = text (c, "estilSuggerit");
+            f.cercadaInternet = boolea (c, "cercadaInternet", false);
             f.referencia = boolea (c, "referencia", false);
             f.revisada = boolea (c, "revisada", false);
             f.origen = text (c, "origen");
