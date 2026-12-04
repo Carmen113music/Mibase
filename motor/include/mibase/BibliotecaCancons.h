@@ -185,6 +185,12 @@ namespace mibase::cancons
     /** Una biblioteca només amb les cançons analitzades d'un estil (per exportar-lo). */
     Biblioteca nomesEstil (const Biblioteca& b, const std::string& estil);
 
+    /** 1.58: canvia el nom d'un grup a totes les seves cançons (si el nom nou ja existeix, s'ajunten; els estils del grup
+        també). Torna quantes cançons ha canviat. */
+    int reanomenaGrup (Biblioteca& b, const std::string& vell, const std::string& nou);
+    /** 1.58: canvia el nom d'un disc (i, si cal, de grup) a totes les seves cançons. Torna quantes n'ha canviat. */
+    int reanomenaDisc (Biblioteca& b, const std::string& grup, const std::string& disc, const std::string& grupNou, const std::string& discNou);
+
     std::string desa (const Biblioteca& b);
     std::optional<Biblioteca> llegeix (const std::string& json);
 }

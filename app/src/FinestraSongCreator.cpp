@@ -465,7 +465,8 @@ namespace
         void paintListBoxItem (int r, juce::Graphics& g, int w, int h, bool sel) override { if (pinta) pinta (r, g, w, h, sel); }
         void selectedRowsChanged (int r) override { if (tria) tria (r); }
         std::function<void (int, int)> clic;   // 1.44: fila i x del clic
-        void listBoxItemClicked (int r, const juce::MouseEvent& e) override { if (clic) clic (r, e.x); }
+        std::function<void (int, const juce::MouseEvent&)> clicEvent;   // 1.58
+        void listBoxItemClicked (int r, const juce::MouseEvent& e) override { if (clic) clic (r, e.x); if (clicEvent) clicEvent (r, e); }
     };
 
     void preparaLlista (juce::ListBox& l, int alcada)
@@ -761,10 +762,16 @@ public:
     // 1.49: «Escolta» una part (índex de la secció); quina sona ara (-1 = cap); què s'hi sent
     std::function<void (int)> onEscolta;
     std::function<int()> seccioSonant;
+    std::function<void (int)> onEscoltaDes;   // 1.58: fa sonar la part (encara que ja soni, torna a començar)
+    std::function<void()> onAtura;            // 1.58
     bool escOriginal = true, escBateria = true, escBaix = true;
 
     PanellFitxa()
     {
+        vistaRitmes.setViewedComponent (&contRitmes, false);   // 1.58
+        vistaRitmes.setScrollBarsShown (true, false);
+        vistaRitmes.setScrollBarThickness (10);
+        addChildComponent (vistaRitmes);
         for (auto* b : { &btEstils, &btAfegeixEtiqueta, &btDoble, &btMeitat, &btTon, &btReferencia, &btRevisada, &btReanalitza, &btDesaBateria })
         {
             b->setMidaText (12.5f);
@@ -847,6 +854,7 @@ public:
             g.setColour (tema::suau);
             g.setFont (dibuix::lletra (13.0f));
             g.drawFittedText ("Tria una cançó de la llista per veure'n la fitxa."_ca, getLocalBounds().reduced (20), juce::Justification::centred, 3);
+            amagaRitmes();
             return;
         }
         auto r = getLocalBounds().reduced (16, 12);
@@ -872,6 +880,7 @@ public:
             g.setFont (dibuix::lletra (13.0f));
             g.drawFittedText (f->error.empty() ? "Encara no s'ha analitzat: està a la cua."_ca : "No s'ha pogut analitzar: "_ca + S (f->error),
                               zEstructura.withHeight (60), juce::Justification::topLeft, 3);
+            amagaRitmes();
             return;
         }
         // seguretat i alternatives
@@ -988,17 +997,17 @@ public:
             g.drawText (graus, fila.removeFromRight (wg), juce::Justification::centredLeft, true);
         }
         // 1.34: la bateria de cada part (si s'ha separat)
-        if (zl.getHeight() < 40) return;
+        if (zl.getHeight() < 40) { amagaRitmes(); return; }
         zl.removeFromTop (8);
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (11.0f, true));
         if (f->bateria.empty())
         {
-            g.drawText ("BATERIA: SENSE SEPARAR (ENCÉN «SEPARA ELS INSTRUMENTS» I TORNA A ANALITZAR)"_ca, zl.removeFromTop (16), juce::Justification::centredLeft, true);
+            g.drawText ("BATERIA: TORNA A ANALITZAR LA CANÇÓ PER TREURE'N LA BATERIA"_ca, zl.removeFromTop (16), juce::Justification::centredLeft, true);
+            amagaRitmes();
             return;
         }
-        g.drawText ("BATERIA \xc2\xb7 BAIX PER CORXERES (R = ARREL, 8 = OCTAVA, - = ALLARGA)"_ca,
-                    zl.removeFromTop (16), juce::Justification::centredLeft, true);
+        g.drawText ("BATERIA I BAIX DE CADA PART"_ca, zl.removeFromTop (16), juce::Justification::centredLeft, true);
         {
             // 1.49: què se sent amb el botó d'escoltar de cada part
             auto lx = zl.removeFromTop (24).withTrimmedTop (3);
@@ -1022,29 +1031,80 @@ public:
                 g.drawText (noms[k], zXips[k], juce::Justification::centred, false);
             }
         }
-        const juce::Colour colors[mibase::lector::numCarrils] = { tema::accent, tema::guitarra, tema::veu, tema::sinte, tema::bateria };
-        std::set<std::string> vistesB;
-        for (auto& sc : f->seccions)
-        {
-            if (! vistesB.insert (sc.nom).second || zl.getHeight() < 20) continue;
-            const auto pat = mibase::cancons::patroBateria (*f, sc);
-            if (pat.buit()) continue;
-            auto fila = zl.removeFromTop (22);
-            g.setColour (colorLletra (sc.lletra));
-            g.fillRoundedRectangle (fila.removeFromLeft (4).toFloat().reduced (0.0f, 4.0f), 1.5f);
-            fila.removeFromLeft (6);
+        // 1.58: la bateria i el baix, per separat, en una zona amb barra de desplaçament (abans s'encongia tot)
+        if (vistaRitmes.getBounds() != zl)
+            juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PanellFitxa> (this), zl]
             {
-                // 1.49: escolta aquesta part (la primera vegada que surt)
+                if (sp == nullptr) return;
+                sp->vistaRitmes.setBounds (zl);
+                sp->contRitmes.setSize (juce::jmax (100, zl.getWidth() - sp->vistaRitmes.getScrollBarThickness()), sp->contRitmes.alcada());
+            });
+        if (! vistaRitmes.isVisible()) vistaRitmes.setVisible (true);
+        contRitmes.setSize (juce::jmax (100, zl.getWidth() - vistaRitmes.getScrollBarThickness()), contRitmes.alcada());
+        contRitmes.repaint();
+    }
+
+    void amagaRitmes()
+    {
+        if (vistaRitmes.isVisible())
+            juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PanellFitxa> (this)] { if (sp != nullptr) sp->vistaRitmes.setVisible (false); });
+    }
+
+    // ---- 1.58: el contingut de la zona de bateria i baix ----
+    class ContingutRitmes : public juce::Component
+    {
+    public:
+        explicit ContingutRitmes (PanellFitxa& p) : o (p) {}
+        std::vector<std::pair<juce::Rectangle<int>, int>> zones;   // play de cada fila (índex de la part)
+
+        std::vector<const mibase::lector::Seccio*> parts() const
+        {
+            std::vector<const mibase::lector::Seccio*> r;
+            auto* f = o.fitxa ? o.fitxa() : nullptr;
+            if (f == nullptr) return r;
+            std::set<std::string> vistes;
+            for (auto& sc : f->seccions) if (vistes.insert (sc.nom).second) r.push_back (&sc);
+            return r;
+        }
+        int alcada() const
+        {
+            const int n = (int) parts().size();
+            return n == 0 ? 10 : 2 * (22 + n * 24) + 12;
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            zones.clear();
+            auto* f = o.fitxa ? o.fitxa() : nullptr;
+            if (f == nullptr) return;
+            const auto ps = parts();
+            const juce::Colour colors[mibase::lector::numCarrils] = { tema::accent, tema::guitarra, tema::veu, tema::sinte, tema::bateria };
+            auto zl = getLocalBounds();
+            auto filaPart = [&] (const mibase::lector::Seccio& sc)
+            {
+                auto fila = zl.removeFromTop (24).withTrimmedBottom (2);
+                g.setColour (colorLletra (sc.lletra));
+                g.fillRoundedRectangle (fila.removeFromLeft (4).toFloat().reduced (0.0f, 3.0f), 1.5f);
+                fila.removeFromLeft (6);
                 const int idx = (int) (&sc - f->seccions.data());
                 const auto zp = fila.removeFromLeft (20).withSizeKeepingCentre (20, 20);
-                const bool sona = seccioSonant && seccioSonant() == idx;
-                zonesPlay.push_back ({ zp, idx });
+                const bool sona = o.seccioSonant && o.seccioSonant() == idx;
+                zones.push_back ({ zp, idx });
                 dibuix::pintaIcona (g, sona ? dibuix::Icona::Atura : dibuix::Icona::Play, zp.toFloat().reduced (2.0f), sona ? tema::accent : tema::textMig);
                 fila.removeFromLeft (6);
-            }
-            g.setColour (tema::text);
-            g.setFont (dibuix::lletra (12.5f, true));
-            g.drawText (S (sc.nom), fila.removeFromLeft (86), juce::Justification::centredLeft, true);
+                g.setColour (tema::text);
+                g.setFont (dibuix::lletra (12.5f, true));
+                g.drawText (S (sc.nom), fila.removeFromLeft (86), juce::Justification::centredLeft, true);
+                return fila;
+            };
+            auto capcalera = [&] (const juce::String& t)
+            {
+                g.setColour (tema::suau);
+                g.setFont (dibuix::lletra (11.0f, true));
+                g.drawText (t, zl.removeFromTop (22).withTrimmedTop (4), juce::Justification::centredLeft, true);
+            };
+            // ---- Bateria ----
+            capcalera ("BATERIA (UN COMPÀS PER QUADRE: BOMBO, CAIXA, CHARLES, PLATS, TOMS)"_ca);
             auto dibuixaCompas = [&] (const mibase::lector::Graella& gr, juce::Rectangle<int> z)
             {
                 const float cw = (float) z.getWidth() / 16.0f, ch = 16.0f / (float) mibase::lector::numCarrils;
@@ -1062,37 +1122,62 @@ public:
                         g.fillRect ((float) z.getX() + pas * cw + 0.5f, (float) z.getY() + 1.0f + c * ch, juce::jmax (1.5f, cw - 1.5f), ch - 1.0f);
                     }
             };
-            // 1.45: primer el baix a la dreta (amplada del text), i la bateria s'encabeix al que queda (abans es trepitjaven)
-            const auto pb = mibase::cancons::patroBaix (*f, sc);
+            for (auto* sc : ps)
+            {
+                auto fila = filaPart (*sc);
+                const auto pat = mibase::cancons::patroBateria (*f, *sc);
+                if (pat.buit())
+                {
+                    g.setColour (tema::suau);
+                    g.setFont (dibuix::lletra (11.5f));
+                    g.drawText ("(sense bateria)", fila, juce::Justification::centredLeft, true);
+                    continue;
+                }
+                const int quadres = (int) pat.compassos.size() + (pat.teRedoble ? 1 : 0);
+                const int lloc = fila.getWidth() - 6 * quadres - (pat.teRedoble ? 54 : 0);
+                const int w = juce::jlimit (24, 110, lloc / juce::jmax (1, quadres));
+                for (auto& comp : pat.compassos)
+                {
+                    dibuixaCompas (comp, fila.removeFromLeft (w).withSizeKeepingCentre (w, 18));
+                    fila.removeFromLeft (6);
+                }
+                if (pat.teRedoble)
+                {
+                    g.setColour (tema::suau);
+                    g.setFont (dibuix::lletra (11.0f));
+                    g.drawText ("redoble", fila.removeFromLeft (50), juce::Justification::centredRight);
+                    fila.removeFromLeft (4);
+                    dibuixaCompas (pat.redoble, fila.removeFromLeft (w).withSizeKeepingCentre (w, 18));
+                }
+            }
+            // ---- Baix ----
+            zl.removeFromTop (12);
+            capcalera ("BAIX PER CORXERES (R = ARREL, 8 = OCTAVA, - = ALLARGA)"_ca);
             const auto lletraBaix = juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.5f, juce::Font::plain));
-            const int quadres = (int) pat.compassos.size() + (pat.teRedoble ? 1 : 0);
-            if (! pb.empty())
+            for (auto* sc : ps)
             {
-                const int ample = (int) std::ceil (juce::GlyphArrangement::getStringWidth (lletraBaix, S (pb))) + 6;
-                const int maxim = fila.getWidth() - quadres * 54 - (pat.teRedoble ? 54 : 0) - 12;   // la bateria, com a mínim 48 per compàs
-                auto zb = fila.removeFromRight (juce::jlimit (60, juce::jmax (60, maxim), ample));
-                fila.removeFromRight (12);
-                g.setColour (tema::textMig);
-                g.setFont (lletraBaix);
-                g.drawText (S (pb), zb, juce::Justification::centredLeft, true);
-            }
-            const int lloc = fila.getWidth() - 6 * quadres - (pat.teRedoble ? 54 : 0);
-            const int w = juce::jlimit (24, 96, lloc / juce::jmax (1, quadres));
-            for (auto& comp : pat.compassos)
-            {
-                dibuixaCompas (comp, fila.removeFromLeft (w).withSizeKeepingCentre (w, 18));
-                fila.removeFromLeft (6);
-            }
-            if (pat.teRedoble)
-            {
-                g.setColour (tema::suau);
-                g.setFont (dibuix::lletra (11.0f));
-                g.drawText ("redoble", fila.removeFromLeft (50), juce::Justification::centredRight);
-                fila.removeFromLeft (4);
-                dibuixaCompas (pat.redoble, fila.removeFromLeft (w).withSizeKeepingCentre (w, 18));
+                auto fila = filaPart (*sc);
+                const auto pb = mibase::cancons::patroBaix (*f, *sc);
+                g.setColour (pb.empty() ? tema::suau : tema::textMig);
+                g.setFont (pb.empty() ? dibuix::lletra (11.5f) : lletraBaix);
+                g.drawText (pb.empty() ? juce::String ("(sense baix: cal separar els instruments)") : S (pb), fila, juce::Justification::centredLeft, true);
             }
         }
-    }
+
+        void mouseMove (const juce::MouseEvent& e) override
+        {
+            bool sobre = false;
+            for (auto& [z, i] : zones) sobre = sobre || z.contains (e.getPosition());
+            setMouseCursor (sobre ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        }
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            for (auto& [z, i] : zones)
+                if (z.contains (e.getPosition())) { if (o.onEscolta) o.onEscolta (i); return; }
+        }
+    private:
+        PanellFitxa& o;
+    };
 
     void resized() override
     {
@@ -1166,6 +1251,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override
     {
         if (arrossegant < 0) return;
+        const int dreta = arrossegant + 1;
         arrossegant = -1;
         auto* f = fitxa ? fitxa() : nullptr;
         if (f != nullptr && movut)
@@ -1173,6 +1259,7 @@ public:
             f->seccionsCorregides = true;
             mibase::cancons::recalculaProgressions (*f);
             canviat ("Límit entre parts mogut"_ca);
+            if (onEscoltaDes) onEscoltaDes (dreta);   // 1.58: sona la part des del límit nou
         }
         movut = false;
         repaint();
@@ -1202,6 +1289,7 @@ public:
         auto* f = fitxa ? fitxa() : nullptr;
         if (f == nullptr) return;
         if (const int l = limitA (e.getPosition()); l >= 0) { arrossegant = l; movut = false; repaint(); return; }   // 1.56
+        if (seccioSonant && seccioSonant() >= 0 && zonaFranja().contains (e.getPosition())) { if (onAtura) onAtura(); return; }   // 1.58: un clic atura
         for (auto& [z, i] : zonesPlay)
             if (z.contains (e.getPosition())) { if (onEscolta) onEscolta (i); return; }
         for (auto& za : zonesAcord)
@@ -1214,7 +1302,9 @@ public:
     }
 
 private:
-    std::vector<std::pair<juce::Rectangle<int>, int>> zonesPlay;   // 1.49
+    std::vector<std::pair<juce::Rectangle<int>, int>> zonesPlay;   // 1.49 (1.58: ara, dins de contRitmes)
+    ContingutRitmes contRitmes { *this };                          // 1.58
+    juce::Viewport vistaRitmes;
     bool sobreAcord = false;
     struct ZonaAcord { juce::Rectangle<int> z; std::string part, nom; };
     std::vector<ZonaAcord> zonesAcord;                              // 1.50
@@ -1489,9 +1579,27 @@ public:
         pestanyes.onCanvi = [this] (int p) { mostra ((Pestanya) p); };
 
         // ---- Lector ----
-        modelDiscs.files = [this] { return (int) discs.size(); };
+        // 1.58: agrupats per grup (plegables); botó dret: canviar el nom del grup o del disc
+        modelDiscs.files = [this] { return (int) filesDiscs.size(); };
         modelDiscs.pinta = [this] (int r, juce::Graphics& g, int w, int h, bool sel) { pintaDisc (r, g, w, h, sel); };
-        modelDiscs.tria = [this] (int r) { discTriat = r; omplCancons(); };
+        modelDiscs.tria = [this] (int r)
+        {
+            discTriat = r >= 0 && r < (int) filesDiscs.size() ? filesDiscs[(size_t) r].disc : -1;
+            omplCancons();
+        };
+        modelDiscs.clicEvent = [this] (int r, const juce::MouseEvent& e)
+        {
+            if (r < 0 || r >= (int) filesDiscs.size()) return;
+            const auto fd = filesDiscs[(size_t) r];
+            if (e.mods.isPopupMenu()) { menuDisc (fd); return; }
+            if (fd.disc < 0)
+            {
+                if (! plegats.erase (fd.grup)) plegats.insert (fd.grup);
+                const int abans = discTriat;
+                omplFilesDiscs();
+                if (abans >= 0) triaDisc (abans, false);
+            }
+        };
         modelCancons.files = [this] { return (int) cancons.size(); };
         modelCancons.pinta = [this] (int r, juce::Graphics& g, int w, int h, bool sel) { pintaCanco (r, g, w, h, sel); };
         modelCancons.tria = [this] (int r)
@@ -1503,7 +1611,7 @@ public:
         };
         llistaDiscs.setModel (&modelDiscs);
         llistaCancons.setModel (&modelCancons);
-        preparaLlista (llistaDiscs, 44);
+        preparaLlista (llistaDiscs, 30);
         preparaLlista (llistaCancons, 40);
         for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca })
             addChildComponent (c);
@@ -1567,6 +1675,8 @@ public:
             repaint();
         };
         fitxa.onEscolta = [this] (int i) { escoltaPart (i); };
+        fitxa.onEscoltaDes = [this] (int i) { escoltaPart (i, true); };
+        fitxa.onAtura = [this] { aturaEscolta(); missatge = {}; repaint(); };
         fitxa.seccioSonant = [this] { return sonantSeccio; };
         fitxa.onEstilNou = [this] (std::function<void (const std::string&)> fet) { demanaEstilNou (std::move (fet)); };
 
@@ -1607,7 +1717,7 @@ public:
         buit.setInterceptsMouseClicks (false, false);
         addChildComponent (buit);
         omplDiscs();
-        if (! discs.empty()) llistaDiscs.selectRow (0);
+        if (! discs.empty()) triaDisc (0);
         startTimer (250);
         setSize (1240, 720);
     }
@@ -2058,11 +2168,11 @@ private:
         fitxa.repaint();
     }
 
-    void escoltaPart (int i)
+    void escoltaPart (int i, bool forca = false)
     {
         auto* f = bib.busca (cancoTriada);
         if (f == nullptr || i < 0 || i >= (int) f->seccions.size()) return;
-        if (sonantSeccio == i && sonantFitxer == cancoTriada) { aturaEscolta(); missatge = {}; repaint(); return; }
+        if (! forca && sonantSeccio == i && sonantFitxer == cancoTriada) { aturaEscolta(); missatge = {}; repaint(); return; }
         aturaEscolta();
         const bool orig = fitxa.escOriginal, bat = fitxa.escBateria, bx = fitxa.escBaix;
         if (! orig && ! bat && ! bx) { missatge = "Tria què vols escoltar: l'original, la bateria o el baix"_ca; repaint(); return; }
@@ -2166,7 +2276,7 @@ private:
     void omplDiscs()
     {
         discs = bib.discs();
-        llistaDiscs.updateContent();
+        omplFilesDiscs();
         buit.setVisible (actual == Pestanya::Lector && discs.empty());
         buit.toFront (false);
         llistaDiscs.repaint();
@@ -2192,19 +2302,144 @@ private:
         llistaCancons.repaint();
     }
 
+    // ---- 1.58: discs agrupats per grup ----
+    struct FilaDisc { int disc = -1; std::string grup; int discs = 0, cancons = 0, revisades = 0; };
+    std::vector<FilaDisc> filesDiscs;
+    std::set<std::string> plegats;
+
+    void omplFilesDiscs()
+    {
+        filesDiscs.clear();
+        std::vector<std::string> grups;
+        for (auto& d : discs) if (std::find (grups.begin(), grups.end(), d.grup) == grups.end()) grups.push_back (d.grup);
+        std::sort (grups.begin(), grups.end(), [] (const std::string& a, const std::string& b) { return S (a).compareNatural (S (b)) < 0; });
+        for (auto& gr : grups)
+        {
+            FilaDisc cap;
+            cap.grup = gr;
+            for (auto& d : discs) if (d.grup == gr) { ++cap.discs; cap.cancons += d.cancons; cap.revisades += d.revisades; }
+            filesDiscs.push_back (cap);
+            if (plegats.count (gr) > 0) continue;
+            for (size_t i = 0; i < discs.size(); ++i)
+                if (discs[i].grup == gr) { FilaDisc f; f.disc = (int) i; f.grup = gr; filesDiscs.push_back (f); }
+        }
+        llistaDiscs.updateContent();
+        llistaDiscs.repaint();
+    }
+
+    // tria el disc «i» de «discs» (si el grup està plegat, el desplega)
+    void triaDisc (int i, bool avisa = true)
+    {
+        if (i < 0 || i >= (int) discs.size()) { llistaDiscs.deselectAllRows(); return; }
+        if (plegats.erase (discs[(size_t) i].grup) > 0) omplFilesDiscs();
+        for (size_t r = 0; r < filesDiscs.size(); ++r)
+            if (filesDiscs[r].disc == i)
+            {
+                llistaDiscs.selectRow ((int) r, false, true);
+                if (! avisa) discTriat = i;
+                return;
+            }
+    }
+
     void pintaDisc (int r, juce::Graphics& g, int w, int h, bool sel)
     {
-        if (r < 0 || r >= (int) discs.size()) return;
+        if (r < 0 || r >= (int) filesDiscs.size()) return;
+        const auto& fd = filesDiscs[(size_t) r];
+        if (fd.disc < 0)
+        {
+            // capçalera del grup
+            g.setColour (juce::Colour (0xff222228));
+            g.fillRect (0, 0, w, h);
+            g.setColour (tema::linia.withAlpha (0.6f));
+            g.drawHorizontalLine (h - 1, 0.0f, (float) w);
+            dibuix::pintaIcona (g, plegats.count (fd.grup) > 0 ? dibuix::Icona::Fletxa : dibuix::Icona::FletxaAvall,
+                                juce::Rectangle<float> (8.0f, (float) h / 2.0f - 6.0f, 12.0f, 12.0f), tema::textMig);
+            g.setColour (tema::text);
+            g.setFont (dibuix::lletra (13.0f, true));
+            g.drawText (S (fd.grup), 26, 0, w - 110, h, juce::Justification::centredLeft, true);
+            g.setFont (dibuix::lletra (11.5f));
+            g.setColour (tema::suau);
+            g.drawText (juce::String (fd.discs) + (fd.discs == 1 ? " disc" : " discs"), w - 84, 0, 74, h, juce::Justification::centredRight);
+            return;
+        }
         pintaFons (g, w, h, sel);
-        const auto& d = discs[(size_t) r];
-        g.setColour (tema::text);
-        g.setFont (dibuix::lletra (13.0f, true));
-        g.drawText (S (d.grup), 12, 4, w - 20, 18, juce::Justification::centredLeft, true);
-        g.setFont (dibuix::lletra (12.0f));
-        g.setColour (tema::textMig);
-        g.drawText (S (d.disc), 12, 22, w - 90, 17, juce::Justification::centredLeft, true);
+        const auto& d = discs[(size_t) fd.disc];
+        g.setFont (dibuix::lletra (12.5f));
+        g.setColour (sel ? tema::text : tema::textMig);
+        g.drawText (S (d.disc), 28, 0, w - 104, h, juce::Justification::centredLeft, true);
         g.setColour (d.revisades == d.cancons ? juce::Colour (0xff63d66e) : tema::suau);
-        g.drawText (juce::String (d.revisades) + "/" + juce::String (d.cancons), w - 76, 22, 66, 17, juce::Justification::centredRight);
+        g.setFont (dibuix::lletra (12.0f));
+        g.drawText (juce::String (d.revisades) + "/" + juce::String (d.cancons), w - 76, 0, 66, h, juce::Justification::centredRight);
+    }
+
+    void menuDisc (const FilaDisc& fd)
+    {
+        juce::PopupMenu m;
+        if (fd.disc < 0)
+        {
+            m.addSectionHeader (S (fd.grup));
+            m.addItem (1, "Canvia el nom del grup..."_ca);
+        }
+        else
+        {
+            const auto d = discs[(size_t) fd.disc];
+            m.addSectionHeader (S (d.disc));
+            m.addItem (2, "Canvia el nom del disc..."_ca);
+            juce::PopupMenu grups;
+            int k = 0;
+            std::vector<std::string> noms;
+            for (auto& x : filesDiscs) if (x.disc < 0 && x.grup != d.grup) { noms.push_back (x.grup); grups.addItem (100 + k++, S (x.grup)); }
+            grups.addSeparator();
+            grups.addItem (3, "Un grup nou..."_ca);
+            m.addSubMenu ("Mou-lo a un altre grup"_ca, grups);
+            m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [this, d, noms, sp = juce::Component::SafePointer<Contingut> (this)] (int r)
+            {
+                if (sp == nullptr || r <= 0) return;
+                if (r == 2) demanaNom ("Nom del disc"_ca, "El nom nou del disc «"_ca + S (d.disc) + "».", S (d.disc),
+                                       [this, d] (const std::string& t) { return mibase::cancons::reanomenaDisc (bib, d.grup, d.disc, d.grup, t); }, d.grup, true);
+                else if (r == 3) demanaNom ("Grup nou"_ca, "A quin grup va el disc «"_ca + S (d.disc) + "»?", {},
+                                            [this, d] (const std::string& t) { return mibase::cancons::reanomenaDisc (bib, d.grup, d.disc, t, d.disc); }, d.disc, false);
+                else if (r >= 100 && r - 100 < (int) noms.size())
+                {
+                    const auto g2 = noms[(size_t) r - 100];
+                    mibase::cancons::reanomenaDisc (bib, d.grup, d.disc, g2, d.disc);
+                    acabaReanomenar (g2, d.disc);
+                }
+            });
+            return;
+        }
+        m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [this, fd, sp = juce::Component::SafePointer<Contingut> (this)] (int r)
+        {
+            if (sp == nullptr || r != 1) return;
+            demanaNom ("Nom del grup"_ca, "El nom nou del grup. Si ja hi ha un grup amb aquest nom, s'ajunten."_ca, S (fd.grup),
+                       [this, fd] (const std::string& t) { return mibase::cancons::reanomenaGrup (bib, fd.grup, t); }, {}, false);
+        });
+    }
+
+    // «fes» aplica el canvi; «altre»: el disc (si el nom és del grup) o el grup (si el nom és del disc), per tornar-lo a triar
+    void demanaNom (const juce::String& titol, const juce::String& text, const juce::String& actual,
+                    std::function<int (const std::string&)> fes, const std::string& altre, bool esDisc)
+    {
+        dialeg = std::make_unique<DialegText> (titol, text, "D'acord"_ca,
+            [] (const juce::String& t) -> juce::String { return t.trim().isEmpty() ? "Escriu un nom."_ca : juce::String(); },
+            [this, fes, altre, esDisc] (const juce::String& t)
+            {
+                const auto nou = U (t.trim());
+                const int n = fes (nou);
+                if (n > 0) acabaReanomenar (esDisc ? altre : nou, esDisc ? nou : altre);
+            }, actual);
+        DialegText::mostra (*this, dialeg);
+    }
+
+    void acabaReanomenar (const std::string& grup, const std::string& disc)
+    {
+        desa();
+        omplDiscs();
+        for (size_t i = 0; i < discs.size(); ++i)
+            if (discs[i].grup == grup && (disc.empty() || discs[i].disc == disc)) { triaDisc ((int) i); break; }
+        missatge = "Nom canviat"_ca;
+        fitxa.actualitza();
+        repaint();
     }
 
     juce::String estatCanco (const Fitxa& f, juce::Colour& c) const
@@ -2446,7 +2681,7 @@ private:
         omplDiscs();
         // es tria el disc nou
         for (size_t i = 0; i < discs.size(); ++i)
-            if (! cands.empty() && discs[i].grup == cands.front().meta.grup && discs[i].disc == cands.front().meta.disc) { llistaDiscs.selectRow ((int) i); break; }
+            if (! cands.empty() && discs[i].grup == cands.front().meta.grup && discs[i].disc == cands.front().meta.disc) { triaDisc ((int) i); break; }
         missatge = juce::String (afegides) + (afegides == 1 ? " cançó afegida"_ca : " cançons afegides"_ca) + ": s'analitzen en segon pla";
         repaint();
     }
@@ -2467,7 +2702,7 @@ private:
                 sp->desa();
                 sp->discTriat = juce::jmin (sp->discTriat, (int) sp->bib.discs().size() - 1);
                 sp->omplDiscs();
-                if (sp->discTriat >= 0) sp->llistaDiscs.selectRow (sp->discTriat);
+                if (sp->discTriat >= 0) sp->triaDisc (sp->discTriat);
                 sp->missatge = "Disc tret: "_ca + S (d.disc);
                 sp->repaint();
             }));

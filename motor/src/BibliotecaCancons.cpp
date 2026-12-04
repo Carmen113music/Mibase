@@ -869,6 +869,29 @@ namespace mibase::cancons
         return r;
     }
 
+    int reanomenaGrup (Biblioteca& b, const std::string& vell, const std::string& nou)
+    {
+        if (vell == nou || nou.empty()) return 0;
+        int n = 0;
+        for (auto& f : b.cancons) if (f.meta.grup == vell) { f.meta.grup = nou; ++n; }
+        if (auto it = b.estilsDeGrup.find (vell); it != b.estilsDeGrup.end())
+        {
+            auto v = it->second;
+            b.estilsDeGrup.erase (it);
+            auto& desti = b.estilsDeGrup[nou];
+            for (auto& e : v) if (std::find (desti.begin(), desti.end(), e) == desti.end()) desti.push_back (e);
+        }
+        return n;
+    }
+
+    int reanomenaDisc (Biblioteca& b, const std::string& grup, const std::string& disc, const std::string& grupNou, const std::string& discNou)
+    {
+        if (discNou.empty() || grupNou.empty() || (grup == grupNou && disc == discNou)) return 0;
+        int n = 0;
+        for (auto& f : b.cancons) if (f.meta.grup == grup && f.meta.disc == disc) { f.meta.grup = grupNou; f.meta.disc = discNou; ++n; }
+        return n;
+    }
+
     std::string desa (const Biblioteca& b)
     {
         nlohmann::json j;

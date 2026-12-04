@@ -692,6 +692,10 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.58.0** — Song Creator, Lector:
+  - **Discs agrupats per grup**: cada grup té una capçalera (clic per plegar-lo o desplegar-lo) i a sota els seus discs. Amb el botó dret pots canviar el nom d'un grup (si ja n'hi ha un amb aquest nom, s'ajunten amb els seus estils), canviar el nom d'un disc o moure el disc a un altre grup.
+  - **Estructura**: quan deixes anar un límit arrossegat, sona la part que comença al límit nou (si ja sonava alguna cosa, s'atura abans). Un clic a la franja ho atura.
+  - **Bateria i baix per separat**: primer la bateria de cada part, després el baix, en una zona amb barra per baixar si no hi cap.
 - **1.57.0** — **Song Creator: escoltar la proposta**. A la pestanya Crear:
   - El botó «Escolta», al costat de l'estructura, fa sonar tota la cançó: bateria, baix i acords. Cada part té també el seu play.
   - **Ritme de cada part**: la bateria i el baix surten d'una cançó analitzada de l'estil, de la mateixa part (tornada, estrofa…) i d'un tempo semblant. Es fa servir el compàs que més es repeteix, no els redobles. El baix segueix els acords nous. Sota cada part es veu d'on ve el ritme, amb el seu dau i el seu cadenat.
