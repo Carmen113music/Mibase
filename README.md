@@ -700,6 +700,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
   analitzar les cançons, amb la separació d'instruments activada). **Parts**: un clic a una part la fa sonar (un altre clic
   l'atura); el botó dret obre les opcions. **Internet**: el menú del disc mostra tots els estils trobats per triar-ne
   (abans s'agafava qualsevol estil teu que contingués «rock»).
+  **Intro**: en escoltar la primera part, sona des del principi del fitxer (abans es perdien els temps d'abans del primer u).
 - **1.61.0** — **Lector: estil i etiquetes d'internet**. Quan afegeixes un disc, Mibase busca a MusicBrainz (gratuït, sense
   compte) l'estil del disc i les etiquetes de cada cançó, i les tradueix a les teves (#canyera, #íntima, #himne...). **Només són
   suggeriments**: l'estil apareix al menú del disc (clic dret → «Posa l'estil trobat a internet») i les etiquetes al botó d'afegir

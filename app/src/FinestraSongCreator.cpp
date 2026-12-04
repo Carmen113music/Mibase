@@ -2378,12 +2378,20 @@ private:
             const auto& s = copia.seccions[(size_t) i];
             const double fs = r != nullptr ? r->sampleRate : 44100.0;
             auto m = mibase::cancons::sonaPart (copia, s.compasIni, s.compasFi, fs, bat, bx);
+            // 1.62: la primera part sona des del principi del fitxer (el que hi ha abans del primer u no es perd)
+            const double previ = s.compasIni == 0 ? juce::jlimit (0.0, 20.0, mibase::cancons::segonsCompas (copia, 0)) : 0.0;
+            if (m != nullptr && previ > 0.0)
+            {
+                const auto z = (size_t) std::llround (previ * fs);
+                m->L.insert (m->L.begin(), z, 0.0f);
+                m->R.insert (m->R.begin(), z, 0.0f);
+            }
             if (orig)
             {
                 if (r == nullptr) error = "No es pot llegir el fitxer original"_ca;
                 else
                 {
-                    const double t0 = mibase::cancons::segonsCompas (copia, s.compasIni), t1 = mibase::cancons::segonsCompas (copia, s.compasFi);
+                    const double t0 = mibase::cancons::segonsCompas (copia, s.compasIni) - previ, t1 = mibase::cancons::segonsCompas (copia, s.compasFi);
                     const auto ini = (juce::int64) std::llround (t0 * fs);
                     const int n = (int) std::llround ((t1 - t0 + 0.4) * fs);
                     juce::AudioBuffer<float> b (2, juce::jmax (1, n));
