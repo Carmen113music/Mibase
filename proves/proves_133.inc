@@ -113,7 +113,7 @@ namespace
             comprova (lector::grau (5, false, 9) == "bVI", "F en A menor: bVI");
             comprova (lector::grau (9, true, 9) == "i", "Am en A menor: i");
             comprova (lector::grau (2, true, 9) == "iv", "Dm en A menor: iv");
-            comprova (lector::nomAcord (10, false, 5, false) == "Bb", "en F major s'escriu Bb");
+            comprova (lector::nomAcord (10, false, 5, false) == "A#", "1.64: sempre sostinguts (A#, no Bb)");
             comprova (lector::nomTonalitat (9, true) == "A menor", "A menor");
         });
 
