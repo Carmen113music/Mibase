@@ -19,12 +19,14 @@ namespace
             groove[lector::Bombo][0] = 100; groove[lector::Caixa][4] = 100; groove[lector::Caixa][12] = 100;
             for (int s = 0; s < 16; s += 2) groove[lector::Charles][(size_t) s] = 80;
             for (int s = 0; s < 16; ++s) redoble[lector::Caixa][(size_t) s] = 90;
-            f.bateria = { groove, groove, groove, redoble };
+            f.bateria = { groove, groove, groove, redoble, groove, groove, groove, redoble };
             lector::CompasBaix cb;
             cb.nota[0] = 40; cb.atac[0] = 1;   // E2 sobre l'acord de Mi
             cb.nota[8] = 43; cb.atac[8] = 1;   // G2 (3 semitons)
-            f.baix = { cb, cb, cb, cb };
-            f.acords.push_back ({ 0.0, 4.0, 4, false, 0.8f, -1 });
+            f.baix = { cb, cb, cb, cb, cb, cb, cb, cb };
+            f.acords.push_back ({ 0.0, 8.0, 4, false, 0.8f, -1 });
+            t.compasFi = 8;
+            f.seccions = { t };
             b.cancons.push_back (f);
             return b;
         };
@@ -38,26 +40,19 @@ namespace
             comprova (creador::grausPerTriar (false)[0] == "I" && creador::grausPerTriar (true)[0] == "i", "primer, els de la tonalitat");
         });
 
-        prova ("1.57 El ritme d'una part ve d'una cançó de l'estil (el groove, no el redoble)", [=]
+        prova ("1.57/1.60 El groove ve de les cançons de l'estil (el compàs típic, no el redoble)", [=]
         {
             const auto b = biblioteca();
             creador::Peticio p; p.estils = { "Rock" };
             std::mt19937 atzar (3);
             auto r = creador::proposa (b, p, atzar);
-            bool hiHaTornada = false;
-            for (auto& pt : r.parts)
-                if (pt.nom == "Tornada")
-                {
-                    hiHaTornada = true;
-                    comprova (pt.ritme.hiHa && pt.ritme.bateria[lector::Caixa][4] > 0 && pt.ritme.bateria[lector::Caixa][2] == 0, "el groove (no el redoble)");
-                    comprova (pt.ritme.baix[0] == 0 && pt.ritme.baix[8] == 3 && pt.ritme.atacBaix[8] == 1, "el baix, en semitons sobre l'arrel");
-                    comprova (pt.ritme.origen.find ("Gun") != std::string::npos, "es diu d'on ve: " + pt.ritme.origen);
-                }
-            comprova (hiHaTornada, "la proposta té tornada");
-            // el cadenat: una proposta nova manté el ritme
-            for (auto& pt : r.parts) if (pt.nom == "Tornada") { pt.ritme.cadenat = true; pt.ritme.origen = "marca"; }
+            // 1.60: un sol groove per a tota la cançó
+            comprova (r.groove.hiHa && r.groove.bateria[lector::Caixa][4] > 0 && r.groove.bateria[lector::Caixa][2] == 0, "el groove (no el redoble)");
+            comprova (r.groove.baix[0] == 0 && r.groove.baix[8] == 3 && r.groove.atacBaix[8] == 1, "el baix, en semitons sobre l'arrel");
+            comprova (r.groove.origen.find ("Gun") != std::string::npos, "es diu d'on ve: " + r.groove.origen);
+            r.groove.cadenat = true; r.groove.origen = "marca";
             auto r2 = creador::proposa (b, p, atzar, &r);
-            for (auto& pt : r2.parts) if (pt.nom == "Tornada") comprova (pt.ritme.origen == "marca", "amb cadenat, es queda");
+            comprova (r2.groove.origen == "marca", "amb cadenat, es queda");
         });
 
         prova ("1.57 La proposta sona (bateria, baix i acords) i dura el que toca", [=]
@@ -70,7 +65,7 @@ namespace
             r.parts = { a, a };
             r.parts[1].nom = "Tornada";
             std::mt19937 atzar (1);
-            creador::dauRitme (r, 1, b, p, atzar);
+            creador::dauGroove (r, b, p, atzar);
             const double fs = 22050.0;
             auto tot = creador::sonaProposta (r, -1, fs);
             comprova (tot != nullptr && std::abs ((double) tot->L.size() / fs - (8 * 2.0 + 1.5)) < 0.1, "8 compassos a 120 = 16 s (i una cua)");

@@ -187,7 +187,7 @@ namespace mibase::creador
             return s;
         }
 
-        int arrodoneix (int c) { return std::max (4, (int) std::lround (c / 2.0) * 2); }
+        int arrodoneix (int c) { return std::max (4, (int) std::lround (c / 4.0) * 4); }   // 1.60: frases de 4 compassos
     }
 
     // =================================================================================================================
@@ -433,6 +433,15 @@ namespace mibase::creador
             pt.compassos = nom == "Intro" || nom == "Final" ? 4 : 8;
             if (nom == "Intro") r.parts.insert (r.parts.begin(), pt); else r.parts.push_back (pt);
         }
+        regularitza (r);
+        // 1.60: la intensitat de cada part (la que en Roger havia triat per a un nom, es queda)
+        for (int i = 0; i < (int) r.parts.size(); ++i)
+        {
+            auto& pt = r.parts[(size_t) i];
+            bool feta = false;
+            for (auto& a : abans) if (a.intensitatTriada && a.nom == pt.nom) { pt.intensitat = a.intensitat; pt.intensitatTriada = true; feta = true; break; }
+            if (! feta) pt.intensitat = intensitatPerDefecte (pt.nom, p, false);   // l'última tornada ja puja sola (nivellDe)
+        }
     }
 
     void dauAcords (Proposta& r, size_t part, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar)
@@ -514,13 +523,8 @@ namespace mibase::creador
             fetes[pt.nom] = r.parts[i].graus;
         }
         reescriuAcords (r);
-        // 1.57: el ritme de cada part (els que tenien cadenat, de la proposta d'abans, es queden)
-        std::map<std::string, Ritme> ritmes;
-        if (abans != nullptr) for (auto& pt : abans->parts) if (pt.ritme.cadenat && pt.ritme.hiHa) ritmes.emplace (pt.nom, pt.ritme);
-        for (auto& pt : r.parts) if (auto it = ritmes.find (pt.nom); it != ritmes.end()) pt.ritme = it->second;
-        std::set<std::string> fets;
-        for (size_t i = 0; i < r.parts.size(); ++i)
-            if (! r.parts[i].ritme.cadenat && fets.insert (r.parts[i].nom).second) dauRitme (r, i, b, p, atzar);
+        // 1.60: un sol groove per a tota la cançó (amb cadenat, es queda) i la intensitat de cada part
+        if (! r.groove.cadenat || ! r.groove.hiHa) dauGroove (r, b, p, atzar);
         return r;
     }
 
@@ -585,54 +589,85 @@ namespace mibase::creador
         return tonMenor ? menor : major;
     }
 
-    void dauRitme (Proposta& r, size_t part, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar)
+    void regularitza (Proposta& r)
     {
-        if (part >= r.parts.size() || r.parts[part].ritme.cadenat) return;
-        const auto nom = r.parts[part].nom;
-        const auto w = pesos (b, p);
-        struct Candidat { size_t canco; int compas; double pes; };
-        std::vector<Candidat> c;
-        for (int intent = 0; intent < 2 && c.empty(); ++intent)   // primer, de parts amb el mateix nom; si no n'hi ha, de qualsevol
-            for (size_t k = 0; k < b.cancons.size(); ++k)
-            {
-                const auto& f = b.cancons[k];
-                if (w[k] <= 0.0 || f.bateria.empty()) continue;
-                double d = 1e9;   // el tempo més proper (contant el doble i la meitat)
-                for (double x : { f.bpm, f.bpm * 2.0, f.bpm / 2.0 }) d = std::min (d, std::abs (x - r.bpm));
-                const double pesTempo = std::exp (-d / 12.0);
-                for (auto& s : f.seccions)
-                {
-                    if (intent == 0 && s.nom != nom) continue;
-                    // el compàs de bateria que més es repeteix a la part (el groove, no els redobles)
-                    std::map<std::string, std::pair<int, int>> vist;
-                    for (int m = s.compasIni; m < s.compasFi && m < (int) f.bateria.size(); ++m)
-                    {
-                        const auto& g = f.bateria[(size_t) m];
-                        std::string clau;
-                        int cops = 0;
-                        for (auto& carril : g) for (auto v : carril) { clau.push_back (v > 0 ? 'x' : '.'); cops += v > 0; }
-                        if (cops < 3) continue;
-                        auto& e = vist[clau];
-                        if (e.first++ == 0) e.second = m;
-                    }
-                    int millor = -1, mx = 0;
-                    for (auto& [k2, e] : vist) if (e.first > mx) { mx = e.first; millor = e.second; }
-                    if (millor >= 0) c.push_back ({ k, millor, w[k] * pesTempo * (1.0 + 0.1 * mx) });
-                }
-            }
-        Ritme rt;
-        if (! c.empty())
+        std::map<std::string, int> llarg;
+        for (auto& pt : r.parts)
         {
+            pt.compassos = arrodoneix (pt.compassos);
+            auto it = llarg.find (pt.nom);
+            if (it == llarg.end()) { llarg[pt.nom] = pt.compassos; continue; }
+            const int L = it->second;
+            // igual que la primera, o la meitat (una variació més curta)
+            pt.compassos = (L >= 8 && std::abs (pt.compassos - L / 2) < std::abs (pt.compassos - L)) ? L / 2 : L;
+        }
+    }
+
+    int intensitatPerDefecte (const std::string& nom, const Peticio& p, bool ultimaTornada)
+    {
+        if (auto it = p.parts.find (nom); it != p.parts.end() && std::abs (it->second.intensitat) > 0.01)
+            return std::clamp ((int) std::lround (1.5 + 1.5 * it->second.intensitat), 0, 3);
+        if (nom == "Intro" || nom == "Interludi") return 0;
+        if (nom == "Tornada") return ultimaTornada ? 3 : 2;
+        if (nom == "Pont" || nom == "Solo" || nom == "Final") return 2;
+        return 1;
+    }
+
+    double duradaSegons (const Proposta& r)
+    {
+        int n = 0;
+        for (auto& pt : r.parts) n += pt.compassos;
+        return r.bpm > 0.0 ? n * 240.0 / r.bpm : 0.0;
+    }
+
+    void dauGroove (Proposta& r, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar)
+    {
+        if (r.groove.cadenat && r.groove.hiHa) return;
+        const auto w = pesos (b, p);
+        // Cada cançó aporta el seu compàs de bateria més repetit (el groove, no els redobles); els que coincideixen entre
+        // cançons sumen pes: el més típic de l'estil surt més sovint.
+        struct Cand { size_t canco; int compas; double pes; };
+        std::map<std::string, Cand> grooves;
+        for (size_t k = 0; k < b.cancons.size(); ++k)
+        {
+            const auto& f = b.cancons[k];
+            if (w[k] <= 0.0 || f.bateria.size() < 8) continue;
+            double d = 1e9;
+            for (double x : { f.bpm, f.bpm * 2.0, f.bpm / 2.0 }) d = std::min (d, std::abs (x - r.bpm));
+            const double pesTempo = std::exp (-d / 15.0);
+            std::map<std::string, std::pair<int, int>> vist;
+            for (int m = 0; m < (int) f.bateria.size(); ++m)
+            {
+                const auto& g = f.bateria[(size_t) m];
+                std::string clau;
+                int cops = 0;
+                for (int c = 0; c < lector::Plat; ++c) for (auto v : g[(size_t) c]) { clau.push_back (v > 0 ? 'x' : '.'); cops += v > 0; }
+                if (cops < 4 || g[lector::Caixa][4] + g[lector::Caixa][12] == 0) continue;   // un groove de rock: caixa al 2 o al 4
+                auto& e = vist[clau];
+                if (e.first++ == 0) e.second = m;
+            }
+            int millor = -1, mx = 0;
+            std::string clauMillor;
+            for (auto& [cl, e] : vist) if (e.first > mx) { mx = e.first; millor = e.second; clauMillor = cl; }
+            if (millor < 0) continue;
+            auto& c = grooves[clauMillor];
+            if (c.pes <= 0.0) { c.canco = k; c.compas = millor; }
+            c.pes += w[k] * pesTempo;
+        }
+        Ritme rt;
+        if (! grooves.empty())
+        {
+            std::vector<const Cand*> v;
             std::vector<double> pw;
-            for (auto& x : c) pw.push_back (x.pes);
-            const auto& tria = c[(size_t) std::discrete_distribution<size_t> (pw.begin(), pw.end()) (atzar)];
+            for (auto& [cl, c] : grooves) { v.push_back (&c); pw.push_back (c.pes * c.pes); }   // el típic, encara més
+            const auto& tria = *v[std::discrete_distribution<size_t> (pw.begin(), pw.end()) (atzar)];
             const auto& f = b.cancons[tria.canco];
             rt.hiHa = true;
             rt.bateria = f.bateria[(size_t) tria.compas];
+            for (auto& carril : { lector::Plat, lector::Toms }) rt.bateria[(size_t) carril].fill (0);   // els plats i els toms els posa la intensitat
             if (tria.compas < (int) f.baix.size())
             {
                 const auto& cb = f.baix[(size_t) tria.compas];
-                // l'arrel de l'acord d'aquell compàs (si no n'hi ha, la nota més greu del compàs)
                 int arrel = -1;
                 for (auto& a : f.acords) if (tria.compas + 0.01 >= a.compas && tria.compas + 0.01 < a.compas + a.durada) { arrel = a.arrel; break; }
                 int greu = 127;
@@ -640,20 +675,137 @@ namespace mibase::creador
                 if (greu < 127)
                 {
                     if (arrel < 0) arrel = greu % 12;
-                    int base = greu - (((greu - arrel) % 12) + 12) % 12;   // l'arrel per sota de la nota més greu
-                    for (int s = 0; s < 16; ++s)
-                        if (cb.nota[(size_t) s] >= 0)
+                    const int base = greu - (((greu - arrel) % 12) + 12) % 12;
+                    for (int st = 0; st < 16; ++st)
+                        if (cb.nota[(size_t) st] >= 0)
                         {
-                            rt.baix[(size_t) s] = (int8_t) std::clamp (cb.nota[(size_t) s] - base, -24, 36);
-                            rt.atacBaix[(size_t) s] = cb.atac[(size_t) s];
+                            rt.baix[(size_t) st] = (int8_t) std::clamp (cb.nota[(size_t) st] - base, -24, 36);
+                            rt.atacBaix[(size_t) st] = cb.atac[(size_t) st];
                         }
                 }
             }
-            std::string sec;
-            for (auto& s : f.seccions) if (tria.compas >= s.compasIni && tria.compas < s.compasFi) sec = s.nom;
-            rt.origen = (f.meta.titol.empty() ? std::string ("?") : f.meta.titol) + (f.meta.grup.empty() ? "" : " (" + f.meta.grup + ")") + (sec.empty() ? "" : ", " + sec);
+            rt.origen = "com a «" + (f.meta.titol.empty() ? std::string ("?") : f.meta.titol) + "»" + (f.meta.grup.empty() ? "" : " (" + f.meta.grup + ")");
         }
-        for (auto& pt : r.parts) if (pt.nom == nom && ! pt.ritme.cadenat) pt.ritme = rt;
+        else
+        {
+            // sense biblioteca: un groove de rock bàsic
+            rt.hiHa = true;
+            for (int st : { 0, 8, 10 }) rt.bateria[lector::Bombo][(size_t) st] = 110;
+            for (int st : { 4, 12 }) rt.bateria[lector::Caixa][(size_t) st] = 110;
+            for (int st = 0; st < 16; st += 2) rt.bateria[lector::Charles][(size_t) st] = 80;
+            rt.baix[0] = 0; rt.atacBaix[0] = 1; rt.baix[8] = 0; rt.atacBaix[8] = 1;
+            rt.origen = "bàsic (no hi ha cap cançó que hi encaixi)";
+        }
+        rt.cadenat = r.groove.cadenat;
+        r.groove = rt;
+    }
+
+    namespace
+    {
+        // 1.60: l'última tornada (si n'hi ha més d'una) puja un nivell
+        int nivellDe (const Proposta& r, size_t part)
+        {
+            const auto& pt = r.parts[part];
+            int niv = std::clamp (pt.intensitat, 0, 3);
+            if (pt.nom == "Tornada")
+            {
+                int quantes = 0, ultima = -1;
+                for (size_t i = 0; i < r.parts.size(); ++i) if (r.parts[i].nom == "Tornada") { ++quantes; ultima = (int) i; }
+                if (quantes >= 2 && (int) part == ultima) niv = std::min (3, niv + 1);
+            }
+            return niv;
+        }
+    }
+
+    std::vector<lector::Graella> bateriaDePart (const Proposta& r, size_t part)
+    {
+        std::vector<lector::Graella> res;
+        if (part >= r.parts.size() || ! r.groove.hiHa) return res;
+        const auto& pt = r.parts[part];
+        const int niv = nivellDe (r, part);
+        using namespace lector;
+        // el compàs de la part, segons la intensitat
+        Graella g = r.groove.bateria;
+        auto& K = g[Bombo];
+        auto& S = g[Caixa];
+        auto& H = g[Charles];
+        auto& P = g[Plat];
+        auto escala = [] (std::array<uint8_t, 16>& c, float f) { for (auto& v : c) if (v > 0) v = (uint8_t) std::clamp ((int) std::lround (v * f), 1, 127); };
+        if (niv == 0)
+        {
+            // suau: bombo només a l'1 (i al 3 si hi era), caixa fluixa, charles a negres
+            for (int st = 0; st < 16; ++st) if (st != 0 && st != 8) K[(size_t) st] = 0;
+            if (K[0] == 0) K[0] = 90;
+            escala (S, 0.7f);
+            for (int st = 0; st < 16; ++st) H[(size_t) st] = (st % 4 == 0) ? (uint8_t) 60 : (uint8_t) 0;
+        }
+        else if (niv >= 2)
+        {
+            // intensa: corxeres de charles com a mínim i un bombo més; màxima: el ride/plats a corxeres en lloc del charles
+            for (int st = 0; st < 16; st += 2) if (H[(size_t) st] == 0) H[(size_t) st] = 85;
+            escala (H, 1.15f);
+            int cops = 0;
+            for (auto v : K) cops += v > 0;
+            for (int st : { 10, 6, 14 }) if (cops < 4 && K[(size_t) st] == 0 && S[(size_t) st] == 0) { K[(size_t) st] = 100; ++cops; }
+            if (niv == 3)
+            {
+                for (int st = 0; st < 16; ++st) { if (H[(size_t) st] > 0) P[(size_t) st] = H[(size_t) st]; H[(size_t) st] = 0; }
+                escala (S, 1.15f);
+            }
+        }
+        for (int k = 0; k < pt.compassos; ++k)
+        {
+            Graella c = g;
+            const bool iniciFrase = k % 4 == 0, finalFrase = k % 4 == 3, finalPart = k == pt.compassos - 1;
+            // plat a l'inici de la part i de cada frase (a partir d'intensa)
+            if (iniciFrase && (niv >= 2 || (k == 0 && niv >= 1))) { c[Plat][0] = 115; c[Charles][0] = 0; }
+            // un element nou a la segona meitat d'una part de 8 o més: el charles s'obre (més fort) o un bombo més
+            if (pt.compassos >= 8 && k >= pt.compassos / 2 && niv >= 1)
+            {
+                for (int st = 2; st < 16; st += 4) if (c[Charles][(size_t) st] > 0) c[Charles][(size_t) st] = (uint8_t) std::min (127, c[Charles][(size_t) st] + 25);
+                if (c[Bombo][14] == 0 && c[Caixa][14] == 0 && niv >= 2) c[Bombo][14] = 90;
+            }
+            // redoble al final de cada frase: curt; al final de la part, més llarg (amb toms si és intensa)
+            if (finalPart && niv >= 1)
+            {
+                for (int st = (niv >= 2 ? 8 : 12); st < 16; ++st) { c[Caixa][(size_t) st] = (uint8_t) (70 + 4 * st); c[Charles][(size_t) st] = 0; c[Plat][(size_t) st] = 0; }
+                if (niv >= 2) for (int st : { 12, 13 }) { c[Toms][(size_t) st] = 110; c[Caixa][(size_t) st] = 0; }
+                for (int st = 8; st < 16; ++st) if (st != 8) c[Bombo][(size_t) st] = 0;
+            }
+            else if (finalFrase && niv >= 1)
+            {
+                c[Caixa][14] = 90; c[Caixa][15] = 100; c[Charles][14] = 0; c[Charles][15] = 0;
+            }
+            res.push_back (c);
+        }
+        return res;
+    }
+
+    std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> baixDePart (const Proposta& r, size_t part)
+    {
+        std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> res;
+        if (part >= r.parts.size()) return res;
+        const auto& pt = r.parts[part];
+        const int niv = nivellDe (r, part);
+        std::array<int8_t, 16> n;
+        std::array<uint8_t, 16> a {};
+        n.fill (-128);
+        if (niv == 0) { n[0] = 0; a[0] = 1; for (int st = 1; st < 16; ++st) n[(size_t) st] = 0; }   // l'arrel, tot el compàs
+        else if (niv == 1 && r.groove.hiHa) { n = r.groove.baix; a = r.groove.atacBaix; }
+        else
+        {
+            // corxeres sobre l'arrel (on el groove té una altra nota, es fa servir la seva); a la màxima, l'octava al contratemps
+            for (int st = 0; st < 16; st += 2)
+            {
+                n[(size_t) st] = r.groove.hiHa && r.groove.baix[(size_t) st] != -128 ? r.groove.baix[(size_t) st] : (int8_t) 0;
+                n[(size_t) st + 1] = n[(size_t) st];
+                a[(size_t) st] = 1;
+            }
+            if (niv == 3) for (int st : { 6, 14 }) n[(size_t) st] = n[(size_t) st + 1] = 12;
+        }
+        if (n[0] == -128 && niv >= 1) { n[0] = 0; a[0] = 1; }   // l'1 sempre té baix
+        for (int k = 0; k < pt.compassos; ++k) res.push_back ({ n, a });
+        return res;
     }
 
     namespace
@@ -679,6 +831,15 @@ namespace mibase::creador
         }
     }
 
+    int grauDeCompas (int n, int k)
+    {
+        // 1.60: la progressió s'encabeix en frases de 4 compassos (fins a 4 acords) o de 8 (fins a 8); si en té més, un per compàs
+        if (n <= 0) return 0;
+        if (n > 8) return k % n;
+        const int cicle = n <= 4 ? 4 : 8;
+        return std::min (n - 1, (k % cicle) * n / cicle);
+    }
+
     std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs)
     {
         if (r.parts.empty() || fs <= 0.0 || r.bpm <= 0.0) return nullptr;
@@ -691,22 +852,24 @@ namespace mibase::creador
         for (int i = p0; i < p1; ++i)
         {
             const auto& pt = r.parts[(size_t) i];
+            const auto bat = bateriaDePart (r, (size_t) i);   // 1.60: el groove de la cançó, variat per la intensitat
+            const auto bx = baixDePart (r, (size_t) i);
             for (int k = 0; k < pt.compassos; ++k)
             {
                 int arrel = r.to;
                 bool men = r.menor;
-                if (! pt.graus.empty()) arrelDeGrau (pt.graus[(size_t) k % pt.graus.size()], r.to, arrel, men);
+                if (! pt.graus.empty()) arrelDeGrau (pt.graus[(size_t) grauDeCompas ((int) pt.graus.size(), k)], r.to, arrel, men);
                 acordPerCompas.push_back ({ arrel, men });
-                f.bateria.push_back (pt.ritme.hiHa ? pt.ritme.bateria : lector::Graella {});
+                f.bateria.push_back (k < (int) bat.size() ? bat[(size_t) k] : lector::Graella {});
                 lector::CompasBaix cb;
-                if (pt.ritme.hiHa)
+                if (k < (int) bx.size())
                 {
                     const int base = 28 + ((arrel - 4) % 12 + 12) % 12;   // l'arrel entre E1 i D#2
                     for (int s = 0; s < 16; ++s)
-                        if (pt.ritme.baix[(size_t) s] != -128)
+                        if (bx[(size_t) k].first[(size_t) s] != -128)
                         {
-                            cb.nota[(size_t) s] = (int8_t) std::clamp (base + pt.ritme.baix[(size_t) s], 24, 60);
-                            cb.atac[(size_t) s] = pt.ritme.atacBaix[(size_t) s];
+                            cb.nota[(size_t) s] = (int8_t) std::clamp (base + bx[(size_t) k].first[(size_t) s], 24, 60);
+                            cb.atac[(size_t) s] = bx[(size_t) k].second[(size_t) s];
                         }
                 }
                 f.baix.push_back (cb);

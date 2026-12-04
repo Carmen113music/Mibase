@@ -25,7 +25,7 @@ public:
         frase.setTextToShowWhenEmpty ("Descriu la cançó: «una cançó rollo indie español, força canyera, que soni a himne d'estadi, però amb una intro íntima de piano i veus»"_ca, tema::suau);
         frase.onReturnKey = [this] { interpreta(); };
         addAndMakeVisible (frase);
-        for (auto* bt : { &btInterpreta, &btEstil, &btAfegeixEtiqueta, &btProposa, &btDauTon, &btCadTon, &btCadTempo, &btDauEstructura, &btCadEstructura, &btEscolta })
+        for (auto* bt : { &btInterpreta, &btEstil, &btAfegeixEtiqueta, &btProposa, &btDauTon, &btCadTon, &btCadTempo, &btDauEstructura, &btCadEstructura, &btEscolta, &btDauGroove, &btCadGroove })
         {
             bt->setMidaText (12.5f);
             addAndMakeVisible (bt);
@@ -49,6 +49,16 @@ public:
         btCadEstructura.onClick = [this] { proposta.cadenatEstructura = ! proposta.cadenatEstructura; actualitzaCadenats(); };
         btEscolta.setTooltip ("Escolta la proposta: bateria, baix i acords"_ca);
         btEscolta.onClick = [this] { escolta (-1); };
+        btDauGroove.setTooltip ("Un altre groove (d'entre les cançons que encaixen amb el que has demanat)"_ca);
+        btDauGroove.onClick = [this]
+        {
+            if (proposta.groove.cadenat) return;
+            mibase::creador::dauGroove (proposta, bib, peticio, atzar);
+            if (sonant != -2) { const int s0 = sonant; atura(); escolta (s0); }
+            repaint();
+        };
+        btCadGroove.setTooltip ("Cadenat del groove: el dau no el toca"_ca);
+        btCadGroove.onClick = [this] { proposta.groove.cadenat = ! proposta.groove.cadenat; actualitzaCadenats(); };
 
         tempo.setSliderStyle (juce::Slider::LinearHorizontal);
         tempo.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -142,6 +152,18 @@ public:
         g.setFont (dibuix::lletra (17.0f, true));
         g.drawText (S (mibase::lector::nomTonalitat (proposta.to, proposta.menor)), zTon, juce::Justification::centredLeft);
         g.drawText (juce::String (juce::roundToInt (proposta.bpm)) + " bpm", zTempoProp, juce::Justification::centredLeft);
+        {
+            // 1.60: la durada i el groove de la cançó
+            const int seg = juce::roundToInt (mibase::creador::duradaSegons (proposta));
+            g.setFont (dibuix::lletra (17.0f, true));
+            g.drawText (juce::String (seg / 60) + ":" + juce::String (seg % 60).paddedLeft ('0', 2), zDurada, juce::Justification::centredLeft);
+            g.setFont (dibuix::lletra (13.0f, true));
+            g.drawText (proposta.groove.hiHa ? S (proposta.groove.origen) : juce::String ("-"), zGroove.withTrimmedRight (68), juce::Justification::centredLeft, true);
+            g.setColour (tema::suau);
+            g.setFont (dibuix::lletra (11.0f));
+            g.drawText ("DURADA"_ca, zDurada.withY (zDurada.getY() - 16).withHeight (14), juce::Justification::centredLeft);
+            g.drawText ("GROOVE DE LA CANÇÓ"_ca, zGroove.withY (zGroove.getY() - 16).withHeight (14), juce::Justification::centredLeft);
+        }
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (11.0f));
         g.drawText ("TONALITAT"_ca, zTon.withY (zTon.getY() - 16).withHeight (14), juce::Justification::centredLeft);
@@ -164,8 +186,9 @@ public:
             g.setColour (tema::textMig);
             if (r.getWidth() > 14) g.drawText (juce::String (p.compassos), r.reduced (4, 3).toNearestInt(), juce::Justification::bottomLeft, true);
         }
-        titol ("Acords i ritme de cada part (clica un acord per canviar-lo)"_ca, zTitolAcords);
+        titol ("Acords i intensitat de cada part (clica un acord per canviar-lo)"_ca, zTitolAcords);
         zonesAcord.clear();
+        zonesIntensitat.clear();
         for (auto& fa : filesAcords)
         {
             if (fa.part >= proposta.parts.size()) continue;
@@ -198,8 +221,28 @@ public:
             g.drawText (gr, l1.withTrimmedLeft (450).withTrimmedRight (80), juce::Justification::centredLeft, true);
             g.setColour (tema::suau);
             g.setFont (dibuix::lletra (11.5f));
-            g.drawText (p.ritme.hiHa ? "Ritme: "_ca + S (p.ritme.origen) : "Ritme: no n'hi ha cap a la biblioteca per a aquesta part"_ca,
-                        fa.z.withTrimmedTop (30).withTrimmedLeft (42).withTrimmedRight (70), juce::Justification::centredLeft, true);
+            {
+                // 1.60: la intensitat de la part (bateria i baix): suau, base, intensa, màxima
+                auto zi = fa.z.withTrimmedTop (30).withTrimmedLeft (42).withHeight (20);
+                g.drawText ("Intensitat:"_ca, zi.removeFromLeft (70), juce::Justification::centredLeft, false);
+                static const char* noms[4] = { "Suau", "Base", "Intensa", "Màxima" };
+                for (int k = 0; k < 4; ++k)
+                {
+                    const auto t = juce::String::fromUTF8 (noms[k]);
+                    g.setFont (dibuix::lletra (11.5f));
+                    const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), t)) + 16;
+                    const auto z = zi.removeFromLeft (w).withSizeKeepingCentre (w, 18);
+                    zi.removeFromLeft (5);
+                    const bool on = p.intensitat == k;
+                    g.setColour (on ? tema::accent.withAlpha (0.3f) : juce::Colour (0xff121216));
+                    g.fillRoundedRectangle (z.toFloat(), 9.0f);
+                    g.setColour (on ? tema::accent : tema::linia);
+                    g.drawRoundedRectangle (z.toFloat().reduced (0.5f), 9.0f, 1.0f);
+                    g.setColour (on ? tema::text : tema::suau);
+                    g.drawText (t, z, juce::Justification::centred, false);
+                    zonesIntensitat.push_back ({ z, fa.part, k });
+                }
+            }
         }
         if (! proposta.avis.empty())
         {
@@ -271,6 +314,14 @@ public:
         capDalt.removeFromLeft (40);
         zTempoProp = capDalt.removeFromLeft (150).withHeight (28);
         btCadTempo.setBounds (zTempoProp.getX() + 110, zTempoProp.getY(), 30, 28);
+        capDalt.removeFromLeft (20);
+        zDurada = capDalt.removeFromLeft (80).withHeight (28);
+        capDalt.removeFromLeft (20);
+        zGroove = capDalt.withHeight (28);
+        btCadGroove.setBounds (zGroove.getRight() - 32, zGroove.getY(), 30, 28);
+        btDauGroove.setBounds (zGroove.getRight() - 64, zGroove.getY(), 30, 28);
+        btCadGroove.setVisible (! proposta.parts.empty());
+        btDauGroove.setVisible (! proposta.parts.empty());
         d.removeFromTop (14);
         auto tEstr = d.removeFromTop (22);
         btCadEstructura.setBounds (tEstr.removeFromRight (30));
@@ -295,9 +346,7 @@ public:
             fa.play->setBounds (fa.z.getX() + 10, y + 2, 28, 26);
             fa.dau->setBounds (fa.z.getRight() - 64, y + 1, 30, 28);
             fa.cadenat->setBounds (fa.z.getRight() - 32, y + 1, 30, 28);
-            fa.dauRitme->setBounds (fa.z.getRight() - 60, y + 30, 26, 22);
-            fa.cadRitme->setBounds (fa.z.getRight() - 30, y + 30, 26, 22);
-            for (auto* b : { fa.play.get(), fa.dau.get(), fa.cadenat.get(), fa.dauRitme.get(), fa.cadRitme.get() }) b->setVisible (visible);
+            for (auto* b : { fa.play.get(), fa.dau.get(), fa.cadenat.get() }) b->setVisible (visible);
             y += 56;
         }
     }
@@ -309,6 +358,7 @@ public:
         if (s != blocSobre) { blocSobre = s; repaint (zEstructura); }
         bool acord = false;
         for (auto& za : zonesAcord) acord = acord || za.z.contains (e.getPosition());
+        for (auto& zi : zonesIntensitat) acord = acord || zi.z.contains (e.getPosition());
         if (acord || sobreAcord) repaint (zAcords);
         sobreAcord = acord;
         setMouseCursor (acord || s >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
@@ -318,6 +368,15 @@ public:
     {
         for (auto& za : zonesAcord)
             if (za.z.contains (e.getPosition())) { menuAcord (za.part, za.j); return; }
+        for (auto& zi : zonesIntensitat)
+            if (zi.z.contains (e.getPosition()) && zi.part < proposta.parts.size())
+            {
+                const auto nom = proposta.parts[zi.part].nom;
+                for (auto& q : proposta.parts) if (q.nom == nom) { q.intensitat = (int) zi.j; q.intensitatTriada = true; }
+                if (sonant != -2) { const int s0 = sonant; atura(); escolta (s0); }
+                repaint();
+                return;
+            }
         for (size_t i = 0; i < blocs.size(); ++i)
             if (blocs[i].contains (e.getPosition())) { menuPart (i); return; }
     }
@@ -470,14 +529,15 @@ private:
             else { mibase::creador::dauAcords (proposta, i, bib, peticio, atzar); fetes[p.nom] = proposta.parts[i].graus; }
         }
         mibase::creador::reescriuAcords (proposta);
-        // 1.57: i el ritme de les parts que no en tenen (una part nova o reanomenada)
-        for (size_t i = 0; i < proposta.parts.size(); ++i)
-            if (! proposta.parts[i].ritme.hiHa)
+        // 1.60: les parts noves o reanomenades: la intensitat d'una altra amb el mateix nom (o la de partida)
+        for (auto& pt : proposta.parts)
+            if (! pt.intensitatTriada)
             {
-                bool copiat = false;
-                for (auto& q : proposta.parts) if (q.nom == proposta.parts[i].nom && q.ritme.hiHa) { proposta.parts[i].ritme = q.ritme; copiat = true; break; }
-                if (! copiat) mibase::creador::dauRitme (proposta, i, bib, peticio, atzar);
+                bool feta = false;
+                for (auto& q : proposta.parts) if (&q != &pt && q.nom == pt.nom && q.intensitatTriada) { pt.intensitat = q.intensitat; feta = true; break; }
+                if (! feta) pt.intensitat = mibase::creador::intensitatPerDefecte (pt.nom, peticio, false);
             }
+        mibase::creador::regularitza (proposta);
     }
 
     // ---- 1.57: escoltar la proposta ----
@@ -575,11 +635,12 @@ private:
     {
         size_t part = 0;
         std::unique_ptr<Boto> dau, cadenat;
-        std::unique_ptr<Boto> play, dauRitme, cadRitme;   // 1.57
+        std::unique_ptr<Boto> play;   // 1.57
         juce::Rectangle<int> z;
     };
     struct ZonaAcord { juce::Rectangle<int> z; size_t part, j; };
     std::vector<ZonaAcord> zonesAcord;   // 1.57
+    std::vector<ZonaAcord> zonesIntensitat;   // 1.60: (zona, part, nivell)
 
     // una fila per nom de part (les parts amb el mateix nom fan els mateixos acords)
     void refesFiles()
@@ -622,26 +683,7 @@ private:
             f.play = std::make_unique<Boto> ("", sonant == idx ? dibuix::Icona::Atura : dibuix::Icona::Play, Boto::Estil::Subtil);
             f.play->setTooltip ("Escolta aquesta part"_ca);
             f.play->onClick = [this, idx] { escolta (idx); };
-            f.dauRitme = std::make_unique<Boto> ("", dibuix::Icona::Dau, Boto::Estil::Subtil);
-            f.dauRitme->setTooltip ("Un altre ritme (bateria i baix d'una altra cançó)"_ca);
-            f.dauRitme->onClick = [this, nom]
-            {
-                for (size_t k = 0; k < proposta.parts.size(); ++k)
-                    if (proposta.parts[k].nom == nom) { mibase::creador::dauRitme (proposta, k, bib, peticio, atzar); break; }
-                if (sonant != -2) { const int s0 = sonant; atura(); escolta (s0); }
-                repaint();
-            };
-            f.cadRitme = std::make_unique<Boto> ("", proposta.parts[i].ritme.cadenat ? dibuix::Icona::Cadenat : dibuix::Icona::CadenatObert, Boto::Estil::Subtil);
-            f.cadRitme->setTooltip ("Cadenat del ritme: el dau no el toca"_ca);
-            if (proposta.parts[i].ritme.cadenat) f.cadRitme->setColorIcona (tema::accent);
-            f.cadRitme->onClick = [this, nom]
-            {
-                bool nou = true;
-                for (auto& p : proposta.parts) if (p.nom == nom) nou = ! p.ritme.cadenat;
-                for (auto& p : proposta.parts) if (p.nom == nom) p.ritme.cadenat = nou;
-                juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PanellCrear> (this)] { if (sp != nullptr) sp->refesFiles(); });
-            };
-            for (auto* b : { f.dau.get(), f.cadenat.get(), f.play.get(), f.dauRitme.get(), f.cadRitme.get() }) addAndMakeVisible (*b);
+            for (auto* b : { f.dau.get(), f.cadenat.get(), f.play.get() }) addAndMakeVisible (*b);
             filesAcords.push_back (std::move (f));
         }
         resized();
@@ -658,6 +700,7 @@ private:
         posa (btCadTon, proposta.cadenatTon);
         posa (btCadTempo, proposta.cadenatTempo);
         posa (btCadEstructura, proposta.cadenatEstructura);
+        posa (btCadGroove, proposta.groove.cadenat);
         const bool hi = ! proposta.parts.empty();
         for (auto* b : { &btDauTon, &btCadTon, &btCadTempo, &btDauEstructura, &btCadEstructura }) b->setVisible (hi);
         btProposa.setButtonText (hi ? "Una altra proposta (el que té cadenat es queda)"_ca : "Proposa una cançó"_ca);
@@ -678,8 +721,8 @@ private:
         m.addItem (7, sonant == (int) i ? "Atura"_ca : "Escolta aquesta part"_ca);   // 1.57
         m.addSeparator();
         m.addSubMenu ("Canvia-li el nom"_ca, noms);
-        m.addItem (1, "Allarga 2 compassos"_ca);
-        m.addItem (2, "Escurça 2 compassos"_ca, proposta.parts[i].compassos > 2);
+        m.addItem (1, "Allarga 4 compassos (totes les "_ca + S (proposta.parts[i].nom) + ")");
+        m.addItem (2, "Escurça 4 compassos (totes les "_ca + S (proposta.parts[i].nom) + ")", proposta.parts[i].compassos > 4);
         m.addItem (3, "Mou a l'esquerra"_ca, i > 0);
         m.addItem (4, "Mou a la dreta"_ca, i + 1 < proposta.parts.size());
         m.addSubMenu ("Afegeix una part al darrere"_ca, afegeix);
@@ -693,8 +736,13 @@ private:
             atura();
             auto& ps = proposta.parts;
             const auto& nn = mibase::creador::nomsDeParts();
-            if (r == 1) ps[i].compassos += 2;
-            else if (r == 2) ps[i].compassos = std::max (2, ps[i].compassos - 2);
+            if (r == 1 || r == 2)
+            {
+                // 1.60: les parts amb el mateix nom són iguals (les que en són la meitat, també canvien a la meitat)
+                const int L = ps[i].compassos, nou = r == 1 ? L + 4 : std::max (4, L - 4);
+                const auto nom = ps[i].nom;
+                for (auto& q : ps) if (q.nom == nom) q.compassos = q.compassos == L ? nou : std::max (4, nou / 2);
+            }
             else if (r == 3) std::swap (ps[i], ps[i - 1]);
             else if (r == 4) std::swap (ps[i], ps[i + 1]);
             else if (r == 5) ps.insert (ps.begin() + (long) i + 1, ps[i]);
@@ -739,6 +787,8 @@ private:
     juce::uint32 fins = 0;
     int generacio = 0;
     Boto btEscolta { "Escolta"_ca, dibuix::Icona::Play, Boto::Estil::Secundari };
+    Boto btDauGroove { "", dibuix::Icona::Dau, Boto::Estil::Subtil };          // 1.60
+    Boto btCadGroove { "", dibuix::Icona::CadenatObert, Boto::Estil::Subtil };
     Boto btInterpreta { "Interpreta", std::nullopt, Boto::Estil::Secundari };
     Boto btEstil { "Tots els estils"_ca, dibuix::Icona::FletxaAvall, Boto::Estil::Secundari };
     Boto btAfegeixEtiqueta { "Afegeix una etiqueta"_ca, dibuix::Icona::Mes, Boto::Estil::Discontinu };
@@ -749,5 +799,6 @@ private:
     Boto btDauEstructura { "", dibuix::Icona::Dau, Boto::Estil::Subtil };
     Boto btCadEstructura { "", dibuix::Icona::CadenatObert, Boto::Estil::Subtil };
     juce::Rectangle<int> zonaEsq, zonaDreta, zTitolFrase, zTitolEstil, zTitolEtiquetes, zEtiquetes, zTitolTempo, zTempoText, zTitolParts, zParts;
+    juce::Rectangle<int> zDurada, zGroove;   // 1.60
     juce::Rectangle<int> zTon, zTempoProp, zTitolEstructura, zEstructura, zTitolAcords, zAcords, zAvis;
 };

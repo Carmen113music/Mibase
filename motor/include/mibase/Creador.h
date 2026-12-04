@@ -42,8 +42,9 @@ namespace mibase::creador
     /** El pes de cada cançó per a la petició (0 = no compta). */
     std::vector<double> pesos (const cancons::Biblioteca& b, const Peticio& p);
 
-    /** 1.57: el ritme d'una part: un compàs de bateria i de baix d'una cançó de la biblioteca (de la mateixa part i d'un
-        tempo semblant). El baix es desa en semitons sobre l'arrel de l'acord, perquè segueixi els acords nous. */
+    /** 1.60: el groove de tota la cançó: un compàs de bateria i de baix típic de l'estil (el que més es repeteix a les
+        cançons que encaixen amb la petició). Totes les parts en són variacions segons la intensitat. El baix es desa en
+        semitons sobre l'arrel de l'acord, perquè segueixi els acords nous. */
     struct Ritme
     {
         bool hiHa = false;
@@ -62,7 +63,8 @@ namespace mibase::creador
         std::vector<std::string> graus;          // «vi IV I V»
         std::vector<std::string> acords;         // els mateixos, en la tonalitat triada
         bool cadenat = false;                    // el dau no la toca
-        Ritme ritme;                             // 1.57
+        int intensitat = 1;                      // 1.60: 0 suau, 1 base, 2 intensa, 3 màxima
+        bool intensitatTriada = false;           // l'ha triada en Roger (el dau d'estructura no la toca)
     };
 
     struct Proposta
@@ -71,6 +73,7 @@ namespace mibase::creador
         int to = 0; bool menor = false;
         std::vector<Part> parts;
         bool cadenatTempo = false, cadenatTon = false, cadenatEstructura = false;
+        Ritme groove;                            // 1.60: el groove de tota la cançó (té el seu cadenat)
         int cancons = 0;                         // cançons que hi han contribuït
         std::string avis;                        // si n'hi ha massa poques, etc.
     };
@@ -86,8 +89,20 @@ namespace mibase::creador
     /** Torna a escriure els acords de totes les parts en la tonalitat de la proposta (després de canviar-la). */
     void reescriuAcords (Proposta& r);
 
-    /** 1.57: un altre ritme (bateria i baix) per a les parts que es diuen com la «part» (si no tenen cadenat). */
-    void dauRitme (Proposta& r, size_t part, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar);
+    /** 1.60: un altre groove per a tota la cançó, d'entre els de les cançons que encaixen amb la petició. */
+    void dauGroove (Proposta& r, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar);
+    /** La intensitat de partida d'una part (per nom, el que s'ha demanat i si és l'última tornada). */
+    int intensitatPerDefecte (const std::string& nom, const Peticio& p, bool ultimaTornada);
+    /** La bateria i el baix (en semitons sobre l'arrel) de cada compàs de la part: el groove variat segons la intensitat,
+        amb frases de 4 compassos (plat a l'inici, redoble al final). */
+    std::vector<lector::Graella> bateriaDePart (const Proposta& r, size_t part);
+    std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> baixDePart (const Proposta& r, size_t part);
+    /** Quin acord de la progressió (de «n») sona al compàs «k» de la part: s'encabeix en frases de 4 o 8 compassos. */
+    int grauDeCompas (int n, int k);
+    /** Quant dura la proposta (segons), a 4 temps per compàs. */
+    double duradaSegons (const Proposta& r);
+    /** Les parts amb el mateix nom, igual de llargues (o la meitat), i tot en múltiples de 4 compassos. */
+    void regularitza (Proposta& r);
     /** L'arrel (0..11) i si és menor d'un grau («bVII», «vi») en una tonalitat. false si no s'entén. */
     bool arrelDeGrau (const std::string& grau, int to, int& arrel, bool& menorAcord);
     /** Els graus que es poden triar per canviar un acord a mà: primer els de la tonalitat, després la resta. */

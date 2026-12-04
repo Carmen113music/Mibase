@@ -692,6 +692,12 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.60.0** — **Song Creator: una cançó amb sentit**. Ja no s'enganxen ritmes de cançons diferents a cada part:
+  - **Un sol groove per a tota la cançó** (a dalt, «Groove de la cançó», amb dau i cadenat): el compàs de bateria i baix més típic de les cançons que encaixen amb el que has demanat. Totes les parts en són variacions.
+  - **Intensitat de cada part** (Suau, Base, Intensa, Màxima). Canvia la bateria (bombos, charles a negres o a corxeres, plats) i el baix (notes llargues, el groove, corxeres, octaves). L'última tornada puja un nivell sola.
+  - **Frases de 4 compassos**: plat a l'inici de la part i de cada frase, redoble curt al final de cada frase i més llarg al final de la part, i el charles s'obre a la segona meitat de les parts llargues.
+  - **Estructura regular**: parts de 4, 8 o 16 compassos. Les parts que es diuen igual són iguals (o la meitat), i allargar o escurçar una part les canvia totes. Els acords s'encabeixen en frases de 4 o 8 compassos.
+  - **Durada** de la cançó (minuts i segons) al costat del tempo.
 - **1.59.0** — Taulell de treball:
   - **Alçada de les pistes**: totes comencen a l'alçada mínima. Arrossega la vora de sota d'una pista (a la columna dels noms) per fer-la més alta. Es desa amb el projecte. Alt+rodeta canvia l'alçada de totes i manté la proporció de les que has fet més altes. Z i Maj+Z només fan zoom del temps.
   - **Inserts**: arrossega un efecte sobre un altre de la mateixa pista i s'intercanvien. Amb Ctrl, el copies (amb els mateixos ajustos) a una altra casella, també d'una altra pista. Sense Ctrl, a una altra pista, el mous. Fora de les caselles, el treus (com abans).
