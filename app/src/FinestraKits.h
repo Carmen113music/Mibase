@@ -275,6 +275,7 @@ private:
                 zip.uncompressTo (dir);
                 importaCarpeta (dir);
                 dir.deleteRecursively();
+                kits::carpeta().getChildFile ("kits-de-riffs.txt").replaceWithText ("1");   // 1.53: per a «Descàrregues essencials»
             });
         }
 
