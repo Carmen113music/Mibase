@@ -240,7 +240,7 @@ public:
                     g.drawRoundedRectangle (z.toFloat().reduced (0.5f), 9.0f, 1.0f);
                     g.setColour (on ? tema::text : tema::suau);
                     g.drawText (t, z, juce::Justification::centred, false);
-                    zonesIntensitat.push_back ({ z, fa.part, k });
+                    zonesIntensitat.push_back ({ z, fa.part, (size_t) k });
                 }
             }
         }
