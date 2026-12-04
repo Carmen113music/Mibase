@@ -332,7 +332,7 @@ namespace mibase::lector
     }
 
     // =============================================================================================================
-    Analisi analitza (const float* x, size_t n, double fs, const std::function<bool (float)>& progres)
+    Analisi analitza (const float* x, size_t n, double fs, const std::function<bool (float)>& progres, const GraellaExterna* graella)
     {
         Analisi a;
         auto avanca = [&] (float p) { return ! progres || progres (p); };
@@ -554,6 +554,12 @@ namespace mibase::lector
                 segueix();
             }
         }
+        if (graella != nullptr && graella->temps.size() >= 16)
+        {
+            // 1.54: els temps de la bateria
+            temps.clear();
+            for (double t : graella->temps) if (t >= 0.0 && t < a.durada) temps.push_back (t);
+        }
         if (temps.size() < 16) { a.error = "No s'hi troben prou temps"; return a; }
         {
             std::vector<double> ibi;
@@ -659,6 +665,7 @@ namespace mibase::lector
             for (int f = 1; f < 4; ++f)
                 if (quants[(size_t) f] > 0 && punts[(size_t) f] / quants[(size_t) f] > punts[(size_t) fase] / std::max (1, quants[(size_t) fase])) fase = f;
         }
+        if (graella != nullptr && graella->temps.size() >= 16) fase = std::clamp (graella->fase, 0, 3);
         const int numCompassos = (numT - fase) / 4;
         if (numCompassos < 4) { a.error = "No s'hi troben prou compassos"; return a; }
         a.iniciCompas = temps[(size_t) fase];

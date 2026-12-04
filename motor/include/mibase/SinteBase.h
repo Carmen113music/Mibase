@@ -108,6 +108,12 @@ namespace mibase::sinte
         bool esEstatMeu (const std::string& s) const { return s.rfind (prefix + "=", 0) == 0; }
         /** El nom del preset d'on ve el so (només fil de la interfície). */
         std::string nomPreset;
+        /** 1.55: ajustos en text que no són paràmetres (la seqüència de síl·labes del Vocal Melody). estatSo() els afegeix
+            al final («;clau=valor», sense «;» ni «=» dins el valor) i posaEstat() els torna amb posaExtra(); abans de llegir,
+            extraPerDefecte() deixa els valors inicials (un estat sense la clau torna al valor de fàbrica). Fil de la interfície. */
+        virtual std::string estatExtra() const { return {}; }
+        virtual void extraPerDefecte() {}
+        virtual void posaExtra (const std::string& /*clau*/, const std::string& /*valor*/) {}
 
         // ---- MIDI learn i CC ----
         int paramDeCC (int cc) const noexcept { return cc >= 0 && cc < 128 ? ccMapa[(size_t) cc].load (std::memory_order_relaxed) : -1; }
