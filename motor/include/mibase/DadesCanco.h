@@ -1,0 +1,57 @@
+#pragma once
+
+#include "mibase/LectorBaix.h"
+#include "mibase/LectorBateria.h"
+#include "mibase/LectorCancons.h"
+#include "mibase/LectorVeu.h"
+#include "mibase/XarxaBateria.h"
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+/** 1.66: tot el que el Lector ha sentit d'una cançó, temps a temps (unes desenes de kB). Amb això es tornen a fer els
+    compassos, els acords, la bateria, el baix i la veu en un moment, sense tornar a escoltar ni separar res: per
+    exemple quan en Roger mou l'u. Es fa servir també a la primera anàlisi, així que el resultat és idèntic. */
+namespace mibase::lector
+{
+    struct DadesCanco
+    {
+        Escoltat escoltat;
+        std::vector<std::array<float, 13>> acomp;   // les notes de l'acompanyament separat, per temps (12 + energia)
+        std::vector<uint8_t> acompValid;            // per temps: 1 si és separat de debò (0: copiat d'una altra part)
+        std::vector<int8_t> baixNota;               // el baix separat, per setzenes (4 per temps; -1 = silenci)
+        std::vector<uint8_t> baixAtac, baixValid;
+        std::vector<std::array<uint8_t, numCarrils>> bateria16;   // la bateria, per setzenes (si no hi ha la xarxa)
+        std::array<std::vector<std::pair<double, float>>, numClassesXarxa> cops;   // els cops de la xarxa (segons, força)
+        std::vector<NotaVeu> veu;
+        bool graellaDeBateria = false, separada = false;
+    };
+
+    struct Reconstruccio
+    {
+        Analisi analisi;
+        std::vector<Graella> bateria;
+        std::vector<CompasBaix> baix;
+        std::map<std::string, EstadistiquesVeu> veu;
+    };
+
+    /** Els compassos de tot plegat, amb l'u mogut «desplacament» temps respecte del que es va trobar. */
+    Reconstruccio reconstrueix (const DadesCanco& d, int desplacament);
+
+    /** Passa una llista de compassos (16 setzenes cadascun, a partir del temps «t0») a setzenes de tota la cançó, i a l'inrevés. */
+    void compassosASetzenes (const std::vector<CompasBaix>& c, int t0, size_t numTemps, std::vector<int8_t>& nota, std::vector<uint8_t>& atac);
+    void compassosASetzenes (const std::vector<Graella>& c, int t0, size_t numTemps, std::vector<std::array<uint8_t, numCarrils>>& s);
+
+    /** Arrodoneix els nombres a 16 bits (com es desen: ocupa la meitat) perquè el que es fa ara i el que es farà amb el
+        fitxer siguin idèntics. desa() ja ho fa; s'ha de cridar abans de reconstrueix() a la primera anàlisi. */
+    void arrodoneix (DadesCanco& d);
+    void arrodoneix (Escoltat& e);
+    float arrodoneix16 (float x);
+
+    std::string desa (const DadesCanco& d);
+    std::optional<DadesCanco> llegeixDades (const std::string& bytes);
+}

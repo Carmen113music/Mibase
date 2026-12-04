@@ -230,6 +230,7 @@ namespace mibase::sinte
             std::snprintf (b, sizeof b, ";%s=%.6g", taula[i].clau, (double) valor (i));
             s += b;
         }
+        s += estatExtra();   // 1.55
         return s;
     }
 
@@ -259,6 +260,7 @@ namespace mibase::sinte
         bool ambCC = false;
         int cc[128];
         for (auto& c : cc) c = -1;
+        std::vector<std::pair<std::string, std::string>> extres;
         size_t a = 0;
         while (a < s.size())
         {
@@ -291,12 +293,18 @@ namespace mibase::sinte
                     }
                 }
                 else
+                {
+                    bool trobat = false;
                     for (int i = 0; i < numP; ++i)
-                        if (clau == taula[i].clau) v[(size_t) i] = (float) std::strtod (val.c_str(), nullptr);
+                        if (clau == taula[i].clau) { v[(size_t) i] = (float) std::strtod (val.c_str(), nullptr); trobat = true; }
+                    if (! trobat) extres.emplace_back (clau, val);   // 1.55
+                }
             }
             a = b + 1;
         }
         for (int i = 0; i < numP; ++i) posa (i, v[(size_t) i]);
+        extraPerDefecte();
+        for (const auto& [c, x] : extres) posaExtra (c, x);
         nomPreset = nom;
         if (ambCC)
             for (int n = 0; n < 128; ++n) ccMapa[(size_t) n].store (cc[n]);
