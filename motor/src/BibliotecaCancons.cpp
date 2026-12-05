@@ -520,6 +520,30 @@ namespace mibase::cancons
         f.bpmCorregit = true;
     }
 
+    void ordenaEstils (std::vector<std::string>& estils)
+    {
+        auto clau = [] (const std::string& e)
+        {
+            // en minúscules, sense accents (les lletres accentuades del català), i guions/barres com a espais
+            std::string r;
+            for (size_t i = 0; i < e.size(); ++i)
+            {
+                const unsigned char c = (unsigned char) e[i];
+                if (c == 0xC3 && i + 1 < e.size())
+                {
+                    const unsigned char d = (unsigned char) e[++i];
+                    const char* bases = "aaaaaaaceeeeiiiidnooooo/ouuuuyby";   // à..ÿ (0xA0..0xBF) i À..ß (0x80..0x9F)
+                    r += (char) bases[(d & 0x1F)];
+                    continue;
+                }
+                if (c == '-' || c == '/' || c == '_') { r += ' '; continue; }
+                r += (char) std::tolower (c);
+            }
+            return r;
+        };
+        std::stable_sort (estils.begin(), estils.end(), [&] (const std::string& x, const std::string& y) { return clau (x) < clau (y); });
+    }
+
     std::pair<size_t, int> cicleAcords (const std::vector<std::string>& v)
     {
         const size_t n = v.size();

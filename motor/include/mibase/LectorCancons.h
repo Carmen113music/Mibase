@@ -73,6 +73,7 @@ namespace mibase::lector
         // Per tornar a triar els acords més tard (amb el baix separat): la puntuació dels 24 acords a cada mig compàs.
         std::vector<std::array<float, 24>> puntsMig;
         std::vector<float> energiaMig;
+        std::array<float, 12> perfilNotes {};   // 1.70: quant sona cada nota a tota la cançó (per a la tonalitat)
 
         // 1.41: el timbre de cada compàs (vegeu LectorEstructura.h), amb què es calcula l'estructura.
         std::vector<std::array<double, 11>> tretsCompas;
@@ -134,6 +135,11 @@ namespace mibase::lector
     std::vector<std::array<float, 13>> cromaPerTemps (const float* x, size_t n, double fs, const std::vector<double>& temps, double afinacio);
     /** 1.66: el mateix que l'altra, a partir de cromaPerTemps. «valids»: per temps (els copiats, 0). */
     void milloraAmbHarmonia (Analisi& a, const std::vector<std::array<float, 13>>& perTemps, const std::vector<uint8_t>& valids);
+    /** 1.70: la tonalitat a partir dels acords, com ho faria un músic: quins acords hi caben (diatònics, manllevats
+        o fora), on reposa la música (finals de frase i de part, l'últim acord), les cadències que hi van (V→I, IV→I,
+        bVII→I) i, poc, quines notes sonen més. «cami»: l'acord de cada mig compàs (0..11 majors, 12..23 menors). */
+    void triaTonalitat (Analisi& a, const std::vector<int>& cami);
+
     /** 1.66: quin dels temps és l'u del primer compàs. */
     int temps1 (const Analisi& a);
 

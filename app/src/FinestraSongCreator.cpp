@@ -2216,6 +2216,7 @@ private:
         }
         if (bib.estils.empty())
             for (int i = 0; i < mibase::mix::numEstils; ++i) bib.estils.push_back (mibase::mix::nomEstil ((mibase::mix::Estil) i));
+        mibase::cancons::ordenaEstils (bib.estils);   // 1.70
     }
 
     // 1.47: desar amb seguretat. Un reinici de l'ordinador mentre es desava va deixar biblioteca.json de la mida bona però
@@ -2230,6 +2231,7 @@ private:
 
     void desa()
     {
+        mibase::cancons::ordenaEstils (bib.estils);   // 1.70: sempre per ordre (l'arrel primer)
         const auto dir = carpetaSongCreator();
         dir.createDirectory();
         const auto f = fitxerBiblioteca();

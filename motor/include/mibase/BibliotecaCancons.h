@@ -192,6 +192,10 @@ namespace mibase::cancons
     int importa (Biblioteca& b, const Biblioteca& altra, const std::string& origen);
     /** Treu totes les cançons importades d'un origen. Torna quantes n'ha tret. */
     int treuOrigen (Biblioteca& b, const std::string& origen);
+
+    /** 1.70: els estils per ordre alfabètic (sense fer cas de majúscules, accents, guions ni espais), l'arrel primer:
+        Indie, Indie pop, Indie rock, Indie-folk... */
+    void ordenaEstils (std::vector<std::string>& estils);
     /** Els orígens importats (sense repetir) i quantes cançons en té cadascun. */
     std::map<std::string, int> origens (const Biblioteca& b);
     /** Una biblioteca només amb les cançons analitzades d'un estil (per exportar-lo). */

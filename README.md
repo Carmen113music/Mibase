@@ -692,6 +692,11 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.70.0** — **Tonalitat com un músic**. El Lector ara decideix la tonalitat sobretot pels acords: quins hi caben
+  (diatònics, manllevats com el bVII o el bVI, o de fora), on reposa la música (els finals de frase), les cadències que hi
+  van (V→I, IV→I, bVII→I) i l'últim acord; les notes que sonen només ajuden. El primer acord gairebé no compta (moltes
+  cançons comencen pel vi o pel IV). Amb un C#m ja no pot sortir La menor. La seguretat ja no arriba mai al 100 %. Cal
+  tornar a analitzar les cançons. **Estils** sempre per ordre alfabètic, l'arrel primer (Indie, Indie-folk, Indie pop...).
 - **1.69.0** — **Lector**: botó dret sobre un grup → «Torna a analitzar tots els seus discs» i «Treu el grup de la
   biblioteca». Les parts es pinten pel **nom** (totes les estrofes del mateix color, totes les tornades...). Si una part repeteix
   un cicle d'acords (Am F C G Am F C G...), només es mostra el cicle i quantes vegades (×4). **Creador**: el baix ja no copia

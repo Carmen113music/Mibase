@@ -351,6 +351,91 @@ namespace mibase::lector
         }
     }
 
+    void triaTonalitat (Analisi& a, const std::vector<int>& cami)
+    {
+        const size_t numM = std::min (cami.size(), a.energiaMig.size());
+        if (numM == 0) return;
+        float eMax = 0.0f;
+        for (size_t m = 0; m < numM; ++m) eMax = std::max (eMax, a.energiaMig[m]);
+        auto sona = [&] (size_t m) { return a.energiaMig[m] > eMax * 0.01f && cami[m] >= 0; };
+        // els acords seguits (per a les cadències) i els que tanquen frase (cada 4 compassos = 8 mitjos) o la cançó
+        std::vector<int> seguits;
+        for (size_t m = 0; m < numM; ++m) if (sona (m) && (seguits.empty() || seguits.back() != cami[m])) seguits.push_back (cami[m]);
+        std::vector<int> finsFrase;
+        for (size_t m = 7; m < numM; m += 8) if (sona (m)) finsFrase.push_back (cami[m]);
+        int ultim = -1, primer = -1;
+        for (size_t m = numM; m-- > 0;) if (sona (m)) { ultim = cami[m]; break; }
+        for (size_t m = 0; m < numM; ++m) if (sona (m)) { primer = cami[m]; break; }
+        double gl[12];
+        double gs = 0.0;
+        for (int j = 0; j < 12; ++j) { gl[j] = a.perfilNotes[(size_t) j]; gs += gl[j]; }
+
+        // com hi cap cada acord (grau respecte de la tònica, major o menor): 1 diatònic, menys si és manllevat, negatiu si és de fora
+        auto encaix = [] (int grau, bool acordMenor, bool tonMenor)
+        {
+            if (! tonMenor)
+            {
+                if (! acordMenor) switch (grau) { case 0: case 5: case 7: return 1.0; case 10: return 0.6; case 2: return 0.45; case 8: case 3: return 0.4; case 4: case 9: return 0.3; default: return -0.7; }
+                switch (grau) { case 2: case 4: case 9: return 1.0; case 5: return 0.4; case 0: return 0.05; case 7: return 0.3; default: return -0.7; }
+            }
+            if (acordMenor) switch (grau) { case 0: case 5: return 1.0; case 7: return 0.6; case 2: return 0.4; case 9: return 0.2; default: return -0.7; }
+            switch (grau) { case 3: case 8: case 10: return 1.0; case 7: return 0.9; case 5: return 0.45; case 1: return 0.3; case 0: return 0.25; default: return -0.7; }
+        };
+        struct Cand { int to; bool menor; double p; };
+        std::vector<Cand> cands;
+        for (int menor = 0; menor < 2; ++menor)
+            for (int to = 0; to < 12; ++to)
+            {
+                const int tonica = (menor ? 12 : 0) + to;
+                auto grauDe = [&] (int q) { return ((q % 12 - to) % 12 + 12) % 12; };
+                double fit = 0.0, dur = 0.0, temps = 0.0;
+                for (size_t m = 0; m < numM; ++m)
+                {
+                    if (! sona (m)) continue;
+                    fit += encaix (grauDe (cami[m]), cami[m] >= 12, menor != 0);
+                    if (cami[m] == tonica) temps += 1.0;
+                    dur += 1.0;
+                }
+                if (dur <= 0.0) continue;
+                double p = 1.5 * fit / dur;                      // quins acords hi caben (el més important)
+                p += 0.6 * temps / dur;                          // quanta estona hi és, la tònica
+                if (! finsFrase.empty())                         // on reposa: els finals de frase (n'hi ha que acaben al V)
+                {
+                    int n = 0;
+                    for (int q : finsFrase) n += q == tonica;
+                    p += 0.2 * n / (double) finsFrase.size();
+                }
+                // cadències cap a la tònica: la forta (V→I, V→i) i les suaus (IV→I, bVII→I, iv→i)
+                int forta = 0, suau = 0;
+                for (size_t k = 1; k < seguits.size(); ++k)
+                {
+                    if (seguits[k] != tonica) continue;
+                    const int g = grauDe (seguits[k - 1]);
+                    const bool m2 = seguits[k - 1] >= 12;
+                    if (g == 7 && ! m2) ++forta;
+                    else if (g == 5 || (g == 10 && ! m2)) ++suau;
+                }
+                p += 0.3 * std::min (1.0, forta / 3.0) + 0.12 * std::min (1.0, suau / 4.0);
+                if (ultim == tonica) p += 0.12;                  // la cançó s'acaba a casa (si el final no s'esvaeix)
+                if (primer == tonica) p += 0.02;                 // començar-hi compta poc (moltes comencen pel vi o el IV)
+                if (gs > 0.0)
+                {
+                    double prof[12];
+                    for (int j = 0; j < 12; ++j) prof[j] = (menor ? perfilMenor : perfilMajor)[((j - to) % 12 + 12) % 12];
+                    p += 0.4 * correlacio (gl, prof, 12);        // i les notes que sonen (una nota de fora la delata)
+                }
+                cands.push_back ({ to, menor != 0, p });
+            }
+        if (cands.size() < 2) return;
+        std::sort (cands.begin(), cands.end(), [] (const Cand& x, const Cand& y) { return x.p > y.p; });
+        a.to = cands[0].to;
+        a.menor = cands[0].menor;
+        a.toAlternatiu = cands[1].to;
+        a.menorAlternatiu = cands[1].menor;
+        // la seguretat: per la distància amb la segona (mai el 100 %: sempre hi pot haver dubte)
+        a.seguretatTon = (float) std::clamp ((cands[0].p - cands[1].p) * 2.5 + 0.25, 0.05, 0.95);
+    }
+
     void milloraAmbBaix (Analisi& a, const std::vector<int>& baixPerMig)
     {
         if (! a.correcte || a.puntsMig.empty()) return;
@@ -367,6 +452,7 @@ namespace mibase::lector
             }
             return e;
         });
+        triaTonalitat (a, cami);   // 1.70: amb els acords millorats
         construeixAcords (a, cami, &baixPerMig);
         grausSeccions (a);
     }
@@ -457,6 +543,7 @@ namespace mibase::lector
             }
         }
         auto cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0; });
+        triaTonalitat (a, cami);   // 1.70
         construeixAcords (a, cami);
         grausSeccions (a);
     }
@@ -894,45 +981,9 @@ namespace mibase::lector
         auto cami = viterbiAcords (a.puntsMig, [] (int, int) { return 0.0; });
         if (! avanca (0.85f)) return a;
 
-        // ---- 7. Tonalitat: perfil de notes + quina tríada fa de casa ----
-        {
-            double gl[12];
-            for (int j = 0; j < 12; ++j) gl[j] = global[(size_t) j];
-            std::vector<double> durTriada (24, 0.0);
-            double total = 0.0;
-            for (int m = 0; m < numM; ++m)
-            {
-                const double w = eMaxM > 0.0 && energiaM[(size_t) m] > eMaxM * 1e-3 ? 1.0 : 0.0;
-                durTriada[(size_t) cami[(size_t) m]] += w;
-                total += w;
-            }
-            int ultim = -1;
-            for (int m = numM - 1; m >= 0; --m) if (energiaM[(size_t) m] > eMaxM * 0.01) { ultim = cami[(size_t) m]; break; }
-            int primer = -1;
-            for (int m = 0; m < numM; ++m) if (energiaM[(size_t) m] > eMaxM * 0.01) { primer = cami[(size_t) m]; break; }
-            struct Cand { int to; bool menor; double p; };
-            std::vector<Cand> cands;
-            for (int menor = 0; menor < 2; ++menor)
-                for (int to = 0; to < 12; ++to)
-                {
-                    double prof[12];
-                    for (int j = 0; j < 12; ++j) prof[j] = (menor ? perfilMenor : perfilMajor)[((j - to) % 12 + 12) % 12];
-                    double p = correlacio (gl, prof, 12);
-                    const int triada = (menor ? 12 : 0) + to;
-                    if (total > 0.0) p += 0.45 * durTriada[(size_t) triada] / total;
-                    if (ultim == triada) p += 0.08;
-                    if (primer == triada) p += 0.05;
-                    // la dominant major (V) també apunta a la tònica
-                    if (total > 0.0) p += 0.1 * durTriada[(size_t) ((to + 7) % 12)] / total;
-                    cands.push_back ({ to, menor != 0, p });
-                }
-            std::sort (cands.begin(), cands.end(), [] (const Cand& p, const Cand& q) { return p.p > q.p; });
-            a.to = cands[0].to;
-            a.menor = cands[0].menor;
-            a.toAlternatiu = cands[1].to;
-            a.menorAlternatiu = cands[1].menor;
-            a.seguretatTon = (float) std::clamp ((cands[0].p - cands[1].p) * 6.0 + 0.3, 0.0, 1.0);
-        }
+        // ---- 7. Tonalitat (1.70: a partir dels acords, com un músic; vegeu triaTonalitat) ----
+        for (int j = 0; j < 12; ++j) a.perfilNotes[(size_t) j] = (float) global[(size_t) j];
+        triaTonalitat (a, cami);
         // Es repeteix el Viterbi amb una mica de preferència pels acords de la tonalitat.
         cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0; });
 

@@ -155,7 +155,7 @@ namespace
                              a.seguretatBpm, lector::nomTonalitat (a.to, a.menor).c_str(), a.seguretatTon, a.numCompassos(), ms,
                              lector::textEstructura (a).c_str());
                 comprova (std::abs (a.bpm - bpm) < 1.5, "tempo " + std::to_string (a.bpm) + " (ha de ser " + std::to_string (bpm) + ")");
-                comprova (a.to == to && a.menor == menor, "tonalitat " + lector::nomTonalitat (a.to, a.menor));
+                comprova (a.to == to && a.menor == menor, "tonalitat " + lector::nomTonalitat (to, menor) + " (ha dit " + lector::nomTonalitat (a.to, a.menor) + ", acords: " + [&] { std::string t; for (auto& x : a.acords) t += x.nom + " "; return t; }() + ")");
                 // primer compàs: on comença la música (0,37 s)
                 comprova (std::abs (a.iniciCompas - 0.37) < 0.06, "el primer compàs comença a " + std::to_string (a.iniciCompas));
                 // acords per mig compàs
