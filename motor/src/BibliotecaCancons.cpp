@@ -919,6 +919,12 @@ namespace mibase::cancons
             if (f.cercadaInternet) c["cercadaInternet"] = true;
             if (! f.generesInternet.empty()) c["generesInternet"] = f.generesInternet;
             if (f.desplacamentCompas != 0) c["desplacamentCompas"] = f.desplacamentCompas;
+            if (! f.ajustosU.empty())
+            {
+                auto v = nlohmann::json::array();
+                for (auto& [t, d] : f.ajustosU) v.push_back (nlohmann::json::array ({ t, d }));
+                c["ajustosU"] = v;
+            }
             if (! f.etiquetesEscoltades.empty()) c["etiquetesEscoltades"] = f.etiquetesEscoltades;
             c["referencia"] = f.referencia;
             c["revisada"] = f.revisada;
@@ -1058,6 +1064,9 @@ namespace mibase::cancons
             f.cercadaInternet = boolea (c, "cercadaInternet", false);
             f.generesInternet = textos (c, "generesInternet");
             f.desplacamentCompas = (int) nombre (c, "desplacamentCompas", 0.0);
+            if (c.contains ("ajustosU") && c["ajustosU"].is_array())
+                for (auto& x : c["ajustosU"])
+                    if (x.is_array() && x.size() == 2 && x[0].is_number() && x[1].is_number()) f.ajustosU.push_back ({ x[0].get<double>(), x[1].get<int>() });
             f.etiquetesEscoltades = textos (c, "etiquetesEscoltades");
             f.referencia = boolea (c, "referencia", false);
             f.revisada = boolea (c, "revisada", false);

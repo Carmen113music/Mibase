@@ -3,34 +3,35 @@
 
 namespace
 {
+    bool iguals166 (const mibase::lector::Analisi& x, const mibase::lector::Analisi& y)
+    {
+        if (x.correcte != y.correcte || x.to != y.to || x.menor != y.menor || std::abs (x.iniciCompas - y.iniciCompas) > 1e-9) return false;
+        if (x.acords.size() != y.acords.size() || x.seccions.size() != y.seccions.size()) return false;
+        for (size_t i = 0; i < x.acords.size(); ++i)
+            if (x.acords[i].arrel != y.acords[i].arrel || x.acords[i].menor != y.acords[i].menor || x.acords[i].compas != y.acords[i].compas) return false;
+        for (size_t i = 0; i < x.seccions.size(); ++i)
+            if (x.seccions[i].nom != y.seccions[i].nom || x.seccions[i].compasIni != y.seccions[i].compasIni) return false;
+        return true;
+    }
+
     void proves166()
     {
         using namespace mibase;
         using namespace mibase::lector;
         const auto c = canco133::fes (11025.0, 120.0, { { "Estrofa", { { 9, true }, { 5, false }, { 0, false }, { 7, false } }, 8, 0.8f, true },
                                                         { "Tornada", { { 5, false }, { 7, false }, { 0, false }, { 0, false } }, 8, 1.0f, true } });
-        auto iguals = [] (const Analisi& x, const Analisi& y)
-        {
-            if (x.correcte != y.correcte || x.to != y.to || x.menor != y.menor || std::abs (x.iniciCompas - y.iniciCompas) > 1e-9) return false;
-            if (x.acords.size() != y.acords.size() || x.seccions.size() != y.seccions.size()) return false;
-            for (size_t i = 0; i < x.acords.size(); ++i)
-                if (x.acords[i].arrel != y.acords[i].arrel || x.acords[i].menor != y.acords[i].menor || x.acords[i].compas != y.acords[i].compas) return false;
-            for (size_t i = 0; i < x.seccions.size(); ++i)
-                if (x.seccions[i].nom != y.seccions[i].nom || x.seccions[i].compasIni != y.seccions[i].compasIni) return false;
-            return true;
-        };
         prova ("1.66 Tornar a agrupar = tornar a analitzar", [&]
         {
             const auto a = analitza (c.so.data(), c.so.size(), 11025.0);
             comprova (a.correcte && a.escoltat != nullptr, "l'anàlisi guarda el que ha sentit");
             if (a.escoltat == nullptr) return;
-            comprova (iguals (reagrupa (*a.escoltat, 0), a), "sense moure l'u: el mateix");
+            comprova (iguals166 (reagrupa (*a.escoltat, 0), a), "sense moure l'u: el mateix");
             for (int d : { 1, 2, 3 })
             {
                 GraellaExterna g;
                 g.desplacament = d;
                 const auto b = analitza (c.so.data(), c.so.size(), 11025.0, {}, &g);
-                comprova (iguals (reagrupa (*a.escoltat, d), b), "l'u mogut " + std::to_string (d) + " temps: igual que analitzant-la de nou");
+                comprova (iguals166 (reagrupa (*a.escoltat, d), b), "l'u mogut " + std::to_string (d) + " temps: igual que analitzant-la de nou");
             }
         });
 
@@ -57,7 +58,7 @@ namespace
             comprova (! llegeixDades (bytes.substr (0, bytes.size() - 3)).has_value(), "un fitxer tallat no es llegeix");
             if (! e) return;
             const auto r0 = reconstrueix (*e, 0);
-            comprova (iguals (reagrupa (e->escoltat, 0), a) && r0.baix.size() == (size_t) a.numCompassos() && r0.baix[0].nota[4] == 44, "sense moure: el baix al seu lloc");
+            comprova (iguals166 (reagrupa (e->escoltat, 0), a) && r0.baix.size() == (size_t) a.numCompassos() && r0.baix[0].nota[4] == 44, "sense moure: el baix al seu lloc");
             const auto r2 = reconstrueix (*e, 2);
             const int dt = temps1 (r2.analisi) - temps1 (a);
             comprova (r2.analisi.correcte && (dt == 2 || dt == -2), "l'u, 2 temps més enllà");

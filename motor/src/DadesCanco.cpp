@@ -1,6 +1,7 @@
 #include "mibase/DadesCanco.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace mibase::lector
@@ -81,10 +82,109 @@ namespace mibase::lector
             }
     }
 
-    Reconstruccio reconstrueix (const DadesCanco& d, int desplacament)
+    DadesCanco ambAjustos (const DadesCanco& d, int desplacament, const std::vector<AjustU>& ajustos)
+    {
+        DadesCanco r = d;
+        const int fase = ((d.escoltat.fase + desplacament) % 4 + 4) % 4;
+        r.escoltat.fase = fase;
+        const auto& T = d.escoltat.temps;
+        if (ajustos.empty() || T.size() < 9) return r;
+        // 1. els temps nous: a cada ajust, el compàs d'abans fa 4 + d temps (repartits en 4)
+        std::vector<double> U = T;
+        auto ordenats = ajustos;
+        std::sort (ordenats.begin(), ordenats.end(), [] (const AjustU& x, const AjustU& y) { return x.segons < y.segons; });
+        for (auto& aj : ordenats)
+        {
+            int dd = ((aj.temps % 4) + 4) % 4;
+            if (dd > 2) dd -= 4;
+            if (dd == 0) continue;
+            int iT = 0;   // l'u més a prop del moment de l'ajust
+            for (int i = 0; i + 1 < (int) U.size(); ++i)
+                if ((i - fase) % 4 == 0 && std::abs (U[(size_t) i] - aj.segons) < std::abs (U[(size_t) iT] - aj.segons)) iT = i;
+            if ((iT - fase) % 4 != 0) continue;
+            const int p = iT - 4, q = iT + dd;
+            if (p < 0 || q <= p || q >= (int) U.size()) continue;
+            std::vector<double> nou (U.begin(), U.begin() + p + 1);
+            for (int j = 1; j < 4; ++j) nou.push_back (U[(size_t) p] + (U[(size_t) q] - U[(size_t) p]) * j / 4.0);
+            nou.insert (nou.end(), U.begin() + q, U.end());
+            U = std::move (nou);
+        }
+        if (U == T) return r;
+        // 2. el que s'ha sentit, repartit als temps nous (per la part de cada temps vell que cau a cada temps nou)
+        const size_t nV = T.size() - 1, nN = U.size() - 1;
+        auto vellDe = [&] (double t)   // el temps vell que conté «t»
+        {
+            const auto it = std::upper_bound (T.begin(), T.end(), t);
+            return (size_t) std::clamp ((long long) (it - T.begin()) - 1, 0LL, (long long) nV - 1);
+        };
+        const auto& PV = d.escoltat.perTemps;
+        auto& PN = r.escoltat.perTemps;
+        PN.assign (nN, TempsSentit {});
+        const bool teAcomp = d.acomp.size() >= nV;
+        if (teAcomp) { r.acomp.assign (nN, {}); r.acompValid.assign (nN, 1); }
+        for (size_t i = 0; i < nN; ++i)
+        {
+            const double u0 = U[i], u1 = U[i + 1];
+            for (size_t j = vellDe (u0); j < nV && T[j] < u1; ++j)
+            {
+                const double sol = std::max (0.0, std::min (u1, T[j + 1]) - std::max (u0, T[j]));
+                const double fr = sol / std::max (1e-9, T[j + 1] - T[j]);
+                if (fr <= 0.0) continue;
+                const auto& v = PV[j];
+                auto& n = PN[i];
+                for (int k = 0; k < 12; ++k) { n.croma[(size_t) k] += (float) (fr * v.croma[(size_t) k]); n.baix[(size_t) k] += (float) (fr * v.baix[(size_t) k]); }
+                n.e += (float) (fr * v.e); n.eb += (float) (fr * v.eb); n.em += (float) (fr * v.em); n.ea += (float) (fr * v.ea);
+                for (int k = 0; k < 11; ++k) n.timbre[(size_t) k] += (float) (fr * v.timbre[(size_t) k]);
+                n.tramesTimbre += (float) (fr * v.tramesTimbre);
+                if (teAcomp)
+                {
+                    for (int k = 0; k < 13; ++k) r.acomp[i][(size_t) k] += (float) (fr * d.acomp[j][(size_t) k]);
+                    if (fr > 0.05 && (j >= d.acompValid.size() || ! d.acompValid[j])) r.acompValid[i] = 0;
+                }
+            }
+            // l'atac del baix: el del temps vell que comença (gairebé) aquí
+            const size_t j = vellDe (u0 + 1e-6);
+            const size_t jj = j + 1 < nV && std::abs (T[j + 1] - u0) < std::abs (T[j] - u0) ? j + 1 : j;
+            if (std::abs (T[jj] - u0) < 0.25 * (T[jj + 1] - T[jj])) PN[i].atacBaix = PV[jj].atacBaix;
+        }
+        // 3. les setzenes (baix i bateria): la setzena vella que cau a cada setzena nova
+        auto setzenaVella = [&] (size_t s)
+        {
+            const size_t i = s / 4;
+            const double t = U[i] + (U[i + 1] - U[i]) * (double) (s % 4) / 4.0;
+            const size_t j = vellDe (t);
+            const int k = (int) std::lround ((t - T[j]) / std::max (1e-9, T[j + 1] - T[j]) * 4.0);
+            return std::min (j * 4 + (size_t) std::clamp (k, 0, 4), nV * 4 - 1);
+        };
+        if (! d.baixNota.empty())
+        {
+            r.baixNota.assign (nN * 4, -1); r.baixAtac.assign (nN * 4, 0); r.baixValid.assign (nN * 4, 0);
+            for (size_t s2 = 0; s2 < nN * 4; ++s2)
+            {
+                const size_t v = setzenaVella (s2);
+                if (v >= d.baixNota.size()) continue;
+                r.baixNota[s2] = d.baixNota[v];
+                r.baixAtac[s2] = v < d.baixAtac.size() ? d.baixAtac[v] : 0;
+                r.baixValid[s2] = v < d.baixValid.size() ? d.baixValid[v] : 0;
+            }
+        }
+        if (! d.bateria16.empty())
+        {
+            r.bateria16.assign (nN * 4, {});
+            for (size_t s2 = 0; s2 < nN * 4; ++s2)
+                if (const size_t v = setzenaVella (s2); v < d.bateria16.size()) r.bateria16[s2] = d.bateria16[v];
+        }
+        r.escoltat.temps = U;
+        return r;
+    }
+
+    Reconstruccio reconstrueix (const DadesCanco& dOriginal, int desplacament, const std::vector<AjustU>& ajustos)
     {
         Reconstruccio r;
-        r.analisi = reagrupa (d.escoltat, desplacament);
+        // sense ajustos, exactament com sempre; amb ajustos, amb els temps refets (i la fase ja posada)
+        const DadesCanco ambA = ajustos.empty() ? DadesCanco {} : ambAjustos (dOriginal, desplacament, ajustos);
+        const DadesCanco& d = ajustos.empty() ? dOriginal : ambA;
+        r.analisi = reagrupa (d.escoltat, ajustos.empty() ? desplacament : 0);
         auto& a = r.analisi;
         if (! a.correcte) return r;
         const size_t t0 = (size_t) temps1 (a), nComp = (size_t) a.numCompassos();

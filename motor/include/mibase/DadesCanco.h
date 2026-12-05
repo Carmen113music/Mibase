@@ -39,8 +39,15 @@ namespace mibase::lector
         std::map<std::string, EstadistiquesVeu> veu;
     };
 
-    /** Els compassos de tot plegat, amb l'u mogut «desplacament» temps respecte del que es va trobar. */
-    Reconstruccio reconstrueix (const DadesCanco& d, int desplacament);
+    /** 1.67: a partir d'un moment de la cançó (l'inici d'una part), l'u es mou «temps» temps (+ més tard, − més aviat).
+        El compàs d'abans absorbeix la diferència (es fa més curt o més llarg) i la resta de la cançó no es toca. */
+    struct AjustU { double segons = 0.0; int temps = 0; };
+
+    /** Els compassos de tot plegat, amb l'u mogut «desplacament» temps respecte del que es va trobar (a tota la cançó)
+        i els ajustos de l'u de cada part. */
+    Reconstruccio reconstrueix (const DadesCanco& d, int desplacament, const std::vector<AjustU>& ajustos = {});
+    /** Les dades amb els temps refets segons els ajustos (la fase ja hi inclou «desplacament»). */
+    DadesCanco ambAjustos (const DadesCanco& d, int desplacament, const std::vector<AjustU>& ajustos);
 
     /** Passa una llista de compassos (16 setzenes cadascun, a partir del temps «t0») a setzenes de tota la cançó, i a l'inrevés. */
     void compassosASetzenes (const std::vector<CompasBaix>& c, int t0, size_t numTemps, std::vector<int8_t>& nota, std::vector<uint8_t>& atac);

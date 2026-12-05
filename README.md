@@ -692,6 +692,10 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.67.0** — **L'u d'una part**. Botó dret sobre una part → «L'u comença desplaçat en aquesta part» → un temps més tard,
+  un temps més aviat o mig compàs. Només canvia a partir d'aquesta part: el compàs d'abans s'allarga o s'escurça per
+  absorbir la diferència i les parts d'abans es queden igual (el botó «Mou l'u» de la fitxa continua movent-lo a tota la
+  cançó). És instantani amb les cançons analitzades des de la 1.66; «Com estava» treu el canvi.
 - **1.66.0** — **«Mou l'u» instantani**. En analitzar una cançó, Mibase guarda el que ha sentit a cada temps (notes, cops de
   bateria, baix i veu; unes desenes de kB per cançó, a la carpeta «Song Creator/dades»). Quan mous l'u, els compassos,
   els acords, la bateria, el baix i les parts es tornen a fer en un moment, exactament igual que si l'hagués tornat a

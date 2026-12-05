@@ -207,10 +207,11 @@ namespace
         std::function<void (const std::string&, const Resultat&)> onFet;   // al fil de missatges
 
         /** 1.62: el primer temps mogut a mà (0..3 temps) d'una cançó, per a la propera anàlisi. */
-        void posaDesplacament (const std::string& f, int d)
+        void posaDesplacament (const std::string& f, int d, const std::vector<mibase::lector::AjustU>& aj = {})
         {
             const juce::ScopedLock l (cs);
             if (d == 0) desplacaments.erase (f); else desplacaments[f] = d;
+            if (aj.empty()) ajustos.erase (f); else ajustos[f] = aj;   // 1.67
         }
 
         void afegeix (const std::string& f)
@@ -308,6 +309,8 @@ namespace
                 {
                     const juce::ScopedLock l (cs);
                     if (auto it = desplacaments.find (actual); it != desplacaments.end()) desplacament = it->second;
+                    auto ia = ajustos.find (actual);
+                    ajustosActuals = ia != ajustos.end() ? ia->second : std::vector<mibase::lector::AjustU> {};
                 }
                 if (desplacament != 0)   // 1.62: en Roger ha mogut l'u
                 {
@@ -339,7 +342,7 @@ namespace
             {
                 res.dades->separada = res.separada;
                 mibase::lector::arrodoneix (*res.dades);
-                auto rc = mibase::lector::reconstrueix (*res.dades, desplacamentActual);
+                auto rc = mibase::lector::reconstrueix (*res.dades, desplacamentActual, ajustosActuals);
                 if (rc.analisi.correcte)
                 {
                     rc.analisi.escoltat = a.escoltat;
@@ -550,6 +553,8 @@ namespace
         std::string actual;
         std::map<std::string, int> desplacaments;   // 1.62
         int desplacamentActual = 0;                 // 1.66
+        std::map<std::string, std::vector<mibase::lector::AjustU>> ajustos;   // 1.67
+        std::vector<mibase::lector::AjustU> ajustosActuals;
         std::set<std::string> desaBat;   // 1.51: de quines cançons s'ha de desar la bateria separada (diagnosi)
 
     public:
@@ -923,7 +928,8 @@ public:
     std::function<Biblioteca&()> biblioteca;
     std::function<void (const juce::String&)> onCanvi;   // s'ha canviat alguna cosa (es desa)
     std::function<void()> onReanalitza;
-    std::function<void (int)> onDesplaca;   // 1.62: el primer temps nou (0..3), i es torna a analitzar
+    std::function<void (int)> onDesplaca;
+    std::function<void (double, int)> onAjustaU;   // 1.67: segons on comença la part, temps (0 = treu l'ajust)   // 1.62: el primer temps nou (0..3), i es torna a analitzar
     std::function<void()> onDesaBateria;   // 1.51
     std::function<void (std::function<void (const std::string&)>)> onEstilNou;
     // 1.49: «Escolta» una part (índex de la secció); quina sona ara (-1 = cap); què s'hi sent
@@ -1723,9 +1729,25 @@ private:
         m.addItem (60, "Ajunta-la amb la part d'abans"_ca, i > 0);
         m.addItem (62, "Ajunta-la amb la part de després"_ca, i + 1 < (int) f->seccions.size());   // 1.56
         m.addItem (61, "Divideix-la per la meitat"_ca, s.compasFi - s.compasIni >= 4);
-        m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [this, i, sp = juce::Component::SafePointer<PanellFitxa> (this)] (int r)
+        // 1.67: l'u d'aquesta part (i de les que vénen), sense tocar les d'abans
+        const double tIni = mibase::cancons::segonsCompas (*f, s.compasIni);
+        bool teAjust = false;
+        for (auto& [t, d] : f->ajustosU) if (std::abs (t - tIni) < 2.6 * 60.0 / std::max (40.0, f->bpm)) teAjust = true;
+        if (i > 0 && f->analitzada && f->origen.empty())
+        {
+            juce::PopupMenu u;
+            u.addItem (80, "Un temps més tard"_ca);
+            u.addItem (81, "Un temps més aviat"_ca);
+            u.addItem (82, "Mig compàs"_ca);
+            u.addSeparator();
+            u.addItem (83, "Com estava (treu aquest canvi)"_ca, teAjust);
+            m.addSeparator();
+            m.addSubMenu ("L'u comença desplaçat en aquesta part"_ca, u);
+        }
+        m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [this, i, tIni, sp = juce::Component::SafePointer<PanellFitxa> (this)] (int r)
         {
             if (sp == nullptr || r <= 0) return;
+            if (r >= 80 && r <= 83) { if (onAjustaU) onAjustaU (tIni, r == 80 ? 1 : r == 81 ? -1 : r == 82 ? 2 : 0); return; }
             auto* f = fitxa();
             if (f == nullptr || i >= (int) f->seccions.size()) return;
             auto& sc = f->seccions;
@@ -1882,6 +1904,31 @@ public:
                 llistaCancons.repaint();
             }
         };
+        fitxa.onAjustaU = [this] (double segons, int delta)   // 1.67: l'u d'una part (i de la resta de la cançó, a partir d'aquí)
+        {
+            auto* f = bib.busca (cancoTriada);
+            if (f == nullptr || ! f->origen.empty()) return;
+            const double tol = 2.6 * 60.0 / std::max (40.0, f->bpm);
+            auto it = std::find_if (f->ajustosU.begin(), f->ajustosU.end(), [&] (auto& p) { return std::abs (p.first - segons) < tol; });
+            if (delta == 0) { if (it != f->ajustosU.end()) f->ajustosU.erase (it); }
+            else if (it != f->ajustosU.end())
+            {
+                int dd = (((it->second + delta) % 4) + 4) % 4;
+                if (dd > 2) dd -= 4;
+                if (dd == 0) f->ajustosU.erase (it); else it->second = dd;
+            }
+            else f->ajustosU.push_back ({ segons, delta });
+            f->seccionsCorregides = true;   // les parts es queden on són (es reubiquen pel temps)
+            desa();
+            if (refaCompassos (cancoTriada))
+                missatge = "S'ha mogut l'u a partir d'aquesta part (el compàs d'abans s'ha allargat o escurçat; la resta no canvia)"_ca;
+            else
+            {
+                if (fitxa.onReanalitza) fitxa.onReanalitza();
+                missatge = "S'ha mogut l'u a partir d'aquesta part: com que es va analitzar amb una versió d'abans, es torna a analitzar"_ca;
+            }
+            repaint();
+        };
         fitxa.onDesplaca = [this] (int d)
         {
             auto* f = bib.busca (cancoTriada);
@@ -1889,24 +1936,11 @@ public:
             f->desplacamentCompas = d;
             desa();
             // 1.66: si hi ha el que es va sentir, es tornen a fer els compassos en un moment
-            if (auto dades = llegeixDadesDe (cancoTriada))
+            if (refaCompassos (cancoTriada))
             {
-                auto rc = mibase::lector::reconstrueix (*dades, d);
-                if (rc.analisi.correcte)
-                {
-                    Resultat r;
-                    r.analisi = std::move (rc.analisi);
-                    r.bateria = std::move (rc.bateria);
-                    r.baix = std::move (rc.baix);
-                    r.veu = std::move (rc.veu);
-                    r.separada = dades->separada;
-                    r.graellaDeBateria = dades->graellaDeBateria;
-                    analitzador.posaDesplacament (cancoTriada, d);
-                    analitzada (cancoTriada, r);
-                    missatge = "S'ha mogut l'u del compàs (les parts que havies corregit es mantenen)"_ca;
-                    repaint();
-                    return;
-                }
+                missatge = "S'ha mogut l'u del compàs (les parts que havies corregit es mantenen)"_ca;
+                repaint();
+                return;
             }
             if (fitxa.onReanalitza) fitxa.onReanalitza();
             missatge = "S'ha mogut l'u del compàs: com que aquesta cançó es va analitzar amb una versió d'abans, es torna a analitzar (les parts corregides es mantenen)"_ca;
@@ -3022,10 +3056,38 @@ private:
         if (! cands.empty() && afegides > 0) buscaInternet (cands.front().meta.grup, cands.front().meta.disc, false);
     }
 
+    static std::vector<mibase::lector::AjustU> ajustosDe (const mibase::cancons::Fitxa& f)
+    {
+        std::vector<mibase::lector::AjustU> v;
+        for (auto& [t, d] : f.ajustosU) v.push_back ({ t, d });
+        return v;
+    }
+
+    /** 1.66/1.67: torna a fer els compassos amb el que es va sentir (instantani). false si la cançó no en té les dades. */
+    bool refaCompassos (const std::string& fitxer)
+    {
+        auto* f = bib.busca (fitxer);
+        if (f == nullptr) return false;
+        auto dades = llegeixDadesDe (fitxer);
+        if (! dades) return false;
+        auto rc = mibase::lector::reconstrueix (*dades, f->desplacamentCompas, ajustosDe (*f));
+        if (! rc.analisi.correcte) return false;
+        Resultat r;
+        r.analisi = std::move (rc.analisi);
+        r.bateria = std::move (rc.bateria);
+        r.baix = std::move (rc.baix);
+        r.veu = std::move (rc.veu);
+        r.separada = dades->separada;
+        r.graellaDeBateria = dades->graellaDeBateria;
+        analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f));
+        analitzada (fitxer, r);
+        return true;
+    }
+
     /** 1.62: a la cua d'anàlisi, amb el primer temps que hagi mogut en Roger. */
     void cuaAnalisi (const std::string& fitxer)
     {
-        if (const auto* f = bib.busca (fitxer)) analitzador.posaDesplacament (fitxer, f->desplacamentCompas);
+        if (const auto* f = bib.busca (fitxer)) analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f));
         analitzador.afegeix (fitxer);
     }
 
