@@ -32,6 +32,7 @@ target_sources(Mibase PRIVATE
     src/FinestraAtmos.cpp
     src/FinestraNeo.cpp
     src/FinestraVintage.cpp
+    src/FinestraVocal.cpp
     src/FinestraLimitador.cpp
     src/FinestraVocalStudio.cpp
     src/PanellsMaster.cpp
@@ -65,8 +66,13 @@ if(MSVC)
     target_compile_options(Mibase PRIVATE /utf-8)
 endif()
 
+# 1.52: els pesos de la xarxa de bateria (ADTOF, CC BY-NC-SA 4.0) dins del programa
+# 1.63: l'ambient de les cançons (MusiCNN i classificadors d'Essentia, CC BY-NC-SA 4.0)
+juce_add_binary_data(MibaseDades SOURCES ${CMAKE_SOURCE_DIR}/motor/dades/adtof_bateria.bin ${CMAKE_SOURCE_DIR}/motor/dades/essentia_ambient.bin)
+
 target_link_libraries(Mibase
     PRIVATE
+        MibaseDades
         mibase_motor
         juce::juce_audio_devices
         juce::juce_audio_formats
