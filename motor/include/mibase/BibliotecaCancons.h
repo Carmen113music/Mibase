@@ -125,6 +125,10 @@ namespace mibase::cancons
     /** Etiquetes que proposa el Lector a partir de l'anàlisi («canyera», «íntima», «lenta», «ràpida»…). */
     std::vector<std::string> etiquetesSuggerides (const Fitxa& f);
     /** Treu el «#», els espais de més i ho passa a minúscules: «#Canyera » → «canyera». */
+    /** 1.69: si una seqüència d'acords és un cicle que es repeteix (Am F C G Am F C G...), quants acords té el cicle
+        i quantes vegades es repeteix (de prop: s'hi admet algun acord diferent). Si no n'hi ha, {mida, 1}. */
+    std::pair<size_t, int> cicleAcords (const std::vector<std::string>& acords);
+
     std::string netejaEtiqueta (const std::string& t);
 
     /** Els acords de la fitxa (nom), escrits segons la seva tonalitat. */

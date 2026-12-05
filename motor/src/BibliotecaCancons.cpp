@@ -520,6 +520,19 @@ namespace mibase::cancons
         f.bpmCorregit = true;
     }
 
+    std::pair<size_t, int> cicleAcords (const std::vector<std::string>& v)
+    {
+        const size_t n = v.size();
+        for (size_t p = 1; p <= std::min<size_t> (8, n / 2); ++p)
+        {
+            size_t iguals = 0, total = 0;
+            for (size_t i = p; i < n; ++i) { ++total; if (v[i] == v[i - p]) ++iguals; }
+            if (total > 0 && (double) iguals >= 0.8 * (double) total)
+                return { p, (int) std::lround ((double) n / (double) p) };
+        }
+        return { n, 1 };
+    }
+
     std::string netejaEtiqueta (const std::string& t)
     {
         std::string s = retalla (t);

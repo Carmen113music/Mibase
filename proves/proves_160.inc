@@ -42,7 +42,27 @@ namespace
             }
             comprova (bombos[0] <= bombos[1] && bombos[1] < bombos[2], "més intensitat, més bombos");
             comprova (charles[0] < charles[1] && plats[3] > 0 && charles[3] == 0, "suau: charles a negres; màxima: plats en lloc del charles");
-            comprova (notesBaix[0] == 1 && notesBaix[1] == 2 && notesBaix[2] == 8, "el baix: rodona, el groove, corxeres");
+            comprova (notesBaix[0] == 1 && notesBaix[1] == bombos[1] && notesBaix[2] == 8 && notesBaix[3] == 8, "el baix (1.69): rodona, amb el bombo, corxeres");
+        });
+
+        prova ("1.69 El baix segueix el bombo (no copia la línia de la referència)", [&]
+        {
+            auto r = proposta();
+            r.parts[0].intensitat = 1;
+            const auto g = creador::bateriaDePart (r, 0);
+            const auto bx = creador::baixDePart (r, 0);
+            bool segueix = bx.size() == g.size();
+            for (size_t k = 0; k < bx.size() && segueix; ++k)
+                for (int st = 1; st < 14; ++st)
+                    if ((bx[k].second[(size_t) st] > 0) != (g[k][Bombo][(size_t) st] > 0)) segueix = false;
+            comprova (segueix, "una nota a cada bombo");
+            bool arrel = true;
+            for (auto& [n, a] : bx) for (int st = 0; st < 14; ++st) if (n[(size_t) st] != 0) arrel = false;
+            comprova (arrel, "la nota de l'acord (no el 7 de la línia de referència)");
+            comprova (bx[3].first[14] == 7 && bx[3].second[14] == 1 && bx[0].first[14] == 0, "la quinta al final de la frase de 4");
+            r.parts[0].intensitat = 3;
+            const auto mx = creador::baixDePart (r, 0);
+            comprova (mx[1].first[2] == 12 && mx[1].first[0] == 0 && mx[1].second[2] == 1, "màxima: octava als contratemps");
         });
 
         prova ("1.60 Frases de 4 compassos: plat a l'inici, redoble al final", [&]

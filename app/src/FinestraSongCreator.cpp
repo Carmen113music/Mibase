@@ -109,6 +109,19 @@ namespace
         return c[(size_t) std::max (0, l - 'A') % 7];
     }
 
+    /** 1.69: el color d'una part pel seu nom (totes les estrofes del mateix color...); si el nom no és dels de sempre, per la lletra. */
+    juce::Colour colorPart (const mibase::lector::Seccio& s)
+    {
+        const juce::String n = juce::String::fromUTF8 (s.nom.c_str()).trim().toLowerCase();
+        struct P { const char* nom; juce::Colour c; };
+        // els mateixos colors que al Creador
+        const P ps[] = { { "intro", tema::midi }, { "estrofa", tema::accent }, { "pont", tema::veu }, { "tornada", tema::guitarra },
+                         { "solo", tema::errorText }, { "interludi", tema::audio }, { "final", tema::sinte } };
+        for (auto& p : ps) if (n.startsWith (p.nom)) return p.c;
+        if (n == "c") return tema::bateria;
+        return colorLletra (s.lletra);
+    }
+
     // 1.36: els noms d'en Roger: el «Pont» és el que va abans de la tornada i la «C», la part diferent de la segona meitat.
     const char* nomsParts[] = { "Intro", "Estrofa", "Pont", "Tornada", "C", "Solo", "Interludi", "Final" };
 
@@ -1081,7 +1094,7 @@ public:
         {
             const auto z = zonaSeccio (i);
             const auto& s = f->seccions[i];
-            g.setColour (colorLletra (s.lletra).withAlpha (i == (size_t) seccioSobre ? 0.55f : 0.35f));
+            g.setColour (colorPart (s).withAlpha (i == (size_t) seccioSobre ? 0.55f : 0.35f));
             g.fillRoundedRectangle (z.toFloat().reduced (1.0f), 4.0f);
             g.setColour (tema::text);
             g.setFont (dibuix::lletra (11.5f, true));
@@ -1130,7 +1143,7 @@ public:
         {
             if (! vistes.insert (s.nom).second || zl.getHeight() < 18) continue;
             auto fila = zl.removeFromTop (20);
-            g.setColour (colorLletra (s.lletra));
+            g.setColour (colorPart (s));
             g.fillRoundedRectangle (fila.removeFromLeft (4).toFloat().reduced (0.0f, 3.0f), 1.5f);
             fila.removeFromLeft (8);
             g.setColour (tema::text);
@@ -1146,9 +1159,16 @@ public:
                 const auto n = mibase::cancons::nomAcord (*f, a);
                 if (n == darrer) continue;
                 darrer = n;
-                if (noms.size() >= 8) { mes = true; break; }
                 noms.push_back (n);
             }
+            // 1.69: si es repeteix un cicle (Am F C G...), només el cicle, i quantes vegades
+            juce::String vegades;
+            if (const auto [p, rep] = mibase::cancons::cicleAcords (noms); rep >= 2)
+            {
+                noms.resize (p);
+                vegades = juce::String::fromUTF8 ("\xc3\x97") + juce::String (rep);
+            }
+            if (noms.size() > 8) { noms.resize (8); mes = true; }
             for (auto& x : s.graus) graus += (graus.isEmpty() ? "" : "  ") + S (x);
             g.setFont (dibuix::lletra (12.5f));
             const int wg = juce::jmin (fila.getWidth() / 2, 190);
@@ -1168,6 +1188,7 @@ public:
                     zonesAcord.push_back ({ z, s.nom, n });
                 }
                 if (mes) { g.setColour (tema::textMig); g.drawText ("...", zn, juce::Justification::centredLeft, false); }
+                else if (vegades.isNotEmpty()) { g.setColour (tema::suau); g.drawText (vegades, zn, juce::Justification::centredLeft, false); }
             }
             g.setColour (tema::accent);
             g.drawText (graus, fila.removeFromRight (wg), juce::Justification::centredLeft, true);
@@ -1259,7 +1280,7 @@ public:
             auto filaPart = [&] (const mibase::lector::Seccio& sc)
             {
                 auto fila = zl.removeFromTop (24).withTrimmedBottom (2);
-                g.setColour (colorLletra (sc.lletra));
+                g.setColour (colorPart (sc));
                 g.fillRoundedRectangle (fila.removeFromLeft (4).toFloat().reduced (0.0f, 3.0f), 1.5f);
                 fila.removeFromLeft (6);
                 const int idx = (int) (&sc - f->seccions.data());
@@ -2711,6 +2732,9 @@ private:
         {
             m.addSectionHeader (S (fd.grup));
             m.addItem (1, "Canvia el nom del grup..."_ca);
+            m.addItem (5, "Torna a analitzar tots els seus discs"_ca);   // 1.69
+            m.addSeparator();
+            m.addItem (6, "Treu el grup de la biblioteca..."_ca);
         }
         else
         {
@@ -2777,7 +2801,10 @@ private:
         }
         m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [this, fd, sp = juce::Component::SafePointer<Contingut> (this)] (int r)
         {
-            if (sp == nullptr || r != 1) return;
+            if (sp == nullptr || r <= 0) return;
+            if (r == 5) { reanalitzaGrup (fd.grup); return; }
+            if (r == 6) { treuGrup (fd.grup); return; }
+            if (r != 1) return;
             demanaNom ("Nom del grup"_ca, "El nom nou del grup. Si ja hi ha un grup amb aquest nom, s'ajunten."_ca, S (fd.grup),
                        [this, fd] (const std::string& t) { return mibase::cancons::reanomenaGrup (bib, fd.grup, t); }, {}, false);
         });
@@ -3174,6 +3201,45 @@ private:
         refresca();
         missatge = "Estil «"_ca + S (estil) + "» posat a tot el disc"_ca;
         repaint();
+    }
+
+    // 1.69: tot un grup
+    void reanalitzaGrup (const std::string& grup)
+    {
+        int n = 0;
+        for (auto& f : bib.cancons)
+            if (f.meta.grup == grup && f.origen.empty()) { f.analitzada = false; f.error.clear(); cuaAnalisi (f.fitxer); ++n; }
+        desa();
+        missatge = "Es tornen a analitzar "_ca + juce::String (n) + " cançons de "_ca + S (grup);
+        fitxa.actualitza();
+        llistaCancons.repaint();
+        llistaDiscs.repaint();
+        repaint();
+    }
+
+    void treuGrup (const std::string& grup)
+    {
+        int discsGrup = 0, nCancons = 0;
+        std::set<std::string> ds;
+        for (auto& f : bib.cancons) if (f.meta.grup == grup) { ds.insert (f.meta.disc); ++nCancons; }
+        discsGrup = (int) ds.size();
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Treure el grup"_ca,
+            "Vols treure "_ca + S (grup) + " de la biblioteca ("_ca + juce::String (discsGrup) + (discsGrup == 1 ? " disc, "_ca : " discs, "_ca)
+            + juce::String (nCancons) + " cançons)?\n\nEs perden les fitxes i les revisions d'aquests discs (els mp3 no es toquen)."_ca,
+            "Treu-lo"_ca, "Cancel·la"_ca, this,
+            juce::ModalCallbackFunction::create ([sp = juce::Component::SafePointer<Contingut> (this), grup] (int r)
+            {
+                if (sp == nullptr || r != 1) return;
+                auto& v = sp->bib.cancons;
+                for (auto& f : v) if (f.meta.grup == grup) sp->analitzador.treu (f.fitxer);
+                v.erase (std::remove_if (v.begin(), v.end(), [&] (const Fitxa& f) { return f.meta.grup == grup; }), v.end());
+                sp->desa();
+                sp->discTriat = juce::jmin (sp->discTriat, (int) sp->bib.discs().size() - 1);
+                sp->omplDiscs();
+                if (sp->discTriat >= 0) sp->triaDisc (sp->discTriat);
+                sp->missatge = "Grup tret: "_ca + S (grup);
+                sp->repaint();
+            }));
     }
 
     void treuDisc()

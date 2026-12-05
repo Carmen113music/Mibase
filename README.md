@@ -692,6 +692,11 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.69.0** — **Lector**: botó dret sobre un grup → «Torna a analitzar tots els seus discs» i «Treu el grup de la
+  biblioteca». Les parts es pinten pel **nom** (totes les estrofes del mateix color, totes les tornades...). Si una part repeteix
+  un cicle d'acords (Am F C G Am F C G...), només es mostra el cicle i quantes vegades (×4). **Creador**: el baix ja no copia
+  la línia de la cançó de referència: toca la nota de l'acord seguint la bateria (suau: rodona; base: amb cada bombo;
+  intensa: corxeres; màxima: corxeres amb l'octava als contratemps) i la quinta al final de cada frase de 4 compassos.
 - **1.68.0** — En escoltar una part, sona **només els seus compassos**: s'acaba just abans de l'u de la part següent (abans
   sonava gairebé un temps de més i se sentia l'u següent, cosa que despistava a l'hora de trobar l'u).
 - **1.67.0** — **L'u d'una part**. Botó dret sobre una part → «L'u comença desplaçat en aquesta part» → un temps més tard,

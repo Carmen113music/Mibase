@@ -783,28 +783,39 @@ namespace mibase::creador
 
     std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> baixDePart (const Proposta& r, size_t part)
     {
+        // 1.69: el baix no copia la línia de la cançó de referència (no té sentit amb els acords nous): toca la nota de
+        // l'acord seguint la bateria d'aquesta part. Suau: rodona. Base: amb cada bombo. Intensa: corxeres.
+        // Màxima: corxeres amb l'octava als contratemps. Al final de cada frase de 4, la quinta per anar cap al següent.
         std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> res;
         if (part >= r.parts.size()) return res;
         const auto& pt = r.parts[part];
         const int niv = nivellDe (r, part);
-        std::array<int8_t, 16> n;
-        std::array<uint8_t, 16> a {};
-        n.fill (-128);
-        if (niv == 0) { n[0] = 0; a[0] = 1; for (int st = 1; st < 16; ++st) n[(size_t) st] = 0; }   // l'arrel, tot el compàs
-        else if (niv == 1 && r.groove.hiHa) { n = r.groove.baix; a = r.groove.atacBaix; }
-        else
+        const auto bat = bateriaDePart (r, part);
+        for (int k = 0; k < pt.compassos; ++k)
         {
-            // corxeres sobre l'arrel (on el groove té una altra nota, es fa servir la seva); a la màxima, l'octava al contratemps
-            for (int st = 0; st < 16; st += 2)
+            std::array<int8_t, 16> n;
+            std::array<uint8_t, 16> a {};
+            n.fill (0);   // l'arrel, aguantada
+            a[0] = 1;
+            if (niv == 1)
             {
-                n[(size_t) st] = r.groove.hiHa && r.groove.baix[(size_t) st] != -128 ? r.groove.baix[(size_t) st] : (int8_t) 0;
-                n[(size_t) st + 1] = n[(size_t) st];
-                a[(size_t) st] = 1;
+                // amb el bombo: cada cop, la nota (i s'aguanta fins al següent)
+                if (k < (int) bat.size())
+                    for (int st = 1; st < 16; ++st) if (bat[(size_t) k][lector::Bombo][(size_t) st] > 0) a[(size_t) st] = 1;
             }
-            if (niv == 3) for (int st : { 6, 14 }) n[(size_t) st] = n[(size_t) st + 1] = 12;
+            else if (niv >= 2)
+            {
+                for (int st = 0; st < 16; st += 2) a[(size_t) st] = 1;
+                if (niv == 3) for (int st = 2; st < 16; st += 4) n[(size_t) st] = n[(size_t) st + 1] = 12;   // els contratemps, a l'octava
+            }
+            // final de frase (no a la suau): la quinta a l'última corxera, per anar cap al compàs següent
+            if (niv >= 1 && k % 4 == 3 && k + 1 < pt.compassos)
+            {
+                n[14] = n[15] = 7;
+                a[14] = 1;
+            }
+            res.push_back ({ n, a });
         }
-        if (n[0] == -128 && niv >= 1) { n[0] = 0; a[0] = 1; }   // l'1 sempre té baix
-        for (int k = 0; k < pt.compassos; ++k) res.push_back ({ n, a });
         return res;
     }
 
