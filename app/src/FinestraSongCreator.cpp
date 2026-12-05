@@ -2540,7 +2540,7 @@ private:
                 {
                     const double t0 = mibase::cancons::segonsCompas (copia, s.compasIni) - previ, t1 = mibase::cancons::segonsCompas (copia, s.compasFi);
                     const auto ini = (juce::int64) std::llround (t0 * fs);
-                    const int n = (int) std::llround ((t1 - t0 + 0.4) * fs);
+                    const int n = (int) std::llround ((t1 - t0) * fs);   // 1.68: compassos sencers (abans, +0,4 s: se sentia l'u següent)
                     juce::AudioBuffer<float> b (2, juce::jmax (1, n));
                     b.clear();
                     r->read (&b, 0, n, ini, true, true);
@@ -2557,6 +2557,20 @@ private:
                         m->L[(size_t) k] += guany * b.getSample (0, k);
                         m->R[(size_t) k] += guany * b.getSample (1, k);
                     }
+                }
+            }
+            // 1.68: s'acaba just abans de l'u del compàs següent (amb una baixada curta, perquè no peti)
+            if (m != nullptr)
+            {
+                const double tA = mibase::cancons::segonsCompas (copia, s.compasIni) - previ, tB = mibase::cancons::segonsCompas (copia, s.compasFi);
+                const size_t fi = (size_t) std::max (0.0, (tB - tA - 0.012) * fs);
+                if (m->L.size() > fi) { m->L.resize (fi); m->R.resize (fi); }
+                const size_t baixada = std::min (m->L.size(), (size_t) (0.025 * fs));
+                for (size_t k = 0; k < baixada; ++k)
+                {
+                    const float g = (float) k / (float) std::max<size_t> (1, baixada);
+                    m->L[m->L.size() - 1 - k] *= g;
+                    m->R[m->R.size() - 1 - k] *= g;
                 }
             }
             if (m != nullptr)

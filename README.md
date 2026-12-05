@@ -692,6 +692,8 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.68.0** — En escoltar una part, sona **només els seus compassos**: s'acaba just abans de l'u de la part següent (abans
+  sonava gairebé un temps de més i se sentia l'u següent, cosa que despistava a l'hora de trobar l'u).
 - **1.67.0** — **L'u d'una part**. Botó dret sobre una part → «L'u comença desplaçat en aquesta part» → un temps més tard,
   un temps més aviat o mig compàs. Només canvia a partir d'aquesta part: el compàs d'abans s'allarga o s'escurça per
   absorbir la diferència i les parts d'abans es queden igual (el botó «Mou l'u» de la fitxa continua movent-lo a tota la
