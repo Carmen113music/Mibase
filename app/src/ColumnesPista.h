@@ -142,13 +142,8 @@ public:
                 acabaCanvi();
                 return;
             }
-            comencaCanvi();
-            arrossegaEnvia = lloc.k;
-            filaEnvia = i;
-            valor0 = EstatEstudi::posFader (t.enviaments[(size_t) lloc.k].nivellDb);
-            ultimaY = e.position.y;
-            estat.info = "Enviament: arrossega amunt i avall = nivell (Maj: més fi; doble clic: 0 dB) · llumeta = encén/apaga · botó dret = més opcions"_ca;
-            estat.avisa();
+            // 1.59: surt un fader amb la quantitat que s'envia (es mou sense deixar anar, com el volum)
+            comencaPopup (i, false, lloc.r, e.position, lloc.k);
             return;
         }
         if (lloc.col == Col::Entrada)
@@ -195,11 +190,20 @@ public:
         if (insFila != -2)   // 1.29: arrossegant un efecte: fora del seu lloc, es treu en deixar-lo anar
         {
             const bool ara = ! insRect.expanded (4).contains (e.getPosition()) && e.getDistanceFromDragStart() > 12;
-            if (ara != insFora)
+            // 1.59: a sobre d'un altre lloc d'efecte: canviar-los de lloc (o, amb Ctrl, copiar-lo)
+            const auto l2 = troba (e.getPosition());
+            const bool sobreAltre = ara && l2.col == Col::Inserts && l2.fila != -2;
+            const bool ctrl = e.mods.isCtrlDown() || e.mods.isCommandDown();
+            const juce::String text = ! ara ? inserts::ajuda()
+                                    : ! sobreAltre ? "Deixa'l anar per treure l'efecte"_ca
+                                    : ctrl ? "Deixa'l anar per copiar-lo aquí (amb els mateixos ajustos)"_ca
+                                    : l2.fila == insFila ? "Deixa'l anar per canviar-los de lloc"_ca
+                                    : "Deixa'l anar per moure'l a aquesta pista (Ctrl: copiar-lo)"_ca;
+            if (ara != insFora || text != estat.info)
             {
                 insFora = ara;
-                setMouseCursor (insFora ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
-                estat.info = insFora ? "Deixa'l anar per treure l'efecte"_ca : inserts::ajuda();
+                setMouseCursor (insFora ? (ctrl && sobreAltre ? juce::MouseCursor::CopyingCursor : juce::MouseCursor::DraggingHandCursor) : juce::MouseCursor::NormalCursor);
+                estat.info = text;
                 estat.avisa();
                 repaint();
             }
@@ -232,7 +236,35 @@ public:
             insFora = false;
             setMouseCursor (juce::MouseCursor::NormalCursor);
             repaint();
-            if (fora) inserts::treu (estat, plugins, fila, k);
+            const auto l2 = troba (e.getPosition());
+            const bool ctrl = e.mods.isCtrlDown() || e.mods.isCommandDown();
+            if (fora && l2.col == Col::Inserts && l2.fila != -2)
+            {
+                // 1.59: deixat sobre un altre lloc d'efecte
+                const auto* v2 = inserts::llista (estat, l2.fila);
+                const int n2 = v2 != nullptr ? (int) v2->size() : 0;
+                if (ctrl)
+                {
+                    inserts::copia (estat, plugins, fila, k);
+                    inserts::enganxa (estat, plugins, l2.fila, juce::jmin (l2.k, n2));
+                }
+                else if (l2.fila == fila)
+                {
+                    const int k2 = juce::jmin (l2.k, n2 - 1);
+                    if (k2 != k)
+                        inserts::canvia (estat, plugins, fila, [k, k2] (std::vector<mibase::Insert>& l)
+                        {
+                            if (k < (int) l.size() && k2 < (int) l.size()) std::swap (l[(size_t) k], l[(size_t) k2]);
+                        }, "Canvia l'ordre dels efectes"_ca);
+                }
+                else
+                {
+                    inserts::copia (estat, plugins, fila, k);
+                    inserts::enganxa (estat, plugins, l2.fila, juce::jmin (l2.k, n2));
+                    inserts::treu (estat, plugins, fila, k);
+                }
+            }
+            else if (fora) inserts::treu (estat, plugins, fila, k);
             else if (r.contains (e.getPosition()))
             {
                 inserts::clic (estat, plugins, fila, k, r, e.getPosition(), false, this);
@@ -499,10 +531,17 @@ private:
     class Popup : public juce::Component
     {
     public:
-        Popup (ColumnesPista& c, int fila, bool pan) : col (c), i (fila), esPan (pan)
+        Popup (ColumnesPista& c, int fila, bool pan, int env = -1) : col (c), i (fila), esPan (pan), envia (env)
         {
             setInterceptsMouseClicks (false, false);
-            setSize (pan ? 220 : 70, pan ? 52 : 230);
+            setSize (pan ? 220 : (envia >= 0 ? 84 : 70), pan ? 52 : (envia >= 0 ? 250 : 230));
+        }
+        // 1.59: l'enviament (si el fader és d'un enviament)
+        mibase::Enviament* env() const
+        {
+            auto& p = col.estat.projecte;
+            if (envia < 0 || i < 0 || i >= (int) p.pistes.size() || envia >= (int) p.pistes[(size_t) i].enviaments.size()) return nullptr;
+            return &p.pistes[(size_t) i].enviaments[(size_t) envia];
         }
         void paint (juce::Graphics& g) override
         {
@@ -525,7 +564,15 @@ private:
                 return;
             }
             const double db = valor();
-            carrilFader = dibuixEstudi::faderVertical (g, getLocalBounds().toFloat().reduced (6.0f, 6.0f).withTrimmedBottom (14.0f), db, tema::accent, true);
+            auto zf = getLocalBounds().toFloat().reduced (6.0f, 6.0f).withTrimmedBottom (14.0f);
+            if (auto* x = env())
+            {
+                const int d = mibase::edicio::pistaPerId (col.estat.projecte, x->desti);
+                g.setColour (tema::suau);
+                g.setFont (dibuix::lletra (10.0f, true));
+                g.drawFittedText (d >= 0 ? dibuix::utf8 (col.estat.projecte.pistes[(size_t) d].nom) : juce::String ("?"), zf.removeFromTop (22.0f).toNearestInt(), juce::Justification::centred, 2);
+            }
+            carrilFader = dibuixEstudi::faderVertical (g, zf, db, envia >= 0 ? tema::veu : tema::accent, true);
             g.setColour (tema::text);
             g.setFont (dibuix::mono (10.0f));
             g.drawText (EstatEstudi::textDb (db), getLocalBounds().removeFromBottom (16), juce::Justification::centred);
@@ -535,12 +582,21 @@ private:
             const auto& p = col.estat.projecte;
             if (i < 0) return esPan ? 0.0 : p.masterDb;
             if (i >= (int) p.pistes.size()) return 0.0;
+            if (envia >= 0) { auto* x = env(); return x != nullptr ? x->nivellDb : 0.0; }
             return esPan ? p.pistes[(size_t) i].pan : p.pistes[(size_t) i].faderDb;
         }
         void posa (double v)
         {
             auto& p = col.estat.projecte;
             if (i < 0) { p.masterDb = v; col.estat.info = "Volum del màster: "_ca + EstatEstudi::textDb (v); }
+            else if (auto* x = env())
+            {
+                x->nivellDb = v;
+                const int d = mibase::edicio::pistaPerId (p, x->desti);
+                col.estat.info = "Enviament de «"_ca + dibuix::utf8 (p.pistes[(size_t) i].nom) + "» a «"_ca
+                               + (d >= 0 ? dibuix::utf8 (p.pistes[(size_t) d].nom) : juce::String ("?")) + "»: "_ca + EstatEstudi::textDb (v)
+                               + "  (Maj: més fi; doble clic: 0 dB)"_ca;
+            }
             else if (i < (int) p.pistes.size())
             {
                 auto& t = p.pistes[(size_t) i];
@@ -559,6 +615,7 @@ private:
         ColumnesPista& col;
         int i;
         bool esPan;
+        int envia = -1;
         juce::Rectangle<float> carrilFader { 0.0f, 0.0f, 10.0f, 180.0f };
         juce::Rectangle<float> carril() const { return getLocalBounds().toFloat().reduced (14.0f, 0.0f).withY (12.0f).withHeight (14.0f); }
     };
@@ -567,13 +624,13 @@ private:
     juce::Point<float> inicPopup;
     double valorInicPopup = 0.0;
 
-    void comencaPopup (int fila, bool pan, juce::Rectangle<int> r, juce::Point<float> on)
+    void comencaPopup (int fila, bool pan, juce::Rectangle<int> r, juce::Point<float> on, int envia = -1)
     {
         tancaPopup();
         auto* pare = getParentComponent();
         if (pare == nullptr) return;
         comencaCanvi();
-        popup = std::make_unique<Popup> (*this, fila, pan);
+        popup = std::make_unique<Popup> (*this, fila, pan, envia);
         const auto zona = pare->getLocalArea (this, r);
         auto lloc = pan ? popup->getBounds().withCentre ({ zona.getCentreX(), zona.getY() - 30 })
                         : popup->getBounds().withPosition (zona.getRight() + 6, zona.getCentreY() - popup->getHeight() / 2);
@@ -583,7 +640,9 @@ private:
         popup->toFront (false);
         inicPopup = on;
         valorInicPopup = pan ? popup->valor() : (double) EstatEstudi::posFader (popup->valor());
-        estat.info = pan ? "Panorama: arrossega a esquerra i dreta (Maj: més fi)"_ca : "Volum: arrossega amunt i avall (Maj: més fi)"_ca;
+        estat.info = pan ? "Panorama: arrossega a esquerra i dreta (Maj: més fi)"_ca
+                   : envia >= 0 ? "Enviament: arrossega amunt i avall (Maj: més fi; doble clic: 0 dB)"_ca
+                                : "Volum: arrossega amunt i avall (Maj: més fi)"_ca;
         estat.avisa();
     }
 

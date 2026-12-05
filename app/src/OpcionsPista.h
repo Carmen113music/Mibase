@@ -18,11 +18,13 @@
 #include "FinestraAtmos.h"
 #include "FinestraNeo.h"
 #include "FinestraVintage.h"
+#include "FinestraVocal.h"
 #include <mibase/SubBass.h>
 #include <mibase/Lead.h>
 #include <mibase/Atmos.h>
 #include <mibase/Neo.h>
 #include <mibase/Vintage.h>
+#include <mibase/VocalMelody.h>
 
 /** Opcions de la pista triada (o del màster), a la columna esquerra sobre el fader (0.16).
     Pista d'instrument (MIDI): instrument (sinte intern o VST3), so i teclat MIDI, i els inserts.
@@ -146,9 +148,10 @@ public:
                                         : mibase::atmos::esAtmos (*t) ? "ATMOS"_ca   // 0.90
                                         : mibase::neo::esNeo (*t) ? "NEO"_ca   // 0.93
                                         : mibase::analogic::esVintage (*t) ? "VINTAGE"_ca   // 1.4
+                                        : mibase::vocal::esVocal (*t) ? "VOCAL MELODY"_ca   // 1.55
                                         : guitarres::part (t->instrument, false).isNotEmpty() ? guitarres::part (t->instrument, false) : "LEAD"_ca);   // 0.43
             btInstrument.setTooltip ("Instrument de la pista: clica per canviar-lo (sintes de Mibase, General MIDI, guitarres, samplejador, kit de bateria o VST3)"_ca);
-            if (mibase::subbass::esSubBass (*t) || mibase::lead::esLead (*t) || mibase::atmos::esAtmos (*t) || mibase::neo::esNeo (*t) || mibase::analogic::esVintage (*t))   // 0.88: el preset que sona
+            if (mibase::subbass::esSubBass (*t) || mibase::lead::esLead (*t) || mibase::atmos::esAtmos (*t) || mibase::neo::esNeo (*t) || mibase::analogic::esVintage (*t) || mibase::vocal::esVocal (*t))   // 0.88: el preset que sona
             {
                 auto s = sinte ? sinte (t->id) : nullptr;
                 btSo.setButtonText ("Preset: "_ca + (s != nullptr && ! s->nomPreset.empty() ? juce::String::fromUTF8 (s->nomPreset.c_str()) : "(propi)"_ca));
@@ -296,6 +299,8 @@ public:
             finestresSubBass[id] = creaFinestraNeo (ne, estat, plugins, id, juce::String::fromUTF8 (t->nom.c_str()) + " · NEO"_ca, directe, tanca);
         else if (auto vi = std::dynamic_pointer_cast<mibase::analogic::Vintage> (s))   // 1.4
             finestresSubBass[id] = creaFinestraVintage (vi, estat, plugins, id, juce::String::fromUTF8 (t->nom.c_str()) + " · VINTAGE"_ca, directe, tanca);
+        else if (auto vo = std::dynamic_pointer_cast<mibase::vocal::VocalMelody> (s))   // 1.55
+            finestresSubBass[id] = creaFinestraVocal (vo, estat, plugins, id, juce::String::fromUTF8 (t->nom.c_str()) + " · VOCAL MELODY"_ca, directe, tanca);
         else return;
         quedaSobreMibase (*finestresSubBass[id]);
     }
@@ -324,6 +329,7 @@ private:
         m.addItem (6, "Mibase ATMOS (pads i atmosferes)"_ca, true, mibase::atmos::esAtmos (*t));   // 0.90
         m.addItem (7, "Mibase NEO (síntesi híbrida, disseny de so)"_ca, true, mibase::neo::esNeo (*t));   // 0.93
         m.addItem (8, "Mibase VINTAGE (analògic clàssic)"_ca, true, mibase::analogic::esVintage (*t));   // 1.4
+        m.addItem (9, "Mibase Vocal Melody (veu que taral·leja)"_ca, true, mibase::vocal::esVocal (*t));   // 1.55
         m.addSeparator();
         m.addSubMenu ("General MIDI (128 sons)"_ca, bancgm::menu (500, gm), true, juce::Image(), gm >= 0);   // 0.31
         m.addSubMenu ("Guitarres (SoundFonts)"_ca, guitarres::menu (7000, t->instrument), true, juce::Image(), t->instrument.rfind ("sf2:", 0) == 0);   // 0.43
@@ -344,6 +350,13 @@ private:
                 if (! mibase::subbass::esSubBass (*p))
                     canvia ([] (mibase::Pista& q) { q.instrument = mibase::subbass::idInstrument; q.nomInstrument.clear(); q.estatInstrument.clear(); },
                             "Instrument: Mibase SUB & BASS"_ca);
+                juce::MessageManager::callAsync ([this] { obreInstrument(); });
+            }
+            else if (r == 9)   // 1.55
+            {
+                if (! mibase::vocal::esVocal (*p))
+                    canvia ([] (mibase::Pista& q) { q.instrument = mibase::vocal::idInstrument; q.nomInstrument.clear(); q.estatInstrument.clear(); },
+                            "Instrument: Mibase Vocal Melody"_ca);
                 juce::MessageManager::callAsync ([this] { obreInstrument(); });
             }
             else if (r == 8)   // 1.4
@@ -420,7 +433,7 @@ private:
         auto* t = estat.pista (estat.pistaTriada);
         if (t == nullptr) return;
         if (mibase::esSampler (*t)) { if (onObreSampler) onObreSampler(); return; }
-        if (mibase::subbass::esSubBass (*t) || mibase::lead::esLead (*t) || mibase::atmos::esAtmos (*t) || mibase::neo::esNeo (*t) || mibase::analogic::esVintage (*t)) { obreSinteMibase (t->id); return; }   // 0.88: els presets són a la seva finestra
+        if (mibase::subbass::esSubBass (*t) || mibase::lead::esLead (*t) || mibase::atmos::esAtmos (*t) || mibase::neo::esNeo (*t) || mibase::analogic::esVintage (*t) || mibase::vocal::esVocal (*t)) { obreSinteMibase (t->id); return; }   // 0.88: els presets són a la seva finestra
         juce::PopupMenu m;
         const int gm = mibase::gm::programa (t->instrument);
         m.addSubMenu ("General MIDI (128 sons)"_ca, bancgm::menu (500, gm), true, juce::Image(), gm >= 0);   // 0.31

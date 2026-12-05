@@ -109,7 +109,7 @@ namespace
             const auto g = transcriuBateria (c.so.data(), c.so.size(), 22050.0, c.a);
             comprova (g.size() == c.veritat.size(), "un compàs per compàs (" + std::to_string (g.size()) + ")");
             if (g.size() != c.veritat.size()) return;
-            for (int carril = 0; carril < numCarrils; ++carril)
+            for (int carril = 0; carril < Plat; ++carril)   // 1.51: els plats de remat (crash) ja no s'apunten
             {
                 int encerts = 0, falten = 0, sobren = 0;
                 for (size_t k = 0; k < g.size(); ++k)
@@ -121,6 +121,10 @@ namespace
                 comprova (falten <= encerts / 10 && sobren <= std::max (1, encerts / 10),
                           std::string (nomCarril (carril)) + ": " + std::to_string (encerts) + " bé, " + std::to_string (falten) + " falten, " + std::to_string (sobren) + " sobren");
             }
+            int plats = 0;
+            for (auto& x : g) for (int st = 0; st < 16; ++st) if (x[Plat][(size_t) st] > 0) ++plats;
+            comprova (plats == 0, "1.51: el crash de remat no s'apunta (ni es confon amb el charles)");
+            comprova (g[4][Charles][0] == 0, "1.51: on hi ha el crash, no s'hi posa charles");
         });
 
         prova ("1.34 Bateria a MIDI: el patró i el redoble de cada part", [=]

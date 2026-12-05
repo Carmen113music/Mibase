@@ -5,6 +5,8 @@
 #include <functional>
 #include <memory>
 
+namespace mibase::bateria { struct Mostra; }
+
 /** 1.33: la finestra del Song Creator (menú «Song Creator» de la barra de dalt). Tres pestanyes:
       - Crear: on es crearan les cançons (encara no: primer cal omplir les fitxes).
       - Estils: el que se sap de cada estil a partir de les cançons llegides (tempos, progressions, estructures, etiquetes).
@@ -15,7 +17,9 @@ class FinestraSongCreator : public juce::DocumentWindow
 public:
     enum class Pestanya { Crear = 0, Estils = 1, Lector = 2 };
 
-    FinestraSongCreator (Pestanya inicial, std::function<void()> enTancar);
+    /** «escolta»: fa sonar un so pel servei d'àudio (1.49: l'«Escolta» de cada part; nullptr atura). */
+    FinestraSongCreator (Pestanya inicial, std::function<void()> enTancar,
+                         std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta);
     ~FinestraSongCreator() override;
 
     void mostraPestanya (Pestanya p);
