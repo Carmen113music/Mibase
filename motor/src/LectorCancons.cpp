@@ -1,4 +1,5 @@
 #include "mibase/LectorCancons.h"
+#include "mibase/DadesCanco.h"
 #include "mibase/FFT.h"
 #include "mibase/Harmonia.h"
 #include "mibase/LectorEstructura.h"
@@ -89,6 +90,25 @@ namespace mibase::lector
         constexpr double perfilMajor[12] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
         constexpr double perfilMenor[12] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
 
+        /** 1.71: les arrels que sonen sense tercera (fonamental i quinta, i gairebé res de la tercera): un power chord.
+            Per a aquestes, major i menor queden igualats (decidirà el context) i es marquen al bit de la màscara. */
+        uint16_t igualaSenseTercera (const Croma& cn, double* punts24)
+        {
+            uint16_t mascara = 0;
+            for (int r = 0; r < 12; ++r)
+            {
+                const double base = std::min (cn[(size_t) r], cn[(size_t) ((r + 7) % 12)]);
+                const double tercera = std::max (cn[(size_t) ((r + 3) % 12)], cn[(size_t) ((r + 4) % 12)]);
+                if (base > 0.25 && tercera < 0.4 * base)
+                {
+                    const double v = std::max (punts24[r], punts24[12 + r]);
+                    punts24[r] = punts24[12 + r] = v;
+                    mascara = (uint16_t) (mascara | (1u << r));
+                }
+            }
+            return mascara;
+        }
+
         double correlacio (const double* a, const double* b, int n)
         {
             double ma = 0.0, mb = 0.0;
@@ -108,6 +128,77 @@ namespace mibase::lector
             return rel == 2 || rel == 4 || rel == 9;
         }
 
+        Croma aCroma (const std::array<float, 12>& c) { Croma r {}; for (int k = 0; k < 12; ++k) r[(size_t) k] = c[(size_t) k]; return r; }
+
+        /** 1.66: el primer temps del compàs (pas 5): on canvien més els acords i on pica més el baix. */
+        int faseDe (const Escoltat& esc)
+        {
+            const auto& perTemps = esc.perTemps;
+            const int numT = (int) perTemps.size();
+            auto cromaNorm = [] (Croma c)
+            {
+                const double mn = *std::min_element (c.begin(), c.end());
+                for (auto& v : c) v -= mn;
+                const double nn = norma (c);
+                if (nn > 0.0) for (auto& v : c) v /= nn;
+                return c;
+            };
+            int fase = 0;
+            {
+                std::array<double, 4> punts {};
+                std::array<int, 4> quants {};
+                for (int i = 1; i < numT; ++i)
+                {
+                    const auto c0 = cromaNorm (aCroma (perTemps[(size_t) i - 1].croma)), c1 = cromaNorm (aCroma (perTemps[(size_t) i].croma));
+                    double dot = 0.0;
+                    for (int k = 0; k < 12; ++k) dot += c0[(size_t) k] * c1[(size_t) k];
+                    punts[(size_t) (i % 4)] += (1.0 - dot) * 2.0 + 0.3 * perTemps[(size_t) i].atacBaix;
+                    ++quants[(size_t) (i % 4)];
+                }
+                for (int f = 1; f < 4; ++f)
+                    if (quants[(size_t) f] > 0 && punts[(size_t) f] / quants[(size_t) f] > punts[(size_t) fase] / std::max (1, quants[(size_t) fase])) fase = f;
+            }
+
+            return fase;
+        }
+
+        /** 1.64: l'afinació de la cançó (semitons respecte de La 440, −0,5..0,5): on cauen els pics de l'espectre
+            dins de cada semitò, de mitjana (circular, pesada per la força del pic). */
+        double estimaAfinacio (const float* x, size_t n, double fs)
+        {
+            const int nC = potencia2 (0.36 * fs);
+            Espectre e (nC);
+            const int kMin = std::max (2, (int) std::floor (80.0 * nC / fs));
+            const int kMax = std::min (nC / 2 - 2, (int) std::ceil (std::min (2000.0, fs * 0.45) * nC / fs));
+            const int quantes = 240;
+            double sx = 0.0, sy = 0.0;
+            for (int q = 0; q < quantes; ++q)
+            {
+                const long long ini = (long long) ((double) q / quantes * (double) n);
+                if (ini + nC > (long long) n) break;
+                e.fes (x, n, ini);
+                float mx = 0.0f;
+                for (int k = kMin; k <= kMax; ++k) mx = std::max (mx, e.mag[(size_t) k]);
+                if (mx <= 0.0f) continue;
+                for (int k = kMin; k <= kMax; ++k)
+                {
+                    const float m = e.mag[(size_t) k];
+                    if (m < 0.1f * mx || m < e.mag[(size_t) k - 1] || m < e.mag[(size_t) k + 1]) continue;
+                    // el pic exacte (paràbola sobre el logaritme)
+                    const double a0 = std::log (e.mag[(size_t) k - 1] + 1e-12), a1 = std::log (m + 1e-12), a2 = std::log (e.mag[(size_t) k + 1] + 1e-12);
+                    const double den = a0 - 2.0 * a1 + a2;
+                    const double d = std::abs (den) > 1e-12 ? 0.5 * (a0 - a2) / den : 0.0;
+                    const double f = (k + std::clamp (d, -0.5, 0.5)) * fs / nC;
+                    const double midi = 69.0 + 12.0 * std::log2 (f / 440.0);
+                    const double ang = 2.0 * pi * (midi - std::round (midi));
+                    sx += m * std::cos (ang);
+                    sy += m * std::sin (ang);
+                }
+            }
+            if (sx == 0.0 && sy == 0.0) return 0.0;
+            return std::atan2 (sy, sx) / (2.0 * pi);
+        }
+
         std::vector<int> viterbiAcords (const std::vector<std::array<float, 24>>& punt, const std::function<double (int, int)>& extra)
         {
             const int numM = (int) punt.size();
@@ -123,7 +214,8 @@ namespace mibase::lector
                 for (int q = 1; q < 24; ++q) if (v[(size_t) m - 1][(size_t) q] > v[(size_t) m - 1][(size_t) qMillor]) qMillor = q;
                 for (int q = 0; q < 24; ++q)
                 {
-                    const double queda = v[(size_t) m - 1][(size_t) q], salta = v[(size_t) m - 1][(size_t) qMillor] - canvi;
+                    // 1.62: a mig compàs costa més canviar (els acords solen canviar a l'u)
+                    const double queda = v[(size_t) m - 1][(size_t) q], salta = v[(size_t) m - 1][(size_t) qMillor] - (m % 2 == 1 ? canvi * 1.6 : canvi);
                     v[(size_t) m][(size_t) q] = std::max (queda, salta) + punt[(size_t) m][(size_t) q] + extra (m, q);
                     d[(size_t) m][(size_t) q] = queda >= salta ? q : qMillor;
                 }
@@ -150,7 +242,8 @@ namespace mibase::lector
         Tonalitat t;
         t.to = ((tonica % 12) + 12) % 12;
         t.escala = tonMenor ? 1 : 0;
-        return harmonia::nomTo (((arrel % 12) + 12) % 12, t) + (menorAcord ? "m" : "");
+        (void) t;   // 1.64: sempre amb sostinguts (C#, F#, G#...), que en Roger troba més clars
+        return harmonia::nomTo (((arrel % 12) + 12) % 12) + (menorAcord ? "m" : "");
     }
 
     std::string nomTonalitat (int to, bool menor)
@@ -158,7 +251,7 @@ namespace mibase::lector
         Tonalitat t;
         t.to = ((to % 12) + 12) % 12;
         t.escala = menor ? 1 : 0;
-        return harmonia::nomTo (t.to, t) + (menor ? " menor" : " major");
+        return harmonia::nomTo (t.to) + (menor ? " menor" : " major");   // 1.64: sostinguts
     }
 
     std::string textEstructura (const Analisi& a)
@@ -236,7 +329,7 @@ namespace mibase::lector
                     Tonalitat t;
                     t.to = a.to;
                     t.escala = a.menor ? 1 : 0;
-                    ac.nom += "/" + harmonia::nomTo (ac.baix, t);
+                    ac.nom += "/" + harmonia::nomTo (ac.baix);
                 }
                 ac.grau = grau (ac.arrel, ac.menor, a.to);
             }
@@ -277,6 +370,128 @@ namespace mibase::lector
         }
     }
 
+    void triaTonalitat (Analisi& a, const std::vector<int>& cami, const std::vector<int>* baix)
+    {
+        const size_t numM = std::min (cami.size(), a.energiaMig.size());
+        if (numM == 0) return;
+        float eMax = 0.0f;
+        for (size_t m = 0; m < numM; ++m) eMax = std::max (eMax, a.energiaMig[m]);
+        auto sona = [&] (size_t m) { return a.energiaMig[m] > eMax * 0.01f && cami[m] >= 0; };
+        // 1.71: els power chords (sense tercera) valen per l'arrel: 100 + arrel (ni major ni menor)
+        auto sensa = [&] (size_t m, int q) { return m < a.senseTercera.size() && ((a.senseTercera[m] >> (q % 12)) & 1u); };
+        std::vector<int> ac (numM);
+        for (size_t m = 0; m < numM; ++m) ac[m] = cami[m] >= 0 && sensa (m, cami[m]) ? 100 + cami[m] % 12 : cami[m];
+        // els acords seguits (per a les cadències) i els que tanquen frase (cada 4 compassos = 8 mitjos) o la cançó
+        std::vector<int> seguits;
+        for (size_t m = 0; m < numM; ++m) if (sona (m) && (seguits.empty() || seguits.back() != ac[m])) seguits.push_back (ac[m]);
+        std::vector<int> finsFrase;
+        for (size_t m = 7; m < numM; m += 8) if (sona (m)) finsFrase.push_back (ac[m]);
+        int ultim = -1, primer = -1;
+        for (size_t m = numM; m-- > 0;) if (sona (m)) { ultim = ac[m]; break; }
+        // 1.71: si la cançó s'esvaeix a mitja progressió (el volum baixa mentre els acords continuen canviant), l'últim
+        // acord no és el de repòs: no compta
+        {
+            std::vector<float> es (a.energiaMig.begin(), a.energiaMig.begin() + (long) numM);
+            std::nth_element (es.begin(), es.begin() + (long) es.size() / 2, es.end());
+            const float mitjana = es[es.size() / 2];
+            size_t fi = numM;
+            while (fi > 0 && ! sona (fi - 1)) --fi;
+            if (fi >= 12)
+            {
+                const float eFi = a.energiaMig[fi - 1], eAbans = a.energiaMig[fi - 9];
+                int canvis = 0;
+                for (size_t m = fi - 8; m < fi; ++m) canvis += cami[m] != cami[m - 1];
+                if (eFi < 0.4f * mitjana && eFi < 0.7f * eAbans && canvis >= 2) ultim = -1;
+            }
+        }
+        for (size_t m = 0; m < numM; ++m) if (sona (m)) { primer = ac[m]; break; }
+        double gl[12];
+        double gs = 0.0;
+        for (int j = 0; j < 12; ++j) { gl[j] = a.perfilNotes[(size_t) j]; gs += gl[j]; }
+
+        // com hi cap cada acord (grau respecte de la tònica, major o menor): 1 diatònic, menys si és manllevat, negatiu si és de fora
+        auto encaix = [] (int grau, bool acordMenor, bool tonMenor)
+        {
+            if (! tonMenor)
+            {
+                if (! acordMenor) switch (grau) { case 0: case 5: case 7: return 1.0; case 10: return 0.6; case 2: return 0.45; case 8: case 3: return 0.4; case 4: case 9: return 0.3; default: return -0.7; }
+                switch (grau) { case 2: case 4: case 9: return 1.0; case 5: return 0.4; case 0: return 0.05; case 7: return 0.3; default: return -0.7; }
+            }
+            if (acordMenor) switch (grau) { case 0: case 5: return 1.0; case 7: return 0.6; case 2: return 0.4; case 9: return 0.2; default: return -0.7; }
+            switch (grau) { case 3: case 8: case 10: return 1.0; case 7: return 0.9; case 5: return 0.45; case 1: return 0.3; case 0: return 0.25; default: return -0.7; }
+        };
+        struct Cand { int to; bool menor; double p; };
+        std::vector<Cand> cands;
+        for (int menor = 0; menor < 2; ++menor)
+            for (int to = 0; to < 12; ++to)
+            {
+                const int tonica = (menor ? 12 : 0) + to;
+                auto grauDe = [&] (int q) { return (((q >= 100 ? q - 100 : q % 12) - to) % 12 + 12) % 12; };
+                auto esTonica = [&] (int q) { return q >= 100 ? q - 100 == to : q == tonica; };
+                double fit = 0.0, dur = 0.0, temps = 0.0;
+                for (size_t m = 0; m < numM; ++m)
+                {
+                    if (! sona (m)) continue;
+                    const int g = grauDe (cami[m]);
+                    if (sensa (m, cami[m]))   // power chord: no diu si és major o menor
+                    {
+                        fit += std::max (encaix (g, false, menor != 0), encaix (g, true, menor != 0));
+                        if (cami[m] % 12 == to) temps += 1.0;
+                    }
+                    else
+                    {
+                        fit += encaix (g, cami[m] >= 12, menor != 0);
+                        if (cami[m] == tonica) temps += 1.0;
+                    }
+                    dur += 1.0;
+                }
+                if (dur <= 0.0) continue;
+                double p = 1.5 * fit / dur;                      // quins acords hi caben (el més important)
+                p += 0.6 * temps / dur;                          // quanta estona hi és, la tònica
+                if (! finsFrase.empty())                         // on reposa: els finals de frase (n'hi ha que acaben al V)
+                {
+                    int n = 0;
+                    for (int q : finsFrase) n += esTonica (q);
+                    p += 0.2 * n / (double) finsFrase.size();
+                }
+                // cadències cap a la tònica: la forta (V→I, V→i) i les suaus (IV→I, bVII→I, iv→i)
+                int forta = 0, suau = 0;
+                for (size_t k = 1; k < seguits.size(); ++k)
+                {
+                    if (! esTonica (seguits[k])) continue;
+                    const int g = grauDe (seguits[k - 1]);
+                    const bool m2 = seguits[k - 1] >= 12 && seguits[k - 1] < 100;
+                    if (g == 7 && ! m2) ++forta;
+                    else if (g == 5 || (g == 10 && ! m2)) ++suau;
+                }
+                p += 0.3 * std::min (1.0, forta / 3.0) + 0.12 * std::min (1.0, suau / 4.0);
+                if (baix != nullptr && ! baix->empty())   // 1.71: el baix als finals de frase (quan és clar)
+                {
+                    int n = 0, total = 0;
+                    for (size_t m = 7; m < numM && m < baix->size(); m += 8)
+                        if ((*baix)[m] >= 0) { ++total; n += (*baix)[m] == to; }
+                    if (total > 0) p += 0.15 * n / (double) total;
+                }
+                if (ultim >= 0 && esTonica (ultim)) p += 0.12;                  // la cançó s'acaba a casa (si el final no s'esvaeix)
+                if (primer >= 0 && esTonica (primer)) p += 0.02;                 // començar-hi compta poc (moltes comencen pel vi o el IV)
+                if (gs > 0.0)
+                {
+                    double prof[12];
+                    for (int j = 0; j < 12; ++j) prof[j] = (menor ? perfilMenor : perfilMajor)[((j - to) % 12 + 12) % 12];
+                    p += 0.4 * correlacio (gl, prof, 12);        // i les notes que sonen (una nota de fora la delata)
+                }
+                cands.push_back ({ to, menor != 0, p });
+            }
+        if (cands.size() < 2) return;
+        std::sort (cands.begin(), cands.end(), [] (const Cand& x, const Cand& y) { return x.p > y.p; });
+        a.to = cands[0].to;
+        a.menor = cands[0].menor;
+        a.toAlternatiu = cands[1].to;
+        a.menorAlternatiu = cands[1].menor;
+        // la seguretat: per la distància amb la segona (mai el 100 %: sempre hi pot haver dubte)
+        a.seguretatTon = (float) std::clamp ((cands[0].p - cands[1].p) * 2.5 + 0.25, 0.05, 0.95);
+    }
+
     void milloraAmbBaix (Analisi& a, const std::vector<int>& baixPerMig)
     {
         if (! a.correcte || a.puntsMig.empty()) return;
@@ -286,13 +501,114 @@ namespace mibase::lector
             if ((size_t) m < baixPerMig.size() && baixPerMig[(size_t) m] >= 0)
             {
                 const int rel = ((baixPerMig[(size_t) m] - q % 12) % 12 + 12) % 12;
-                if (rel == 0) e += 0.12;                                  // el baix toca l'arrel: és l'acord
-                else if (rel == (q >= 12 ? 3 : 4) || rel == 7) e += 0.03; // una nota de l'acord: inversió possible
-                else e -= 0.03;                                           // el baix no és de l'acord
+                // 1.62: el baix només ajuda (abans +0,12): si dibuixa una línia, no s'inventa acords
+                if (rel == 0) e += 0.05;                                  // el baix toca l'arrel: és l'acord
+                else if (rel == (q >= 12 ? 3 : 4) || rel == 7) e += 0.02; // una nota de l'acord: inversió possible
+                else e -= 0.02;                                           // el baix no és de l'acord
             }
             return e;
         });
+        triaTonalitat (a, cami, &baixPerMig);   // 1.70: amb els acords millorats (i 1.71: el baix)
         construeixAcords (a, cami, &baixPerMig);
+        grausSeccions (a);
+    }
+
+    int temps1 (const Analisi& a)
+    {
+        size_t f0 = 0;
+        for (size_t i = 0; i < a.temps.size(); ++i)
+            if (std::abs (a.temps[i] - a.iniciCompas) < std::abs (a.temps[f0] - a.iniciCompas)) f0 = i;
+        return (int) f0;
+    }
+
+    std::vector<std::array<float, 13>> cromaPerTemps (const float* x, size_t n, double fs, const std::vector<double>& temps, double afinacio)
+    {
+        std::vector<std::array<float, 13>> r (temps.size() > 0 ? temps.size() - 1 : 0);
+        if (x == nullptr || n == 0 || fs <= 0.0 || r.empty()) return r;
+        const int nC = potencia2 (0.36 * fs);
+        const int hop = std::max (1, (int) std::lround (fs * 0.046));
+        Espectre e (nC);
+        const int kMin = std::max (1, (int) std::floor (80.0 * nC / fs));
+        const int kMax = std::min (nC / 2 - 1, (int) std::ceil (std::min (2200.0, fs * 0.45) * nC / fs));
+        std::vector<int> pc ((size_t) nC / 2, -1);
+        std::vector<float> pes ((size_t) nC / 2, 0.0f);
+        for (int k = kMin; k <= kMax; ++k)
+        {
+            const double f = k * fs / nC;
+            const double midi = 69.0 + 12.0 * std::log2 (f / 440.0) - afinacio;   // 1.64
+            pc[(size_t) k] = (((int) std::lround (midi)) % 12 + 12) % 12;
+            pes[(size_t) k] = (float) std::max (0.0, 1.0 - 2.0 * std::abs (midi - std::round (midi)));
+            if (f > 450.0) pes[(size_t) k] *= (float) std::max (0.35, 1.0 - 0.65 * std::log2 (f / 450.0) / 2.0);
+        }
+        for (size_t i = 0; i < r.size(); ++i)
+        {
+            auto& c = r[i];
+            double energia = 0.0;
+            std::array<double, 12> cr {};
+            for (long long ini = (long long) (temps[i] * fs); ini < (long long) (temps[i + 1] * fs); ini += hop)
+            {
+                if (ini >= (long long) n) break;
+                e.fes (x, n, ini - nC / 2);
+                for (int k = kMin; k <= kMax; ++k)
+                {
+                    cr[(size_t) pc[(size_t) k]] += std::sqrt ((double) e.mag[(size_t) k]) * pes[(size_t) k];
+                    energia += (double) e.mag[(size_t) k] * e.mag[(size_t) k];
+                }
+            }
+            for (int k = 0; k < 12; ++k) c[(size_t) k] = (float) cr[(size_t) k];
+            c[12] = (float) energia;
+        }
+        return r;
+    }
+
+    void milloraAmbHarmonia (Analisi& a, const float* x, size_t n, double fs, const std::vector<bool>& valids)
+    {
+        if (! a.correcte || x == nullptr || n == 0 || a.temps.size() < 3) return;
+        const int f0 = temps1 (a);
+        std::vector<uint8_t> v (a.temps.size() - 1, 0);
+        for (size_t c = 0; c < valids.size(); ++c)
+            for (int j = 0; j < 4; ++j)
+                if (valids[c] && (size_t) f0 + c * 4 + (size_t) j < v.size()) v[(size_t) f0 + c * 4 + (size_t) j] = 1;
+        milloraAmbHarmonia (a, cromaPerTemps (x, n, fs, a.temps, a.afinacio), v);
+    }
+
+    void milloraAmbHarmonia (Analisi& a, const std::vector<std::array<float, 13>>& perTemps, const std::vector<uint8_t>& valids)
+    {
+        if (! a.correcte || a.puntsMig.empty() || perTemps.empty()) return;
+        const size_t f0 = (size_t) temps1 (a);
+        const auto pl = plantilles();
+        if (a.senseTercera.size() < a.puntsMig.size()) a.senseTercera.resize (a.puntsMig.size(), 0);
+        for (size_t m = 0; m < a.puntsMig.size(); ++m)
+        {
+            const size_t i0 = f0 + m * 2;
+            if (i0 + 1 >= perTemps.size() || i0 + 1 >= valids.size()) break;
+            if (! valids[i0] || ! valids[i0 + 1]) continue;   // els compassos copiats no es toquen
+            Croma c {};
+            for (int k = 0; k < 12; ++k) c[(size_t) k] = (double) perTemps[i0][(size_t) k] + perTemps[i0 + 1][(size_t) k];
+            if ((double) perTemps[i0][12] + perTemps[i0 + 1][12] < 1e-6) continue;   // l'acompanyament calla
+            const double mn = *std::min_element (c.begin(), c.end());
+            for (auto& v : c) v -= mn;
+            const double nn = norma (c);
+            if (nn <= 0.0) continue;
+            for (auto& v : c) v /= nn;
+            double nous[24];
+            for (int q = 0; q < 24; ++q)
+            {
+                double dot = 0.0;
+                for (int j = 0; j < 12; ++j) dot += c[(size_t) j] * pl[(size_t) q][(size_t) j];
+                nous[q] = 0.75 * dot + 0.25 * a.puntsMig[m][(size_t) q];
+            }
+            // 1.71: les guitarres sense tercera (power chords): major i menor igualats, decideix el context
+            const auto mascara = igualaSenseTercera (c, nous);
+            if (m < a.senseTercera.size()) a.senseTercera[m] = mascara;
+            for (int q = 0; q < 24; ++q) a.puntsMig[m][(size_t) q] = (float) nous[q];
+        }
+        // primer la tonalitat (amb els power chords neutres), després els acords amb la tonalitat, i la tonalitat un altre cop
+        auto cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0; });
+        triaTonalitat (a, cami);
+        cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0; });
+        triaTonalitat (a, cami);   // 1.70
+        construeixAcords (a, cami);
         grausSeccions (a);
     }
 
@@ -332,7 +648,7 @@ namespace mibase::lector
     }
 
     // =============================================================================================================
-    Analisi analitza (const float* x, size_t n, double fs, const std::function<bool (float)>& progres)
+    Analisi analitza (const float* x, size_t n, double fs, const std::function<bool (float)>& progres, const GraellaExterna* graella)
     {
         Analisi a;
         auto avanca = [&] (float p) { return ! progres || progres (p); };
@@ -554,6 +870,12 @@ namespace mibase::lector
                 segueix();
             }
         }
+        if (graella != nullptr && graella->temps.size() >= 16)
+        {
+            // 1.54: els temps de la bateria
+            temps.clear();
+            for (double t : graella->temps) if (t >= 0.0 && t < a.durada) temps.push_back (t);
+        }
         if (temps.size() < 16) { a.error = "No s'hi troben prou temps"; return a; }
         {
             std::vector<double> ibi;
@@ -587,10 +909,11 @@ namespace mibase::lector
             const int kMax = std::min (nC / 2 - 1, (int) std::ceil (std::min (2200.0, fs * 0.45) * nC / fs));
             std::vector<int> pc ((size_t) nC / 2, -1);
             std::vector<float> pes ((size_t) nC / 2, 0.0f);
+            a.afinacio = estimaAfinacio (x, n, fs);   // 1.64: les cançons no sempre són a La 440
             for (int k = kMin; k <= kMax; ++k)
             {
                 const double f = k * fs / nC;
-                const double midi = 69.0 + 12.0 * std::log2 (f / 440.0);
+                const double midi = 69.0 + 12.0 * std::log2 (f / 440.0) - a.afinacio;
                 pc[(size_t) k] = (((int) std::lround (midi)) % 12 + 12) % 12;
                 pes[(size_t) k] = (float) std::max (0.0, 1.0 - 2.0 * std::abs (midi - std::round (midi)));
                 // 1.36: la veu (melodia) sol anar per sobre dels acords: els aguts compten menys
@@ -635,7 +958,41 @@ namespace mibase::lector
                 if (o + d >= 0 && o + d < numO) atacBaix[(size_t) i] = std::max (atacBaix[(size_t) i], onsetBaix[(size_t) (o + d)]);
         }
 
-        // ---- 5. El primer temps del compàs (4 temps): on canvien més els acords i on pica més el baix ----
+        // 1.66: el que s'ha sentit a cada temps, guardat (en float) per poder tornar a fer els compassos més tard
+        auto esc = std::make_shared<Escoltat>();
+        esc->durada = a.durada; esc->bpm = a.bpm; esc->bpmAlternatiu = a.bpmAlternatiu; esc->seguretatBpm = a.seguretatBpm;
+        esc->afinacio = a.afinacio; esc->temps = temps;
+        esc->perTemps.resize ((size_t) numT);
+        for (int i = 0; i < numT; ++i)
+        {
+            const auto& pt = perTemps[(size_t) i];
+            auto& d = esc->perTemps[(size_t) i];
+            for (int k = 0; k < 12; ++k) { d.croma[(size_t) k] = (float) pt.croma[(size_t) k]; d.baix[(size_t) k] = (float) pt.baix[(size_t) k]; }
+            d.e = (float) pt.e; d.eb = (float) pt.eb; d.em = (float) pt.em; d.ea = (float) pt.ea;
+            d.atacBaix = (float) atacBaix[(size_t) i];
+            const int c0 = std::max (0, (int) std::ceil (temps[(size_t) i] * fs / hopO)), c1 = std::min (numO, (int) std::ceil (temps[(size_t) i + 1] * fs / hopO));
+            for (int c = c0; c < c1; ++c)
+                for (int q = 0; q < 11; ++q) d.timbre[(size_t) q] += (float) timbreTrama[(size_t) c][(size_t) q];
+            d.tramesTimbre = (float) std::max (0, c1 - c0);
+        }
+        arrodoneix (*esc);   // com es desarà (16 bits): així moure l'u després dona exactament el mateix
+        esc->fase = faseDe (*esc);
+        if (graella != nullptr && graella->temps.size() >= 16) esc->fase = std::clamp (graella->fase, 0, 3);
+        auto r = reagrupa (*esc, graella != nullptr ? graella->desplacament : 0, progres);
+        r.escoltat = esc;
+        return r;
+    }
+
+    Analisi reagrupa (const Escoltat& esc, int desplacament, const std::function<bool (float)>& progres)
+    {
+        Analisi a;
+        auto avanca = [&] (float p) { return ! progres || progres (p); };
+        a.durada = esc.durada; a.bpm = esc.bpm; a.bpmAlternatiu = esc.bpmAlternatiu; a.seguretatBpm = esc.seguretatBpm;
+        a.afinacio = esc.afinacio; a.temps = esc.temps;
+        const auto& temps = esc.temps;
+        const auto& perTemps = esc.perTemps;
+        const int numT = (int) perTemps.size();
+        if (numT < 16 || temps.size() != perTemps.size() + 1) { a.error = "No s'hi troben prou compassos"; return a; }
         auto cromaNorm = [] (Croma c)
         {
             const double mn = *std::min_element (c.begin(), c.end());
@@ -644,21 +1001,7 @@ namespace mibase::lector
             if (nn > 0.0) for (auto& v : c) v /= nn;
             return c;
         };
-        int fase = 0;
-        {
-            std::array<double, 4> punts {};
-            std::array<int, 4> quants {};
-            for (int i = 1; i < numT; ++i)
-            {
-                const auto c0 = cromaNorm (perTemps[(size_t) i - 1].croma), c1 = cromaNorm (perTemps[(size_t) i].croma);
-                double dot = 0.0;
-                for (int k = 0; k < 12; ++k) dot += c0[(size_t) k] * c1[(size_t) k];
-                punts[(size_t) (i % 4)] += (1.0 - dot) * 2.0 + 0.3 * atacBaix[(size_t) i];
-                ++quants[(size_t) (i % 4)];
-            }
-            for (int f = 1; f < 4; ++f)
-                if (quants[(size_t) f] > 0 && punts[(size_t) f] / quants[(size_t) f] > punts[(size_t) fase] / std::max (1, quants[(size_t) fase])) fase = f;
-        }
+        const int fase = ((esc.fase + desplacament) % 4 + 4) % 4;
         const int numCompassos = (numT - fase) / 4;
         if (numCompassos < 4) { a.error = "No s'hi troben prou compassos"; return a; }
         a.iniciCompas = temps[(size_t) fase];
@@ -667,6 +1010,7 @@ namespace mibase::lector
         const auto pl = plantilles();
         const int numM = numCompassos * 2;
         std::vector<std::array<double, 24>> punt ((size_t) numM);
+        std::vector<uint16_t> sensa ((size_t) numM, 0);
         std::vector<double> energiaM ((size_t) numM, 0.0);
         Croma global {};
         for (int m = 0; m < numM; ++m)
@@ -687,11 +1031,13 @@ namespace mibase::lector
             {
                 double dot = 0.0;
                 for (int j = 0; j < 12; ++j) dot += cn[(size_t) j] * pl[(size_t) q][(size_t) j];
-                if (bMax > 0.0) dot += 0.12 * b[(size_t) (q % 12)] / bMax;   // 1.36: el baix pesa més (abans 0,08)
+                if (bMax > 0.0) dot += 0.06 * b[(size_t) (q % 12)] / bMax;   // 1.62: el baix ajuda però no mana (abans 0,12)
                 punt[(size_t) m][(size_t) q] = dot;
             }
+            sensa[(size_t) m] = igualaSenseTercera (cn, punt[(size_t) m].data());   // 1.71
         }
         const double eMaxM = *std::max_element (energiaM.begin(), energiaM.end());
+        a.senseTercera = sensa;
         a.puntsMig.resize ((size_t) numM);
         a.energiaMig.resize ((size_t) numM);
         for (int m = 0; m < numM; ++m)
@@ -702,45 +1048,9 @@ namespace mibase::lector
         auto cami = viterbiAcords (a.puntsMig, [] (int, int) { return 0.0; });
         if (! avanca (0.85f)) return a;
 
-        // ---- 7. Tonalitat: perfil de notes + quina tríada fa de casa ----
-        {
-            double gl[12];
-            for (int j = 0; j < 12; ++j) gl[j] = global[(size_t) j];
-            std::vector<double> durTriada (24, 0.0);
-            double total = 0.0;
-            for (int m = 0; m < numM; ++m)
-            {
-                const double w = eMaxM > 0.0 && energiaM[(size_t) m] > eMaxM * 1e-3 ? 1.0 : 0.0;
-                durTriada[(size_t) cami[(size_t) m]] += w;
-                total += w;
-            }
-            int ultim = -1;
-            for (int m = numM - 1; m >= 0; --m) if (energiaM[(size_t) m] > eMaxM * 0.01) { ultim = cami[(size_t) m]; break; }
-            int primer = -1;
-            for (int m = 0; m < numM; ++m) if (energiaM[(size_t) m] > eMaxM * 0.01) { primer = cami[(size_t) m]; break; }
-            struct Cand { int to; bool menor; double p; };
-            std::vector<Cand> cands;
-            for (int menor = 0; menor < 2; ++menor)
-                for (int to = 0; to < 12; ++to)
-                {
-                    double prof[12];
-                    for (int j = 0; j < 12; ++j) prof[j] = (menor ? perfilMenor : perfilMajor)[((j - to) % 12 + 12) % 12];
-                    double p = correlacio (gl, prof, 12);
-                    const int triada = (menor ? 12 : 0) + to;
-                    if (total > 0.0) p += 0.45 * durTriada[(size_t) triada] / total;
-                    if (ultim == triada) p += 0.08;
-                    if (primer == triada) p += 0.05;
-                    // la dominant major (V) també apunta a la tònica
-                    if (total > 0.0) p += 0.1 * durTriada[(size_t) ((to + 7) % 12)] / total;
-                    cands.push_back ({ to, menor != 0, p });
-                }
-            std::sort (cands.begin(), cands.end(), [] (const Cand& p, const Cand& q) { return p.p > q.p; });
-            a.to = cands[0].to;
-            a.menor = cands[0].menor;
-            a.toAlternatiu = cands[1].to;
-            a.menorAlternatiu = cands[1].menor;
-            a.seguretatTon = (float) std::clamp ((cands[0].p - cands[1].p) * 6.0 + 0.3, 0.0, 1.0);
-        }
+        // ---- 7. Tonalitat (1.70: a partir dels acords, com un músic; vegeu triaTonalitat) ----
+        for (int j = 0; j < 12; ++j) a.perfilNotes[(size_t) j] = (float) global[(size_t) j];
+        triaTonalitat (a, cami);
         // Es repeteix el Viterbi amb una mica de preferència pels acords de la tonalitat.
         cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0; });
 
@@ -754,7 +1064,7 @@ namespace mibase::lector
             double eMax = -1e9;
             for (int k = 0; k < numCompassos; ++k)
             {
-                Trama s;
+                struct { Croma croma {}; double e = 0.0, eb = 0.0, em = 0.0, ea = 0.0; } s;
                 for (int j = 0; j < 4; ++j)
                 {
                     const auto& pt = perTemps[(size_t) (fase + k * 4 + j)];
@@ -785,20 +1095,20 @@ namespace mibase::lector
             std::vector<std::array<double, estructura::numTrets>> trets ((size_t) numCompassos);
             for (int k = 0; k < numCompassos; ++k)
             {
-                const double t0 = temps[(size_t) (fase + k * 4)], t1 = temps[(size_t) std::min (fase + k * 4 + 4, (int) temps.size() - 1)];
-                const int c0 = std::max (0, (int) std::ceil (t0 * fs / hopO)), c1 = std::min (numO, std::max (c0 + 1, (int) std::ceil (t1 * fs / hopO)));
+                // 1.66: de les sumes de cada temps (les trames dels 4 temps són les mateixes que les del compàs)
                 auto& x = trets[(size_t) k];
-                double flux = 0.0, agut = 0.0, tot = 0.0;
-                for (int c = c0; c < c1; ++c)
+                double sm[11] = {}, nT = 0.0;
+                for (int j = 0; j < 4; ++j)
                 {
-                    for (int j = 0; j < 8; ++j) x[(size_t) j] += timbreTrama[(size_t) c][(size_t) j] / (c1 - c0);
-                    flux += timbreTrama[(size_t) c][8] / (c1 - c0);
-                    agut += timbreTrama[(size_t) c][9];
-                    tot += timbreTrama[(size_t) c][10];
+                    const auto& pt = perTemps[(size_t) (fase + k * 4 + j)];
+                    for (int q = 0; q < 11; ++q) sm[q] += pt.timbre[(size_t) q];
+                    nT += pt.tramesTimbre;
                 }
-                x[8] = std::log (flux + 1.0) * 2.0;
-                x[9] = std::log ((agut + 1e-12) / (tot + 1e-12));
-                x[10] = std::log (tot / (c1 - c0) + 1e-12);
+                nT = std::max (1.0, nT);
+                for (int j = 0; j < 8; ++j) x[(size_t) j] = sm[j] / nT;
+                x[8] = std::log (sm[8] / nT + 1.0) * 2.0;
+                x[9] = std::log ((sm[9] + 1e-12) / (sm[10] + 1e-12));
+                x[10] = std::log (sm[10] / nT + 1e-12);
             }
             a.tretsCompas = trets;
             const auto parts = estructura::calcula (trets);

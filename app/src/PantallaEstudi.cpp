@@ -144,7 +144,7 @@ PantallaEstudi::PantallaEstudi (const juce::File& f, const Projecte& p, juce::Pr
     };
     estat.carpeta = f.getParentDirectory();
     estat.pxPerSegon = ajustos.getDoubleValue ("estudi.zoom", 48.0);
-    estat.altPista = juce::jmax (VistaPistes::alcadaMinima, ajustos.getIntValue ("estudi.altPista", 80));
+    estat.altPista = VistaPistes::alcadaMinima;   // 1.59: sempre al mínim; cada pista es fa més alta arrossegant-ne la vora de sota
     if (! estat.projecte.pistes.empty()) estat.pistaTriada = 0;
     if (auto* t = estat.pista (estat.pistaTriada)) idTriadaAbans = t->id;   // 0.72
     posaAnalitzadorMaster ([this] (bool ambPistes, const mibase::diagnosi::Context& ctx) { return analitzaMaster (ambPistes, ctx); });   // 1.00
@@ -3078,8 +3078,7 @@ void PantallaEstudi::zoomA (double a, double b, int pistaDe, int pistaFins)
     if (b <= a || pistes.getWidth() <= 0) return;
     estat.pxPerSegon = juce::jlimit (2.0, 800000.0, pistes.getWidth() * 0.94 / (b - a));
     estat.iniciVista = juce::jmax (0.0, a - (pistes.getWidth() * 0.03) / estat.pxPerSegon);
-    const int n = juce::jmax (1, pistaFins - pistaDe + 1);
-    estat.altPista = juce::jlimit (VistaPistes::alcadaMinima, 260, (pistes.getHeight() - 8) / n);
+    juce::ignoreUnused (pistaFins);   // 1.59: Z i Maj+Z ja no toquen l'alçada de les pistes
     estat.desplY = 0;
     estat.desplY = juce::jmax (0, estat.yPista (pistaDe));
     actualitzaBarres();

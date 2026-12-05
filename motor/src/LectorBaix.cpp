@@ -214,7 +214,7 @@ namespace mibase::lector
                         const double f0 = yin (&y[(size_t) i0], w, fsN, 35.0, 400.0);
                         if (f0 > 0.0)
                         {
-                            const int m = (int) std::lround (69.0 + 12.0 * std::log2 (f0 / 440.0));
+                            const int m = (int) std::lround (69.0 + 12.0 * std::log2 (f0 / 440.0) - a.afinacio);   // 1.64: amb l'afinació de la cançó
                             if (m >= 23 && m <= 67) nota = m;
                         }
                     }
@@ -283,11 +283,13 @@ namespace mibase::lector
                 const int nota = b[(size_t) c].nota[(size_t) k];
                 const int arrel = (size_t) (c * 2 + (e >= 4 ? 1 : 0)) < arrels.size() ? arrels[(size_t) (c * 2 + (e >= 4 ? 1 : 0))] : -1;
                 if (nota < 0) { f[(size_t) e] = "."; continue; }
-                if (! b[(size_t) c].atac[(size_t) k]) { f[(size_t) e] = "-"; continue; }
+                // 1.44: al principi del compàs, la nota que ve d'abans es diu entre parèntesis («(R)»), no queda amagada
+                if (! b[(size_t) c].atac[(size_t) k] && e > 0) { f[(size_t) e] = "-"; continue; }
                 if (arrel < 0) { f[(size_t) e] = "?"; continue; }
                 static const char* nom[12] = { "R", "b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7" };
                 const int rel = ((nota - arrel) % 12 + 12) % 12;
-                f[(size_t) e] = (rel == 0 && nota - greu >= 12) ? "8" : nom[rel];
+                const std::string t = (rel == 0 && nota - greu >= 12) ? "8" : nom[rel];
+                f[(size_t) e] = b[(size_t) c].atac[(size_t) k] ? t : "(" + t + ")";
             }
             return f;
         };
