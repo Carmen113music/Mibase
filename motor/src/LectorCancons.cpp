@@ -90,6 +90,25 @@ namespace mibase::lector
         constexpr double perfilMajor[12] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
         constexpr double perfilMenor[12] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
 
+        /** 1.71: les arrels que sonen sense tercera (fonamental i quinta, i gairebé res de la tercera): un power chord.
+            Per a aquestes, major i menor queden igualats (decidirà el context) i es marquen al bit de la màscara. */
+        uint16_t igualaSenseTercera (const Croma& cn, double* punts24)
+        {
+            uint16_t mascara = 0;
+            for (int r = 0; r < 12; ++r)
+            {
+                const double base = std::min (cn[(size_t) r], cn[(size_t) ((r + 7) % 12)]);
+                const double tercera = std::max (cn[(size_t) ((r + 3) % 12)], cn[(size_t) ((r + 4) % 12)]);
+                if (base > 0.25 && tercera < 0.4 * base)
+                {
+                    const double v = std::max (punts24[r], punts24[12 + r]);
+                    punts24[r] = punts24[12 + r] = v;
+                    mascara = (uint16_t) (mascara | (1u << r));
+                }
+            }
+            return mascara;
+        }
+
         double correlacio (const double* a, const double* b, int n)
         {
             double ma = 0.0, mb = 0.0;
@@ -351,21 +370,41 @@ namespace mibase::lector
         }
     }
 
-    void triaTonalitat (Analisi& a, const std::vector<int>& cami)
+    void triaTonalitat (Analisi& a, const std::vector<int>& cami, const std::vector<int>* baix)
     {
         const size_t numM = std::min (cami.size(), a.energiaMig.size());
         if (numM == 0) return;
         float eMax = 0.0f;
         for (size_t m = 0; m < numM; ++m) eMax = std::max (eMax, a.energiaMig[m]);
         auto sona = [&] (size_t m) { return a.energiaMig[m] > eMax * 0.01f && cami[m] >= 0; };
+        // 1.71: els power chords (sense tercera) valen per l'arrel: 100 + arrel (ni major ni menor)
+        auto sensa = [&] (size_t m, int q) { return m < a.senseTercera.size() && ((a.senseTercera[m] >> (q % 12)) & 1u); };
+        std::vector<int> ac (numM);
+        for (size_t m = 0; m < numM; ++m) ac[m] = cami[m] >= 0 && sensa (m, cami[m]) ? 100 + cami[m] % 12 : cami[m];
         // els acords seguits (per a les cadències) i els que tanquen frase (cada 4 compassos = 8 mitjos) o la cançó
         std::vector<int> seguits;
-        for (size_t m = 0; m < numM; ++m) if (sona (m) && (seguits.empty() || seguits.back() != cami[m])) seguits.push_back (cami[m]);
+        for (size_t m = 0; m < numM; ++m) if (sona (m) && (seguits.empty() || seguits.back() != ac[m])) seguits.push_back (ac[m]);
         std::vector<int> finsFrase;
-        for (size_t m = 7; m < numM; m += 8) if (sona (m)) finsFrase.push_back (cami[m]);
+        for (size_t m = 7; m < numM; m += 8) if (sona (m)) finsFrase.push_back (ac[m]);
         int ultim = -1, primer = -1;
-        for (size_t m = numM; m-- > 0;) if (sona (m)) { ultim = cami[m]; break; }
-        for (size_t m = 0; m < numM; ++m) if (sona (m)) { primer = cami[m]; break; }
+        for (size_t m = numM; m-- > 0;) if (sona (m)) { ultim = ac[m]; break; }
+        // 1.71: si la cançó s'esvaeix a mitja progressió (el volum baixa mentre els acords continuen canviant), l'últim
+        // acord no és el de repòs: no compta
+        {
+            std::vector<float> es (a.energiaMig.begin(), a.energiaMig.begin() + (long) numM);
+            std::nth_element (es.begin(), es.begin() + (long) es.size() / 2, es.end());
+            const float mitjana = es[es.size() / 2];
+            size_t fi = numM;
+            while (fi > 0 && ! sona (fi - 1)) --fi;
+            if (fi >= 12)
+            {
+                const float eFi = a.energiaMig[fi - 1], eAbans = a.energiaMig[fi - 9];
+                int canvis = 0;
+                for (size_t m = fi - 8; m < fi; ++m) canvis += cami[m] != cami[m - 1];
+                if (eFi < 0.4f * mitjana && eFi < 0.7f * eAbans && canvis >= 2) ultim = -1;
+            }
+        }
+        for (size_t m = 0; m < numM; ++m) if (sona (m)) { primer = ac[m]; break; }
         double gl[12];
         double gs = 0.0;
         for (int j = 0; j < 12; ++j) { gl[j] = a.perfilNotes[(size_t) j]; gs += gl[j]; }
@@ -387,13 +426,23 @@ namespace mibase::lector
             for (int to = 0; to < 12; ++to)
             {
                 const int tonica = (menor ? 12 : 0) + to;
-                auto grauDe = [&] (int q) { return ((q % 12 - to) % 12 + 12) % 12; };
+                auto grauDe = [&] (int q) { return (((q >= 100 ? q - 100 : q % 12) - to) % 12 + 12) % 12; };
+                auto esTonica = [&] (int q) { return q >= 100 ? q - 100 == to : q == tonica; };
                 double fit = 0.0, dur = 0.0, temps = 0.0;
                 for (size_t m = 0; m < numM; ++m)
                 {
                     if (! sona (m)) continue;
-                    fit += encaix (grauDe (cami[m]), cami[m] >= 12, menor != 0);
-                    if (cami[m] == tonica) temps += 1.0;
+                    const int g = grauDe (cami[m]);
+                    if (sensa (m, cami[m]))   // power chord: no diu si és major o menor
+                    {
+                        fit += std::max (encaix (g, false, menor != 0), encaix (g, true, menor != 0));
+                        if (cami[m] % 12 == to) temps += 1.0;
+                    }
+                    else
+                    {
+                        fit += encaix (g, cami[m] >= 12, menor != 0);
+                        if (cami[m] == tonica) temps += 1.0;
+                    }
                     dur += 1.0;
                 }
                 if (dur <= 0.0) continue;
@@ -402,22 +451,29 @@ namespace mibase::lector
                 if (! finsFrase.empty())                         // on reposa: els finals de frase (n'hi ha que acaben al V)
                 {
                     int n = 0;
-                    for (int q : finsFrase) n += q == tonica;
+                    for (int q : finsFrase) n += esTonica (q);
                     p += 0.2 * n / (double) finsFrase.size();
                 }
                 // cadències cap a la tònica: la forta (V→I, V→i) i les suaus (IV→I, bVII→I, iv→i)
                 int forta = 0, suau = 0;
                 for (size_t k = 1; k < seguits.size(); ++k)
                 {
-                    if (seguits[k] != tonica) continue;
+                    if (! esTonica (seguits[k])) continue;
                     const int g = grauDe (seguits[k - 1]);
-                    const bool m2 = seguits[k - 1] >= 12;
+                    const bool m2 = seguits[k - 1] >= 12 && seguits[k - 1] < 100;
                     if (g == 7 && ! m2) ++forta;
                     else if (g == 5 || (g == 10 && ! m2)) ++suau;
                 }
                 p += 0.3 * std::min (1.0, forta / 3.0) + 0.12 * std::min (1.0, suau / 4.0);
-                if (ultim == tonica) p += 0.12;                  // la cançó s'acaba a casa (si el final no s'esvaeix)
-                if (primer == tonica) p += 0.02;                 // començar-hi compta poc (moltes comencen pel vi o el IV)
+                if (baix != nullptr && ! baix->empty())   // 1.71: el baix als finals de frase (quan és clar)
+                {
+                    int n = 0, total = 0;
+                    for (size_t m = 7; m < numM && m < baix->size(); m += 8)
+                        if ((*baix)[m] >= 0) { ++total; n += (*baix)[m] == to; }
+                    if (total > 0) p += 0.15 * n / (double) total;
+                }
+                if (ultim >= 0 && esTonica (ultim)) p += 0.12;                  // la cançó s'acaba a casa (si el final no s'esvaeix)
+                if (primer >= 0 && esTonica (primer)) p += 0.02;                 // començar-hi compta poc (moltes comencen pel vi o el IV)
                 if (gs > 0.0)
                 {
                     double prof[12];
@@ -452,7 +508,7 @@ namespace mibase::lector
             }
             return e;
         });
-        triaTonalitat (a, cami);   // 1.70: amb els acords millorats
+        triaTonalitat (a, cami, &baixPerMig);   // 1.70: amb els acords millorats (i 1.71: el baix)
         construeixAcords (a, cami, &baixPerMig);
         grausSeccions (a);
     }
@@ -521,6 +577,7 @@ namespace mibase::lector
         if (! a.correcte || a.puntsMig.empty() || perTemps.empty()) return;
         const size_t f0 = (size_t) temps1 (a);
         const auto pl = plantilles();
+        if (a.senseTercera.size() < a.puntsMig.size()) a.senseTercera.resize (a.puntsMig.size(), 0);
         for (size_t m = 0; m < a.puntsMig.size(); ++m)
         {
             const size_t i0 = f0 + m * 2;
@@ -534,15 +591,22 @@ namespace mibase::lector
             const double nn = norma (c);
             if (nn <= 0.0) continue;
             for (auto& v : c) v /= nn;
+            double nous[24];
             for (int q = 0; q < 24; ++q)
             {
                 double dot = 0.0;
                 for (int j = 0; j < 12; ++j) dot += c[(size_t) j] * pl[(size_t) q][(size_t) j];
-                auto& p = a.puntsMig[m][(size_t) q];
-                p = (float) (0.75 * dot + 0.25 * p);
+                nous[q] = 0.75 * dot + 0.25 * a.puntsMig[m][(size_t) q];
             }
+            // 1.71: les guitarres sense tercera (power chords): major i menor igualats, decideix el context
+            const auto mascara = igualaSenseTercera (c, nous);
+            if (m < a.senseTercera.size()) a.senseTercera[m] = mascara;
+            for (int q = 0; q < 24; ++q) a.puntsMig[m][(size_t) q] = (float) nous[q];
         }
+        // primer la tonalitat (amb els power chords neutres), després els acords amb la tonalitat, i la tonalitat un altre cop
         auto cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0; });
+        triaTonalitat (a, cami);
+        cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0; });
         triaTonalitat (a, cami);   // 1.70
         construeixAcords (a, cami);
         grausSeccions (a);
@@ -946,6 +1010,7 @@ namespace mibase::lector
         const auto pl = plantilles();
         const int numM = numCompassos * 2;
         std::vector<std::array<double, 24>> punt ((size_t) numM);
+        std::vector<uint16_t> sensa ((size_t) numM, 0);
         std::vector<double> energiaM ((size_t) numM, 0.0);
         Croma global {};
         for (int m = 0; m < numM; ++m)
@@ -969,8 +1034,10 @@ namespace mibase::lector
                 if (bMax > 0.0) dot += 0.06 * b[(size_t) (q % 12)] / bMax;   // 1.62: el baix ajuda però no mana (abans 0,12)
                 punt[(size_t) m][(size_t) q] = dot;
             }
+            sensa[(size_t) m] = igualaSenseTercera (cn, punt[(size_t) m].data());   // 1.71
         }
         const double eMaxM = *std::max_element (energiaM.begin(), energiaM.end());
+        a.senseTercera = sensa;
         a.puntsMig.resize ((size_t) numM);
         a.energiaMig.resize ((size_t) numM);
         for (int m = 0; m < numM; ++m)

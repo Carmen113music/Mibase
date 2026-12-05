@@ -692,6 +692,11 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.71.0** — **Acords i tonalitat més fiables** (sense canvis a la pantalla). Els **power chords** (fonamental i quinta,
+  sense tercera, molt habituals al rock) ja no es fan major o menor a l'atzar: decideix la tonalitat de la cançó, i no
+  compten ni a favor ni en contra de major o menor a l'hora de trobar-la. Si la cançó **s'esvaeix** a mitja progressió,
+  l'últim acord ja no compta com a acord de repòs. La nota del **baix als finals de frase** també ajuda a trobar la
+  tonalitat. Cal tornar a analitzar les cançons.
 - **1.70.0** — **Tonalitat com un músic**. El Lector ara decideix la tonalitat sobretot pels acords: quins hi caben
   (diatònics, manllevats com el bVII o el bVI, o de fora), on reposa la música (els finals de frase), les cadències que hi
   van (V→I, IV→I, bVII→I) i l'últim acord; les notes que sonen només ajuden. El primer acord gairebé no compta (moltes
