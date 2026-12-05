@@ -328,6 +328,7 @@ namespace mibase::mix
             if (in == "sinte:lead") { r.instrument = Instrument::Sinte; r.confianca = Confianca::Alta; return r; }
             if (in == "sinte:atmos") { r.instrument = Instrument::Pad; r.confianca = Confianca::Alta; return r; }
             if (in == "sinte:vintage" || in == "sinte:neo") { r.instrument = Instrument::Sinte; r.confianca = Confianca::Mitjana; return r; }
+            if (in == "sinte:vocal") { r.instrument = Instrument::Veu; r.confianca = Confianca::Mitjana; r.perque = "és el Vocal Melody (una veu que taral·leja)"; return r; }   // 1.55
             if (in == "intern:piano") { r.instrument = Instrument::Piano; r.confianca = Confianca::Alta; return r; }
             if (gm::RefSf2 ref; gm::llegeixRef (in, ref))
             {
