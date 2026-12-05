@@ -336,6 +336,7 @@ namespace mibase
             el que sona són els clips de la pista (el «comp»), que són finestres d'aquestes preses al mateix lloc. */
         std::vector<Clip> takes;
         bool takesObertes = true;                  // les subpistes es veuen (desplegades)
+        float alcada = 1.0f;                       // 1.59: alçada a la taula, en vegades l'alçada base (1 = la mínima)
     };
 
     /** 0.20: és una pista de notes MIDI (instrument o bateria). */
