@@ -692,6 +692,11 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.73.0** — **Lector: menys acords inventats**. Les parts que es repeteixen (totes les estrofes, totes les tornades)
+  es corregeixen entre elles: el que sona a totes les vegades es queda i el soroll d'una sola vegada es perd. Un mig
+  compàs estrany entre dos d'iguals (C C G C, una nota de pas) ja no fa un acord nou si no és molt clar; canviar d'acord a
+  mig compàs costa més; i els acords de la tonalitat (i els manllevats habituals) tenen preferència: els de fora només
+  surten si sonen clars. Cal tornar a analitzar les cançons.
 - **1.72.0** — **Creador: acords amb sentit**. Ja no copia les progressions tal com les ha llegit el Lector (amb errors):
   tria entre progressions conegudes (I V vi IV, vi IV I V, i bVI bIII bVII...) i les que ha après de la biblioteca si són
   netes i surten a més d'una cançó. Mai fa servir el mateix acord en major i en menor a la mateixa cançó. Les parts es

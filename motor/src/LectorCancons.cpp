@@ -215,7 +215,7 @@ namespace mibase::lector
                 for (int q = 0; q < 24; ++q)
                 {
                     // 1.62: a mig compàs costa més canviar (els acords solen canviar a l'u)
-                    const double queda = v[(size_t) m - 1][(size_t) q], salta = v[(size_t) m - 1][(size_t) qMillor] - (m % 2 == 1 ? canvi * 1.6 : canvi);
+                    const double queda = v[(size_t) m - 1][(size_t) q], salta = v[(size_t) m - 1][(size_t) qMillor] - (m % 2 == 1 ? canvi * 2.2 : canvi);   // 1.73: abans ×1,6
                     v[(size_t) m][(size_t) q] = std::max (queda, salta) + punt[(size_t) m][(size_t) q] + extra (m, q);
                     d[(size_t) m][(size_t) q] = queda >= salta ? q : qMillor;
                 }
@@ -223,7 +223,62 @@ namespace mibase::lector
             int q = 0;
             for (int k = 1; k < 24; ++k) if (v[(size_t) numM - 1][(size_t) k] > v[(size_t) numM - 1][(size_t) q]) q = k;
             for (int m = numM - 1; m >= 0; --m) { cami[(size_t) m] = q; q = d[(size_t) m][(size_t) q]; }
+            // 1.73: les «illes» (un mig compàs diferent entre dos d'iguals: C C G C) només es queden si estan molt clares
+            for (int m = 1; m + 1 < numM; ++m)
+            {
+                const int x = cami[(size_t) m - 1];
+                if (cami[(size_t) m + 1] == x && cami[(size_t) m] != x
+                    && punt[(size_t) m][(size_t) cami[(size_t) m]] - punt[(size_t) m][(size_t) x] < 0.2f) cami[(size_t) m] = x;
+            }
             return cami;
+        }
+
+        /** 1.73: preferència pels acords que caben a la tonalitat: els diatònics, i una mica els manllevats habituals
+            (bVII, bVI, bIII, iv en major; V i IV majors en menor). Els altres han de sonar clars per sortir. */
+        double bonusTon (int q, const Analisi& a)
+        {
+            if (diatonic (q % 12, q >= 12, a.to, a.menor)) return 0.03;
+            const int g = ((q % 12 - a.to) % 12 + 12) % 12;
+            const bool m = q >= 12;
+            if (! a.menor) return (! m && (g == 10 || g == 8 || g == 3)) || (m && g == 5) ? 0.012 : 0.0;
+            return (! m && (g == 7 || g == 5)) ? 0.012 : 0.0;
+        }
+
+        /** 1.73: les parts que es repeteixen (la mateixa lletra) fan els mateixos acords: cada mig compàs es reforça amb
+            la mitjana dels mateixos llocs de les altres vegades (el soroll d'una vegada es perd, el que hi és sempre queda). */
+        void reforcaRepeticions (Analisi& a)
+        {
+            if (a.seccions.size() < 2 || a.puntsMig.empty()) return;
+            std::map<char, std::vector<const Seccio*>> grups;
+            for (auto& sc : a.seccions) grups[sc.lletra].push_back (&sc);
+            const auto orig = a.puntsMig;
+            const size_t n = orig.size();
+            for (auto& [ll, g] : grups)
+            {
+                if (g.size() < 2) continue;
+                int L = 1 << 30;
+                for (auto* sc : g) L = std::min (L, sc->compasFi - sc->compasIni);
+                for (int off = 0; off < 2 * L; ++off)
+                {
+                    std::array<double, 24> mitjana {};
+                    double pes = 0.0;
+                    for (auto* sc : g)
+                    {
+                        const size_t m = (size_t) (sc->compasIni * 2 + off);
+                        if (m >= n) continue;
+                        const double e = m < a.energiaMig.size() ? std::sqrt (std::max (0.0f, a.energiaMig[m])) : 1.0;
+                        for (int q = 0; q < 24; ++q) mitjana[(size_t) q] += e * orig[m][(size_t) q];
+                        pes += e;
+                    }
+                    if (pes <= 0.0) continue;
+                    for (auto* sc : g)
+                    {
+                        const size_t m = (size_t) (sc->compasIni * 2 + off);
+                        if (m >= n) continue;
+                        for (int q = 0; q < 24; ++q) a.puntsMig[m][(size_t) q] = (float) (0.35 * orig[m][(size_t) q] + 0.65 * mitjana[(size_t) q] / pes);
+                    }
+                }
+            }
         }
     }
 
@@ -497,7 +552,7 @@ namespace mibase::lector
         if (! a.correcte || a.puntsMig.empty()) return;
         auto cami = viterbiAcords (a.puntsMig, [&] (int m, int q)
         {
-            double e = diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0;
+            double e = bonusTon (q, a);
             if ((size_t) m < baixPerMig.size() && baixPerMig[(size_t) m] >= 0)
             {
                 const int rel = ((baixPerMig[(size_t) m] - q % 12) % 12 + 12) % 12;
@@ -603,10 +658,11 @@ namespace mibase::lector
             if (m < a.senseTercera.size()) a.senseTercera[m] = mascara;
             for (int q = 0; q < 24; ++q) a.puntsMig[m][(size_t) q] = (float) nous[q];
         }
+        reforcaRepeticions (a);   // 1.73
         // primer la tonalitat (amb els power chords neutres), després els acords amb la tonalitat, i la tonalitat un altre cop
-        auto cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0; });
+        auto cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return bonusTon (q, a); });
         triaTonalitat (a, cami);
-        cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0; });
+        cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return bonusTon (q, a); });
         triaTonalitat (a, cami);   // 1.70
         construeixAcords (a, cami);
         grausSeccions (a);
@@ -1052,7 +1108,7 @@ namespace mibase::lector
         for (int j = 0; j < 12; ++j) a.perfilNotes[(size_t) j] = (float) global[(size_t) j];
         triaTonalitat (a, cami);
         // Es repeteix el Viterbi amb una mica de preferència pels acords de la tonalitat.
-        cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return diatonic (q % 12, q >= 12, a.to, a.menor) ? 0.015 : 0.0; });
+        cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return bonusTon (q, a); });
 
         // ---- 8. Acords (ajuntant els iguals seguits; els mitjos compassos en silenci no en tenen) ----
         construeixAcords (a, cami);
@@ -1127,7 +1183,13 @@ namespace mibase::lector
             }
         }
 
-        // ---- 11. La progressió de cada part ----
+        // ---- 11. La progressió de cada part (1.73: abans, les parts repetides es reforcen entre elles) ----
+        if (a.seccions.size() >= 2)
+        {
+            reforcaRepeticions (a);
+            cami = viterbiAcords (a.puntsMig, [&] (int, int q) { return bonusTon (q, a); });
+            construeixAcords (a, cami);
+        }
         grausSeccions (a);
 
         avanca (1.0f);
