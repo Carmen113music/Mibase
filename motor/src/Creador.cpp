@@ -444,48 +444,189 @@ namespace mibase::creador
         }
     }
 
+    namespace
+    {
+        // 1.72: progressions conegudes (pop, rock, indie...), per graus. El Creador tria entre aquestes i les que ha après
+        // de la biblioteca (només si són netes i surten a més d'una cançó), en comptes de copiar el que hagi llegit el Lector.
+        const std::vector<std::string>& vocabulari (bool menor)
+        {
+            static const std::vector<std::string> mj = {
+                "I V vi IV", "vi IV I V", "I vi IV V", "I IV V IV", "I IV vi V", "I V IV V", "I IV V", "I bVII IV I",
+                "I IV I V", "IV I V vi", "IV V vi", "ii V I", "vi V IV V", "IV I V", "I V vi iii IV I IV V", "I bVII IV",
+                "IV V", "vi IV", "ii IV V", "IV vi V", "I iii IV", "I V", "I IV", "vi ii V I", "I bVI bVII I", "IV V I vi",
+                "vi IV V", "I V vi V", "IV I", "ii vi IV V" };
+            static const std::vector<std::string> mn = {
+                "i bVI bIII bVII", "i bVII bVI bVII", "i bVII bVI V", "i iv bVII bIII", "i bVI bVII", "i iv v", "i iv V",
+                "i bIII bVII iv", "i bVII", "i iv", "bVI bVII i", "i bVI iv V", "iv bVI V", "bVI bIII bVII i", "i bVII iv i",
+                "i v bVI bVII", "bIII bVII iv i", "bVI bVII", "iv V", "i bIII iv bVI", "bVI V", "iv bVII i", "i bVI bVII bVI" };
+            return menor ? mn : mj;
+        }
+
+        std::vector<std::string> separaGraus (const std::string& t)
+        {
+            std::vector<std::string> v;
+            size_t a = 0;
+            while (a < t.size())
+            {
+                size_t e = t.find (' ', a);
+                if (e == std::string::npos) e = t.size();
+                if (e > a) v.push_back (t.substr (a, e - a));
+                a = e + 1;
+            }
+            return v;
+        }
+        std::string uneixGraus (const std::vector<std::string>& v)
+        {
+            std::string g;
+            for (auto& x : v) { if (! g.empty()) g += " "; g += x; }
+            return g;
+        }
+
+        /** Grau en semitons (respecte de la tònica) i si és menor; -1 si no s'entén. */
+        std::pair<int, bool> grauNum (const std::string& g)
+        {
+            int a = 0;
+            bool m = false;
+            if (! arrelDeGrau (g, 0, a, m)) return { -1, false };
+            return { a, m };
+        }
+
+        /** Una progressió neta: de 2 a 8 acords que s'entenen, que caben a la tonalitat (diatònics o manllevats
+            habituals) i sense el mateix acord en major i en menor. */
+        bool neta (const std::vector<std::string>& v, bool menor)
+        {
+            if (v.size() < 2 || v.size() > 8) return false;
+            static const std::set<std::pair<int, bool>> okMj = { { 0, false }, { 2, true }, { 4, true }, { 5, false }, { 7, false }, { 9, true },
+                                                                { 10, false }, { 8, false }, { 3, false }, { 5, true } };
+            static const std::set<std::pair<int, bool>> okMn = { { 0, true }, { 5, true }, { 7, true }, { 7, false }, { 3, false }, { 8, false },
+                                                                { 10, false }, { 5, false } };
+            std::map<int, bool> vist;
+            bool diferents = false;
+            for (auto& g : v)
+            {
+                const auto q = grauNum (g);
+                if (q.first < 0 || ! (menor ? okMn : okMj).count (q)) return false;
+                if (auto it = vist.find (q.first); it != vist.end() && it->second != q.second) return false;
+                vist[q.first] = q.second;
+                if (g != v[0]) diferents = true;
+            }
+            return diferents;
+        }
+
+        /** Els acords (grau, menor) que ja fan servir les altres parts de la cançó. */
+        std::map<int, bool> acordsDeLaCanco (const Proposta& r, const std::string& excepte)
+        {
+            std::map<int, bool> m;
+            for (auto& pt : r.parts)
+                if (pt.nom != excepte)
+                    for (auto& g : pt.graus) if (const auto q = grauNum (g); q.first >= 0) m.emplace (q.first, q.second);
+            return m;
+        }
+
+        const std::vector<std::string>* grausDe (const Proposta& r, const std::string& nom)
+        {
+            for (auto& pt : r.parts) if (pt.nom == nom && ! pt.graus.empty()) return &pt.graus;
+            return nullptr;
+        }
+
+        int comuns (const std::vector<std::string>& x, const std::vector<std::string>& y)
+        {
+            std::set<std::string> a (x.begin(), x.end());
+            int n = 0;
+            for (auto& g : std::set<std::string> (y.begin(), y.end())) n += (int) a.count (g);
+            return n;
+        }
+    }
+
     void dauAcords (Proposta& r, size_t part, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar)
     {
         if (part >= r.parts.size()) return;
         auto& pt = r.parts[part];
         const auto w = pesos (b, p);
-        // les progressions d'aquesta part a les cançons del mateix mode (major / menor); si no n'hi ha, de qualsevol part
-        for (int intent = 0; intent < 2; ++intent)
+        const auto& nom = pt.nom;
+        // Les parts que acompanyen (intro, final, interludi, solo): sovint fan els acords de l'estrofa o de la tornada
+        if (nom == "Intro" || nom == "Final" || nom == "Interludi" || nom == "Solo")
         {
-            std::map<std::string, double> m;
-            for (size_t i = 0; i < w.size(); ++i)
+            const auto* font = grausDe (r, nom == "Intro" || nom == "Solo" ? "Estrofa" : "Tornada");
+            if (font == nullptr) font = grausDe (r, nom == "Intro" || nom == "Solo" ? "Tornada" : "Estrofa");
+            if (font != nullptr && std::uniform_real_distribution<double> (0.0, 1.0) (atzar) < 0.7)
             {
-                const auto& f = b.cancons[i];
-                if (w[i] <= 0.0 || f.menor != r.menor) continue;
-                std::set<std::string> vistes;
-                for (auto& s : f.seccions)
-                {
-                    if (s.graus.empty() || (intent == 0 && s.nom != pt.nom)) continue;
-                    std::string g;
-                    for (auto& x : s.graus) { if (! g.empty()) g += " "; g += x; }
-                    if (vistes.insert (g).second) m[g] += w[i];
-                }
-            }
-            std::vector<std::pair<std::string, double>> v;
-            for (auto& [g, x] : m)
-            {
-                const double pf = factorPref (preferencia (b, p, "Progressi\xC3\xB3|" + pt.nom + "|" + g));
-                if (pf > 0.0) v.push_back ({ g, x * pf });
-            }
-            if (auto* x = triaAmbPes (v, atzar))
-            {
-                pt.graus.clear();
-                size_t a = 0;
-                while (a < x->size())
-                {
-                    size_t e = x->find (' ', a);
-                    if (e == std::string::npos) e = x->size();
-                    if (e > a) pt.graus.push_back (x->substr (a, e - a));
-                    a = e + 1;
-                }
-                break;
+                pt.graus = *font;
+                reescriuAcords (r);
+                return;
             }
         }
+        // 1. el que ha après: els cicles nets de les parts de la biblioteca (del mateix mode), quantes cançons els fan
+        std::map<std::string, double> apres;
+        std::map<std::string, int> quantes;
+        double totalApres = 0.0;
+        for (size_t i = 0; i < w.size(); ++i)
+        {
+            const auto& f = b.cancons[i];
+            if (w[i] <= 0.0 || f.menor != r.menor) continue;
+            std::set<std::string> vistes;
+            for (auto& s : f.seccions)
+            {
+                if (s.graus.empty()) continue;
+                auto cicle = s.graus;
+                cicle.resize (cancons::cicleAcords (s.graus).first);
+                if (! neta (cicle, r.menor)) continue;
+                const auto g = uneixGraus (cicle);
+                if (! vistes.insert (g + "|" + s.nom).second) continue;
+                const double x = w[i] * (s.nom == nom ? 1.0 : 0.3);
+                apres[g] += x;
+                totalApres += x;
+                ++quantes[g];
+            }
+        }
+        // 2. els candidats: el vocabulari i el que ha après (si surt a més d'una cançó)
+        std::map<std::string, double> cands;
+        for (auto& g : vocabulari (r.menor)) cands[g] = 1.0;
+        for (auto& [g, x] : apres)
+            if (cands.count (g) || quantes[g] >= 2) cands[g] += totalApres > 0.0 ? 8.0 * x / totalApres * (double) cands.size() / 10.0 : 0.0;
+        // 3. el paper de cada part i la coherència amb la resta de la cançó
+        const auto altres = acordsDeLaCanco (r, nom);
+        const auto* estrofa = nom != "Estrofa" ? grausDe (r, "Estrofa") : nullptr;
+        const auto* tornada = nom != "Tornada" ? grausDe (r, "Tornada") : nullptr;
+        std::vector<std::pair<std::string, double>> v;
+        std::vector<std::pair<std::string, double>> sensePaper;   // si cap no encaixa amb la resta
+        for (auto& [g, x0] : cands)
+        {
+            const auto gs = separaGraus (g);
+            if (! neta (gs, r.menor)) continue;
+            double x = x0;
+            bool xoca = false;   // el mateix acord en major i en menor que una altra part: no
+            for (auto& gr : gs)
+                if (const auto q = grauNum (gr); q.first >= 0)
+                    if (auto it = altres.find (q.first); it != altres.end() && it->second != q.second) xoca = true;
+            const bool tonica = grauNum (gs.front()).first == 0;
+            const int darrer = grauNum (gs.back()).first;
+            if (nom == "Estrofa") x *= tonica ? 1.6 : 1.0;
+            else if (nom == "Tornada")
+            {
+                if (estrofa != nullptr) x *= comuns (gs, *estrofa) >= 2 ? (gs == *estrofa ? 0.3 : 2.0) : 0.5;
+                const int g0 = grauNum (gs.front()).first;
+                if (g0 == 0 || g0 == 5 || g0 == 9 || g0 == 8) x *= 1.3;
+            }
+            else if (nom == "Pont")   // prepara la tornada: acaba en tensió (V, IV, bVII, ii), no comença a la tònica
+            {
+                if (darrer == 7 || darrer == 5 || darrer == 10 || darrer == 2) x *= 2.0;
+                if (tonica) x *= 0.5;
+                if ((estrofa && gs == *estrofa) || (tornada && gs == *tornada)) x *= 0.2;
+            }
+            else if (nom == "C")      // contrasta: no comença a la tònica i comparteix poc amb la tornada
+            {
+                if (tonica) x *= 0.5;
+                if (tornada != nullptr && comuns (gs, *tornada) <= 2) x *= 1.5;
+                if ((estrofa && gs == *estrofa) || (tornada && gs == *tornada)) x *= 0.2;
+            }
+            const double pf = factorPref (preferencia (b, p, "Progressi\xC3\xB3|" + nom + "|" + g));
+            if (pf <= 0.0) continue;
+            x *= pf;
+            (xoca ? sensePaper : v).push_back ({ g, x });
+        }
+        if (v.empty()) v = sensePaper;
+        if (auto* x = triaAmbPes (v, atzar)) pt.graus = separaGraus (*x);
         if (pt.graus.empty()) pt.graus = r.menor ? std::vector<std::string> { "i", "bVI", "bIII", "bVII" } : std::vector<std::string> { "I", "V", "vi", "IV" };
         reescriuAcords (r);
     }
@@ -512,15 +653,22 @@ namespace mibase::creador
         if (! r.cadenatTempo) tornaTempo (r, b, p);
         if (! r.cadenatTon) dauTonalitat (r, b, p, atzar);
         if (! r.cadenatEstructura || r.parts.empty()) dauEstructura (r, b, p, atzar);
-        // una progressió per nom de part (les parts amb el mateix nom fan els mateixos acords)
-        std::map<std::string, std::vector<std::string>> fetes;
-        for (size_t i = 0; i < r.parts.size(); ++i)
+        // una progressió per nom de part (les parts amb el mateix nom fan els mateixos acords). 1.72: per ordre de paper
+        // (primer l'estrofa, després la tornada, el pont, la C i la resta), perquè cada una es triï pensant en les altres
+        std::vector<std::string> noms;
+        for (auto& pt : r.parts) if (std::find (noms.begin(), noms.end(), pt.nom) == noms.end()) noms.push_back (pt.nom);
+        auto ordre = [] (const std::string& n) { return n == "Estrofa" ? 0 : n == "Tornada" ? 1 : n == "Pont" ? 2 : n == "C" ? 3 : 4; };
+        std::stable_sort (noms.begin(), noms.end(), [&] (const std::string& x, const std::string& y) { return ordre (x) < ordre (y); });
+        for (auto& pt : r.parts) if (! (pt.cadenat && ! pt.graus.empty())) pt.graus.clear();   // es tornen a triar totes
+        for (auto& n : noms)
         {
-            auto& pt = r.parts[i];
-            if (pt.cadenat && ! pt.graus.empty()) { fetes.emplace (pt.nom, pt.graus); continue; }
-            if (auto it = fetes.find (pt.nom); it != fetes.end()) { pt.graus = it->second; continue; }
-            dauAcords (r, i, b, p, atzar);
-            fetes[pt.nom] = r.parts[i].graus;
+            size_t i = r.parts.size();
+            for (size_t k = 0; k < r.parts.size(); ++k) if (r.parts[k].nom == n) { i = k; break; }
+            if (i == r.parts.size()) continue;
+            std::vector<std::string> g;
+            for (auto& q : r.parts) if (q.nom == n && q.cadenat && ! q.graus.empty()) g = q.graus;
+            if (g.empty()) { dauAcords (r, i, b, p, atzar); g = r.parts[i].graus; }
+            for (auto& q : r.parts) if (q.nom == n) q.graus = g;
         }
         reescriuAcords (r);
         // 1.60: un sol groove per a tota la cançó (amb cadenat, es queda) i la intensitat de cada part

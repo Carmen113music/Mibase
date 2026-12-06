@@ -692,6 +692,12 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.72.0** — **Creador: acords amb sentit**. Ja no copia les progressions tal com les ha llegit el Lector (amb errors):
+  tria entre progressions conegudes (I V vi IV, vi IV I V, i bVI bIII bVII...) i les que ha après de la biblioteca si són
+  netes i surten a més d'una cançó. Mai fa servir el mateix acord en major i en menor a la mateixa cançó. Les parts es
+  lliguen: la tornada comparteix acords amb l'estrofa, el pont acaba en tensió per anar a la tornada, la C contrasta, i la
+  intro i el final solen fer els de l'estrofa o la tornada. **Estructura**: arrossegant el límit entre dues parts, una
+  s'allarga i l'altra s'escurça (com al Lector).
 - **1.71.0** — **Acords i tonalitat més fiables** (sense canvis a la pantalla). Els **power chords** (fonamental i quinta,
   sense tercera, molt habituals al rock) ja no es fan major o menor a l'atzar: decideix la tonalitat de la cançó, i no
   compten ni a favor ni en contra de major o menor a l'hora de trobar-la. Si la cançó **s'esvaeix** a mitja progressió,

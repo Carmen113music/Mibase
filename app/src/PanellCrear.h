@@ -169,7 +169,7 @@ public:
         g.drawText ("TONALITAT"_ca, zTon.withY (zTon.getY() - 16).withHeight (14), juce::Justification::centredLeft);
         g.drawText ("TEMPO ("_ca + juce::String (juce::roundToInt (proposta.bpmMin)) + "\xe2\x80\x93"_ca + juce::String (juce::roundToInt (proposta.bpmMax)) + ")",
                     zTempoProp.withY (zTempoProp.getY() - 16).withHeight (14), juce::Justification::centredLeft);
-        g.drawText ("ESTRUCTURA (" + juce::String (compassosTotals()) + " COMPASSOS) \xc2\xb7 CLIC A UNA PART PER CANVIAR-LA"_ca, zTitolEstructura, juce::Justification::centredLeft, true);
+        g.drawText ("ESTRUCTURA (" + juce::String (compassosTotals()) + " COMPASSOS) \xc2\xb7 CLIC A UNA PART PER CANVIAR-LA \xc2\xb7 ARROSSEGA ELS L\xc3\x8dMITS"_ca, zTitolEstructura, juce::Justification::centredLeft, true);
         // els blocs de l'estructura
         for (size_t i = 0; i < blocs.size() && i < proposta.parts.size(); ++i)
         {
@@ -351,8 +351,35 @@ public:
         }
     }
 
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        arrossegat = false;
+        voraArr = e.mods.isPopupMenu() ? -1 : voraA (e.getPosition());
+        if (voraArr >= 0)
+        {
+            xArr = e.x;
+            cEsq0 = proposta.parts[(size_t) voraArr].compassos;
+            cDre0 = proposta.parts[(size_t) voraArr + 1].compassos;
+        }
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (voraArr < 0 || (size_t) voraArr + 1 >= proposta.parts.size() || zEstructura.getWidth() <= 0) return;
+        const double perCompas = (double) zEstructura.getWidth() / (double) std::max (1, compassosTotals());
+        const int d = (int) std::lround ((e.x - xArr) / perCompas);
+        const int esq = juce::jlimit (1, cEsq0 + cDre0 - 1, cEsq0 + d);
+        if (esq == proposta.parts[(size_t) voraArr].compassos) return;
+        if (! arrossegat) atura();
+        arrossegat = true;
+        proposta.parts[(size_t) voraArr].compassos = esq;
+        proposta.parts[(size_t) voraArr + 1].compassos = cEsq0 + cDre0 - esq;
+        refesBlocs();
+        repaint();
+    }
+
     void mouseMove (const juce::MouseEvent& e) override
     {
+        if (voraA (e.getPosition()) >= 0) { setMouseCursor (juce::MouseCursor::LeftRightResizeCursor); return; }
         int s = -1;
         for (size_t i = 0; i < blocs.size(); ++i) if (blocs[i].contains (e.getPosition())) s = (int) i;
         if (s != blocSobre) { blocSobre = s; repaint (zEstructura); }
@@ -366,6 +393,13 @@ public:
     void mouseExit (const juce::MouseEvent&) override { if (blocSobre >= 0) { blocSobre = -1; repaint (zEstructura); } }
     void mouseUp (const juce::MouseEvent& e) override
     {
+        if (voraArr >= 0)   // 1.72: s'ha acabat d'arrossegar un límit
+        {
+            const bool fet = arrossegat;
+            voraArr = -1;
+            arrossegat = false;
+            if (fet) { refesFiles(); repaint(); return; }
+        }
         for (auto& za : zonesAcord)
             if (za.z.contains (e.getPosition())) { menuAcord (za.part, za.j); return; }
         for (auto& zi : zonesIntensitat)
@@ -782,6 +816,15 @@ private:
     std::vector<FilaAcords> filesAcords;
     std::vector<juce::Rectangle<int>> blocs;
     int blocSobre = -1;
+    // 1.72: arrossegar el límit entre dues parts (la de l'esquerra creix i la de la dreta s'escurça, o al revés)
+    int voraArr = -1, xArr = 0, cEsq0 = 0, cDre0 = 0;
+    bool arrossegat = false;
+    int voraA (juce::Point<int> pt) const
+    {
+        if (! zEstructura.contains (pt)) return -1;
+        for (size_t i = 0; i + 1 < blocs.size(); ++i) if (std::abs (pt.x - blocs[i].getRight()) <= 4) return (int) i;
+        return -1;
+    }
     bool sobreAcord = false;
     int sonant = -2;                      // 1.57: -2 = res; -1 = tota la proposta; si no, la part
     juce::uint32 fins = 0;
