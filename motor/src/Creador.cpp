@@ -549,6 +549,7 @@ namespace mibase::creador
         {
             const auto* font = grausDe (r, nom == "Intro" || nom == "Solo" ? "Estrofa" : "Tornada");
             if (font == nullptr) font = grausDe (r, nom == "Intro" || nom == "Solo" ? "Tornada" : "Estrofa");
+            if (font != nullptr && font->back() == font->front()) font = nullptr;   // 1.74: s'enganxaria amb la part del costat
             if (font != nullptr && std::uniform_real_distribution<double> (0.0, 1.0) (atzar) < 0.7)
             {
                 pt.graus = *font;
@@ -619,6 +620,13 @@ namespace mibase::creador
                 if (tonica) x *= 0.5;
                 if (tornada != nullptr && comuns (gs, *tornada) <= 2) x *= 1.5;
                 if ((estrofa && gs == *estrofa) || (tornada && gs == *tornada)) x *= 0.2;
+            }
+            // 1.74: que l'últim acord d'una part no sigui el mateix amb què comença la següent (i al revés)
+            for (size_t k = 0; k < r.parts.size(); ++k)
+            {
+                if (r.parts[k].nom != nom) continue;
+                if (k > 0 && r.parts[k - 1].nom != nom && ! r.parts[k - 1].graus.empty() && r.parts[k - 1].graus.back() == gs.front()) x *= 0.25;
+                if (k + 1 < r.parts.size() && r.parts[k + 1].nom != nom && ! r.parts[k + 1].graus.empty() && r.parts[k + 1].graus.front() == gs.back()) x *= 0.25;
             }
             const double pf = factorPref (preferencia (b, p, "Progressi\xC3\xB3|" + nom + "|" + g));
             if (pf <= 0.0) continue;

@@ -141,6 +141,9 @@ namespace mibase::lector
         bVII→I) i, poc, quines notes sonen més. «cami»: l'acord de cada mig compàs (0..11 majors, 12..23 menors). */
     void triaTonalitat (Analisi& a, const std::vector<int>& cami, const std::vector<int>* baixPerMig = nullptr);
 
+    /** 1.74: torna a fer la progressió (graus) de cada part a partir dels acords. */
+    void calculaGrausSeccions (Analisi& a);
+
     /** 1.66: quin dels temps és l'u del primer compàs. */
     int temps1 (const Analisi& a);
 

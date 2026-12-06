@@ -1156,6 +1156,8 @@ public:
             for (auto& a : f->acords)
             {
                 if (a.compas + a.durada <= s.compasIni + 1e-6 || a.compas >= s.compasFi - 1e-6) continue;
+                // 1.74: l'acord que ve de la part d'abans i hi entra menys d'un compàs és d'aquella part, no d'aquesta
+                if (a.compas < s.compasIni - 1e-6 && a.compas + a.durada < s.compasIni + 1.0 - 1e-6) continue;
                 const auto n = mibase::cancons::nomAcord (*f, a);
                 if (n == darrer) continue;
                 darrer = n;

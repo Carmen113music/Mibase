@@ -692,6 +692,9 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.74.0** — **L'últim acord d'una part i el primer de la següent**. Al Creador, una part gairebé mai comença amb el
+  mateix acord amb què s'acaba la d'abans (sonava enganxat). Al Lector, l'acord que ve de la part d'abans i només s'hi
+  allarga una mica (menys d'un compàs) ja no surt com a primer acord de la part següent (ni a la llista ni als graus).
 - **1.73.0** — **Lector: menys acords inventats**. Les parts que es repeteixen (totes les estrofes, totes les tornades)
   es corregeixen entre elles: el que sona a totes les vegades es queda i el soroll d'una sola vegada es perd. Un mig
   compàs estrany entre dos d'iguals (C C G C, una nota de pas) ja no fa un acord nou si no és molt clar; canviar d'acord a

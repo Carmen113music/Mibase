@@ -404,6 +404,17 @@ namespace mibase::lector
                         if (m * 0.5 >= ac.compas - 1e-6 && m * 0.5 < ac.compas + ac.durada - 1e-6) { q = ac.arrel + (ac.menor ? 12 : 0); break; }
                     perMig.push_back (q);
                 }
+                // 1.74: l'acord que ve de la part d'abans i només s'allarga una mica (menys d'un compàs) no és el primer
+                // d'aquesta part: es treu del començament
+                if (s.compasIni > 0 && perMig.size() > 2)
+                {
+                    int qAbans = -1;
+                    for (auto& ac : a.acords)
+                        if ((s.compasIni * 2 - 1) * 0.5 >= ac.compas - 1e-6 && (s.compasIni * 2 - 1) * 0.5 < ac.compas + ac.durada - 1e-6) qAbans = ac.arrel + (ac.menor ? 12 : 0);
+                    size_t k = 0;
+                    while (k < perMig.size() && perMig[k] == qAbans && qAbans >= 0) ++k;
+                    if (k > 0 && k < 2 && k < perMig.size()) perMig.erase (perMig.begin(), perMig.begin() + (long) k);
+                }
                 const int len = (int) perMig.size();
                 int periode = len;
                 for (int p : { 2, 4, 8, 16 })
@@ -567,6 +578,8 @@ namespace mibase::lector
         construeixAcords (a, cami, &baixPerMig);
         grausSeccions (a);
     }
+
+    void calculaGrausSeccions (Analisi& a) { grausSeccions (a); }
 
     int temps1 (const Analisi& a)
     {
