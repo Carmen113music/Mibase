@@ -253,6 +253,20 @@ namespace mibase::creador
                 }
             }
         }
+        // 1.82: «Comença suau amb...» o «Al principi...» a l'inici d'una frase és la intro; «Acaba...», el final
+        for (size_t i = 0; i < w.size(); ++i)
+        {
+            if (i > 0 && ! tallFort[i]) continue;
+            const auto& x = w[i];
+            const char* part = nullptr;
+            if (x == "comenca" || x == "comencem" || x == "comencara" || x == "empieza" || x == "starts" || (x == "al" && i + 1 < w.size() && w[i + 1] == "principi")) part = "Intro";
+            else if (x == "acaba" || x == "acabara" || x == "acabem" || x == "termina" || x == "ends") part = "Final";
+            if (part == nullptr) continue;
+            bool jaHi = false;
+            for (auto& l : llocsPart) jaHi = jaHi || l.first == i;
+            if (! jaHi) llocsPart.push_back ({ i, part });
+        }
+        std::sort (llocsPart.begin(), llocsPart.end(), [] (auto& a, auto& b) { return a.first < b.first; });
         for (size_t j = 0; j < llocsPart.size(); ++j)
         {
             const size_t ini = llocsPart[j].first;
@@ -329,6 +343,15 @@ namespace mibase::creador
                 if (x == "amb" || x == "con" || x == "with") { sense = false; continue; }
                 if (x == "entra" || x == "entren" || x == "entri" || x == "comenca" || x == "comencen" || x == "apareix" || x == "apareixen" || x == "afegeix" || x == "s afegeix")
                 { entra = true; sense = false; continue; }
+                // 1.82: «només el bombo (de la bateria)», «només bombo i caixa»: quines peces de la bateria
+                if ((x == "bombo" || x == "bombos" || x == "kick" || x == "caixa" || x == "caja" || x == "snare") && pp.nomes)
+                {
+                    auto& pc = pp.com["peces"];
+                    const std::string peca = (x == "caixa" || x == "caja" || x == "snare") ? "caixa" : "bombo";
+                    if (pc.find (peca) == std::string::npos) pc += (pc.empty() ? "" : " ") + peca;
+                    if (! te (pp.instruments, "bateria")) pp.instruments.push_back ("bateria");
+                    continue;
+                }
                 // 1.81: «acords oberts» darrere d'una guitarra: rasguejada
                 if (x == "acords" && i + 1 < w.size() && (w[i + 1] == "oberts" || w[i + 1] == "obert") && ultim.rfind ("guitarr", 0) == 0 && i - onUltim <= 3)
                 {
@@ -780,6 +803,7 @@ namespace mibase::creador
         if (! r.groove.cadenat || ! r.groove.hiHa) dauGroove (r, b, p, atzar);
         if (! r.groove.cadenat) dauBanda (r, p, atzar);   // 1.75: els músics (amb cadenat, es queden)
         allargaMinim (r);           // 1.80: com a mínim 2:30 (les parts repetides porten els seus acords)
+        retallaMaxim (r);           // 1.82: i com a màxim 4:30
         aplicaInstruments (r, p);   // 1.79
         return r;
     }
@@ -879,6 +903,26 @@ namespace mibase::creador
         if (nom == "Pont") return 12;
         if (nom == "C" || nom == "Interludi" || nom == "Solo") return 16;
         return 24;
+    }
+
+    void retallaMaxim (Proposta& r)
+    {
+        // 1.82: una proposta de 7 minuts no: es treuen les repeticions del final cap enrere (no la intro, el final ni la
+        // primera vegada de cada part); si encara és llarga, s'escurcen les parts més llargues
+        for (int volta = 0; volta < 40 && duradaSegons (r) > duradaMaxima; ++volta)
+        {
+            int treu = -1;
+            for (int k = (int) r.parts.size() - 1; k >= 0 && treu < 0; --k)
+            {
+                const auto& nom = r.parts[(size_t) k].nom;
+                if (nom == "Intro" || nom == "Final" || r.parts[(size_t) k].cadenat) continue;
+                for (int j = 0; j < k; ++j) if (r.parts[(size_t) j].nom == nom) { treu = k; break; }
+            }
+            if (treu >= 0) { r.parts.erase (r.parts.begin() + treu); continue; }
+            auto mes = std::max_element (r.parts.begin(), r.parts.end(), [] (const Part& a, const Part& b) { return a.compassos < b.compassos; });
+            if (mes == r.parts.end() || mes->compassos <= 8) break;
+            mes->compassos -= 4;
+        }
     }
 
     void allargaMinim (Proposta& r)
@@ -1281,6 +1325,13 @@ namespace mibase::creador
                     if (! pt.graus.empty()) arrelDeGrau (pt.graus[(size_t) grauDeCompas ((int) pt.graus.size(), k)], r.to, arrel, men);
                     acordPerCompas.push_back ({ arrel, men });
                     f.bateria.push_back (k < (int) bat.size() && ! pt.calla[PaperBateria] ? bat[(size_t) k] : lector::Graella {});   // 1.80
+                    if (! pt.filtreBateria.empty())   // 1.82: només algunes peces («només el bombo»)
+                        for (int c = 0; c < lector::numCarrils; ++c)
+                        {
+                            const bool queda = (c == lector::Bombo && pt.filtreBateria.find ("bombo") != std::string::npos)
+                                            || (c == lector::Caixa && pt.filtreBateria.find ("caixa") != std::string::npos);
+                            if (! queda) f.bateria.back()[(size_t) c] = {};
+                        }
                     lector::CompasBaix cb;
                     if (k < (int) bx.size() && ! pt.calla[PaperBaix])
                     {

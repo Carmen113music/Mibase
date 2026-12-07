@@ -59,7 +59,7 @@ namespace
             std::mt19937 at (2);
             const auto r = creador::proposa (b, p, at);
             comprova (r.banda == "Pop|Gran", "la banda");
-            comprova (creador::numMusics (r) == 6, "bateria, baix, acords, acords 2, orgue i pad (" + std::to_string (creador::numMusics (r)) + ")");
+            comprova (creador::numMusics (r) == 9, "bateria, baix, acords, acords 2 i cinc músics amb nom (" + std::to_string (creador::numMusics (r)) + ")");
             const auto notes = creador::notesPerPaper (r, -1);
             std::vector<std::pair<int64_t, int64_t>> llocs;
             int64_t t = 0;
@@ -75,18 +75,15 @@ namespace
             };
             comprova (quants (creador::PaperBateria, "Intro", -1) == 0 && quants (creador::PaperBaix, "Intro", -1) == 0, "intro: ni bateria ni baix");
             comprova (quants (creador::PaperAcords, "Intro", -1) == 0, "intro: cap guitarra");
-            int pad = -1, orgue = -1;
-            for (int k = creador::numPapers; k < creador::numMusics (r); ++k)
-            {
-                if (r.extres[(size_t) (k - creador::numPapers)].rol == 1) pad = k;
-                else if (r.extres[(size_t) (k - creador::numPapers)].demanat == "orgue") orgue = k;
-            }
+            auto extra = [&] (const char* nom) { for (size_t k = 0; k < r.extres.size(); ++k) if (r.extres[k].nom == nom) return (int) k + creador::numPapers; return -1; };
+            const int pad = extra ("Pad"), orgue = extra ("Orgue"), arp = extra ("Guitarra arpegiada"), piano = extra ("Piano"), rasg = extra ("Guitarra rasguejada");
             comprova (pad >= 0 && quants (pad, "Intro", -1) > 0 && quants (pad, "Estrofa", -1) == 0 && quants (pad, "Tornada", -1) > 0, "el pad: intro i tornada");
             comprova (pad >= 0 && r.extres[(size_t) (pad - creador::numPapers)].greu && r.extres[(size_t) (pad - creador::numPapers)].so.instrument == "sinte:atmos", "el pad greu, amb l'ATMOS");
-            comprova (quants (creador::PaperAcords, "Estrofa", 60) > 0, "estrofa: la guitarra arpegiada (Acords)");
-            comprova (quants (creador::PaperAcords2, "Estrofa", 120) > 0, "estrofa: el piano (Acords 2)");
+            comprova (arp > 0 && quants (arp, "Estrofa", 60) > 0 && quants (arp, "Tornada", -1) == 0, "estrofa: «Guitarra arpegiada»");
+            comprova (piano > 0 && quants (piano, "Estrofa", 120) > 0 && quants (piano, "Tornada", -1) == 0, "estrofa: «Piano»");
             comprova (orgue >= 0 && quants (orgue, "Estrofa", 300) > 0 && quants (orgue, "Tornada", -1) == 0, "estrofa: l'orgue (un músic de més), només aquí");
-            comprova (quants (creador::PaperAcords, "Tornada", 180) > 0 && quants (creador::PaperAcords2, "Tornada", -1) == 0, "tornada: la guitarra rasguejada, sense piano");
+            comprova (rasg > 0 && quants (rasg, "Tornada", 180) > 0 && quants (rasg, "Estrofa", -1) == 0, "tornada: «Guitarra rasguejada»");
+            comprova (quants (creador::PaperAcords, "Estrofa", -1) == 0 && quants (creador::PaperAcords, "Tornada", -1) == 0 && quants (creador::PaperAcords2, -1 >= 0 ? "Estrofa" : "", -1) == 0, "l'Acords genèric i l'Acords 2 no hi toquen");
             comprova (quants (creador::PaperBateria, "Estrofa", -1) > 0 && r.parts.size() > 1, "la bateria entra a l'estrofa");
             for (auto& pt : r.parts) if (pt.nom == "Estrofa") comprova (pt.intensitatPaper[creador::PaperBateria] == 0, "la bateria, suau a l'estrofa");
             const auto e = creador::entes (r, p);
@@ -101,7 +98,9 @@ namespace
             const auto res = creador::passaAPistes (pr, r, 1.0, std::vector<Pista> ((size_t) creador::numMusics (r)), true);
             bool hiHaOrgue = false, hiHaPad = false;
             for (auto& tr : pr.pistes) { hiHaOrgue = hiHaOrgue || tr.nom == "Orgue"; hiHaPad = hiHaPad || tr.nom == "Pad"; }
-            comprova (res.pistes == 6 && hiHaOrgue && hiHaPad, "sis pistes, amb «Orgue» i «Pad»");
+            bool hiHaPiano = false;
+            for (auto& tr : pr.pistes) hiHaPiano = hiHaPiano || tr.nom == "Piano";
+            comprova (res.pistes >= 7 && hiHaOrgue && hiHaPad && hiHaPiano, "pistes amb nom: «Piano», «Orgue», «Pad»... (" + std::to_string (res.pistes) + ")");
             musics::posaActual (nullptr);
         });
     }

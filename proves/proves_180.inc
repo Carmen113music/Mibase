@@ -64,20 +64,20 @@ namespace
             int batIntro = 0, baixIntro = 0, padIntro = 0, arpegiIntro = 0, arpegiFora = 0, distTornada = 0, pianoTornada = 0;
             for (auto& x : notes[creador::PaperBateria]) batIntro += aLaPart (x, "Intro");
             for (auto& x : notes[creador::PaperBaix]) baixIntro += aLaPart (x, "Intro");
-            // 1.81: la guitarra arpegiada és l'«Acords» de la intro; el pad, un músic propi («Pad»)
-            for (auto& x : notes[creador::PaperAcords])
-            {
-                if (aLaPart (x, "Intro")) { if (x.tick % 480 == 240) ++arpegiIntro; }
-                else if (x.tick % 480 == 240) ++arpegiFora;
-                if (aLaPart (x, "Tornada")) { distTornada += x.tick % 480 == 120; pianoTornada += x.tick % 480 == 0 && x.durada == 100; }
-            }
-            comprova (notes.size() == 5 && r.extres.size() == 1 && r.extres[0].rol == 1, "un músic de més: el pad");
-            if (notes.size() == 5) for (auto& x : notes[4]) padIntro += aLaPart (x, "Intro");
+            // 1.82: cada instrument demanat és un músic amb el seu nom: «Guitarra arpegiada», «Guitarra distorsionada», «Pad»
+            auto extra = [&] (const char* nom) { for (size_t k = 0; k < r.extres.size(); ++k) if (r.extres[k].nom == nom) return (int) k + creador::numPapers; return -1; };
+            const int arp = extra ("Guitarra arpegiada"), dist = extra ("Guitarra distorsionada"), pad = extra ("Pad");
+            comprova (r.extres.size() == 3 && arp > 0 && dist > 0 && pad > 0 && notes.size() == 7, "tres músics amb nom: guitarra arpegiada, guitarra distorsionada i pad");
+            if (arp > 0) for (auto& x : notes[(size_t) arp]) { if (aLaPart (x, "Intro")) arpegiIntro += x.tick % 480 == 240; else ++arpegiFora; }
+            if (dist > 0) for (auto& x : notes[(size_t) dist]) distTornada += aLaPart (x, "Tornada") && x.tick % 480 == 120;
+            for (auto& x : notes[creador::PaperAcords]) pianoTornada += aLaPart (x, "Tornada") || aLaPart (x, "Intro");
+            if (pad > 0) for (auto& x : notes[(size_t) pad]) padIntro += aLaPart (x, "Intro");
+            comprova (arpegiFora == 0, "la guitarra arpegiada, només a la intro");
             for (auto& x : notes[creador::PaperAcords2]) arpegiFora += aLaPart (x, "Intro") ? 0 : 0;
             comprova (batIntro == 0 && baixIntro == 0, "a la intro, ni bateria ni baix");
             comprova (padIntro > 0, "a la intro, el pad");
             comprova (arpegiIntro > 0, "la guitarra arpegiada, a la intro (" + std::to_string (arpegiIntro) + ")");
-            comprova (distTornada > 0 && pianoTornada == 0, "a la tornada, la guitarra (distorsionada), no el piano");
+            comprova (distTornada > 0 && pianoTornada == 0, "a la tornada, la guitarra distorsionada; l'Acords genèric no hi toca (ni a la intro)");
             bool batFora = false;
             for (auto& x : notes[creador::PaperBateria]) batFora = batFora || aLaPart (x, "Tornada");
             comprova (batFora, "fora de la intro, la bateria toca");

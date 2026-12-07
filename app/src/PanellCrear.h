@@ -589,10 +589,10 @@ private:
 
     void actualitzaBotoSons()
     {
-        static const char* noms[4] = { "Bateria", "Baix", "Acords", "Acords 2" };
+        
         juce::String t;
         for (int p = 0; p < mibase::creador::numPapers; ++p)
-            t += juce::String (noms[p]) + ": " + (proposta.sons[(size_t) p].buit() ? "so de prova"_ca : S (proposta.sons[(size_t) p].nom)) + (p < 3 ? "\n" : "");
+            t += S (mibase::creador::nomMusic (proposta, p)) + ": " + (proposta.sons[(size_t) p].buit() ? "so de prova"_ca : S (proposta.sons[(size_t) p].nom)) + (p < 3 ? "\n" : "");
         btSons.setTooltip ("Amb quins sons sona la proposta (i, en passar-la a pistes, quins instruments tindran)\n"_ca + t);
         btSons.setColorIcona (std::any_of (proposta.sons.begin(), proposta.sons.end(), [] (auto& x) { return ! x.buit(); }) ? tema::accent : juce::Colour());
     }
@@ -623,7 +623,7 @@ private:
             for (auto& c : ordre) sub.addSubMenu (S (c), perCat[c]);
             m.addSubMenu (juce::String ("Mibase ") + titol, sub, true, juce::Image(), mibase::creador::soDe (proposta, paper).instrument == id);
         };
-        static const char* noms[4] = { "Bateria", "Baix", "Acords", "Acords 2" };
+        
         juce::PopupMenu m;
         const int baseGM = 100000, baseSf2 = 200000;
         const auto gmActual = [&] (int paper) { return mibase::gm::programa (mibase::creador::soDe (proposta, paper).instrument); };
@@ -761,12 +761,12 @@ private:
             m.addSubMenu ("Tota la banda"_ca, tota, true, nullptr, ! proposta.banda.empty());
             m.addSeparator();
             m.addSectionHeader ("Cada instrument d'un lloc"_ca);
-            const char* noms[4] = { "Bateria", "Baix", "Acords", "Acords 2" };
+            
             for (int paper = 0; paper < mibase::creador::numPapers; ++paper)
             {
                 if (nomesPaper >= 0 && paper != nomesPaper) continue;
                 juce::PopupMenu sub;
-                if (nomesPaper >= 0) sub.addSectionHeader ("Qui toca: "_ca + juce::String (noms[paper]));
+                if (nomesPaper >= 0) sub.addSectionHeader ("Qui toca: "_ca + S (mibase::creador::nomMusic (proposta, paper)));
                 const auto& f = proposta.fonts[(size_t) paper];
                 const bool segon = paper == mibase::creador::PaperAcords2;
                 if (segon) afegeix (sub, "Cap (un sol instrument d'acords)"_ca, paper, "", "", f.empty() || f == "-");
@@ -783,7 +783,7 @@ private:
                 juce::String txt = mibase::creador::calla (proposta, paper) ? "cap"_ca : font.empty() ? (segon ? "cap"_ca : paper == mibase::creador::PaperAcords ? "suaus"_ca : "biblioteca"_ca) : nomBanda (font);
                 if (const auto mu = mibase::creador::musicDe (proposta, paper); ! mu.empty() && ! font.empty()) txt += " (" + S (mu) + ")";
                 if (nomesPaper >= 0) m = sub;
-                else m.addSubMenu (juce::String (noms[paper]) + ": " + txt, sub);
+                else m.addSubMenu (S (mibase::creador::nomMusic (proposta, paper)) + ": " + txt, sub);
             }
             // 1.81: un músic de més (el que ha posat la frase)
             if (nomesPaper >= mibase::creador::numPapers && nomesPaper < mibase::creador::numMusics (proposta))

@@ -78,6 +78,7 @@ namespace mibase::creador
         std::array<bool, 4> calla {};            // 1.80: en aquesta part no toca (bateria, baix, acords, acords 2)
         bool pads = false;                       // 1.80: en aquesta part els acords són un pad
         std::string musicAcords;                 // 1.80: el que s'ha demanat per als acords d'aquesta part («guitarra arpegiada»)
+        std::string filtreBateria;               // 1.82: «només el bombo»: «bombo» o «bombo caixa» (buit = tota la bateria)
         std::string musicAcords2;                // 1.81: el segon instrument d'acords demanat per a aquesta part («piano»)
         std::array<int, 4> intensitatPaper { -1, -1, -1, -1 };   // 1.81: la d'un instrument («la bateria suau»); -1 = la de la part
     };
@@ -172,6 +173,8 @@ namespace mibase::creador
     const SoPaper& soDe (const Proposta& r, int paper);
     SoPaper& soDe (Proposta& r, int paper);
     /** 1.81: el nom d'un músic («Bateria», «Acords 2», «Piano»...). */
+    /** 1.82: el nom en català de l'instrument d'un músic de Jammer (buit si no se sap). */
+    std::string nomInstrument (const std::string& music);
     std::string nomMusic (const Proposta& r, int paper);
     /** 1.81: si un músic toca en una part (no l'han fet callar). */
     bool tocaALaPart (const Proposta& r, int paper, const Part& pt);
@@ -192,6 +195,10 @@ namespace mibase::creador
     constexpr double duradaMinima = 150.0;
     /** 1.80: si la proposta dura menys de 2:30, repeteix el bloc estrofa–pont–tornada abans del final. */
     void allargaMinim (Proposta& r);
+    /** 1.82: una cançó dura com a màxim 4:30 (en segons). */
+    constexpr double duradaMaxima = 270.0;
+    /** 1.82: si la proposta dura més de 4:30, treu repeticions (o escurça les parts més llargues). */
+    void retallaMaxim (Proposta& r);
     /** 1.79: la llargada màxima raonable d'una part («Intro» 8, «Estrofa» 24...). */
     int maximCompassos (const std::string& nomPart);
     /** 1.78: els músics d'acords d'una banda (guitarres, pianos, orgues...), el més adient primer. */

@@ -15,12 +15,14 @@ namespace
             const auto r = creador::proposa (b, p, at);
             comprova (r.bpm <= 100.0, "tempo lent (" + std::to_string ((int) r.bpm) + ")");
             comprova (creador::calla (r, creador::PaperBateria) && creador::calla (r, creador::PaperBaix), "ni bateria ni baix");
-            comprova (r.fonts[creador::PaperAcords] == "-" && r.sons[creador::PaperAcords].instrument == "sinte:atmos", "els acords, amb un pad de l'ATMOS");
+            // 1.82: el pad és un músic amb el seu nom («Pad»); l'Acords genèric no toca
+            comprova (r.extres.size() == 1 && r.extres[0].rol == 1 && r.extres[0].nom == "Pad" && r.extres[0].so.instrument == "sinte:atmos", "un músic «Pad», amb l'ATMOS");
+            comprova (creador::calla (r, creador::PaperAcords), "l'Acords genèric no toca");
             for (auto& pt : r.parts) comprova (pt.intensitat <= 1, "tot suau (" + pt.nom + ")");
             // sona només el pad: la bateria i el baix de la biblioteca no hi són
             auto acords = std::make_shared<InstrumentComptador>();
             const auto so = creador::sonaProposta (r, 0, 22050.0, [&] (int paper) -> creador::InstrumentPaper
-            { return paper == creador::PaperAcords ? creador::InstrumentPaper { acords, {} } : creador::InstrumentPaper {}; });
+            { return paper == creador::numPapers ? creador::InstrumentPaper { acords, {} } : creador::InstrumentPaper {}; });
             float fora = 0.0f;   // sense el pad (que és el comptador i fa 0,2), no hi ha res més
             if (so != nullptr) for (size_t i = 0; i < so->L.size(); ++i) fora = std::max (fora, std::abs (so->L[i]) - 0.2f * 0.75f);
             comprova (so != nullptr && acords->notes > 0 && fora < 0.01f, "només sona el pad");
