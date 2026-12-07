@@ -91,8 +91,9 @@ namespace mibase::creador
         bool senseBanda = false;                 // 1.75: en Roger ha triat no fer servir cap banda
         /** 1.76: d'on ve cada instrument (bateria, baix, acords): "" = de la banda de dalt; "-" = de la biblioteca
             (el groove après de les teves cançons; per als acords, el so suau); o la clau d'una altra banda. */
-        std::array<std::string, 3> fonts;
-        std::array<SoPaper, 3> sons;             // 1.77: el so de cada instrument (bateria, baix, acords)
+        std::array<std::string, 4> fonts;        // 1.78: i Acords 2 ("" = cap; "=" = la banda de dalt; o una altra banda)
+        std::array<SoPaper, 4> sons;             // 1.77: el so de cada instrument (bateria, baix, acords; 1.78: acords 2)
+        std::array<std::string, 4> musicsBanda;  // 1.78: quin músic de la banda («Acoustic Grand Piano»); buit = el que triï Mibase
         int cancons = 0;                         // cançons que hi han contribuït
         std::string avis;                        // si n'hi ha massa poques, etc.
     };
@@ -134,9 +135,13 @@ namespace mibase::creador
     const std::vector<std::string>& nomsDeParts();
 
     // ---- 1.75: els músics (estils de Jammer importats) ----
-    enum Paper { PaperBateria = 0, PaperBaix = 1, PaperAcords = 2 };
-    /** 1.76: la banda que toca un paper (buit = la biblioteca / el so suau dels acords). */
+    enum Paper { PaperBateria = 0, PaperBaix = 1, PaperAcords = 2, PaperAcords2 = 3, numPapers = 4 };
+    /** 1.76: la banda que toca un paper (buit = la biblioteca / el so suau dels acords; per a Acords 2, ningú). */
     std::string fontDe (const Proposta& r, int paper);
+    /** 1.78: els músics d'acords d'una banda (guitarres, pianos, orgues...), el més adient primer. */
+    std::vector<std::string> musicsAcords (const std::string& clauBanda);
+    /** 1.78: el músic que toca un paper d'acords (el triat o el que tria Mibase). Buit si cap. */
+    std::string musicDe (const Proposta& r, int paper);
     /** Les bandes de 4/4 que encaixen amb la petició i el tempo, amb el seu pes (la més adient, primer).
         1.76: amb «paper» >= 0, només les que tenen aquell instrument. */
     std::vector<std::pair<musics::Banda, double>> bandesPer (const Peticio& p, double bpm, int paper = -1);

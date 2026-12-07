@@ -1089,7 +1089,7 @@ namespace mibase::creador
         {
             hiHaBat = hiHaBat || x.rol == musics::Rol::Bateria || x.rol == musics::Rol::Peca || x.rol == musics::Rol::Redobles;
             hiHaBaix = hiHaBaix || x.rol == musics::Rol::Baix;
-            hiHaAcords = hiHaAcords || x.rol == musics::Rol::Ritme || x.rol == musics::Rol::Melodia;
+            hiHaAcords = hiHaAcords || x.grup == PaperAcords || (x.grup < 0 && (x.rol == musics::Rol::Ritme || x.rol == musics::Rol::Melodia));   // 1.78: els acords 2 no compten
         }
         // una «fitxa» de mentida amb els compassos de la proposta, per fer sonar bateria i baix com l'Escolta
         cancons::Fitxa f;
@@ -1143,21 +1143,24 @@ namespace mibase::creador
         for (int k = 0; k <= n; ++k) f.compassos.push_back (k * compas);
 
         // 1.77: els instruments amb un so triat sonen amb el seu instrument (les notes, de la banda o de la biblioteca)
-        auto paperDe = [] (musics::Rol rol)
+        auto paperDe = [] (const musics::NotaSona& x)
         {
-            return rol == musics::Rol::Baix ? 1 : (rol == musics::Rol::Ritme || rol == musics::Rol::Melodia) ? 2 : 0;
+            if (x.grup >= 0 && x.grup < numPapers) return x.grup;   // 1.78
+            return x.rol == musics::Rol::Baix ? 1 : (x.rol == musics::Rol::Ritme || x.rol == musics::Rol::Melodia) ? 2 : 0;
         };
-        bool fet[3] = { false, false, false };
+        bool fet[numPapers] = { false, false, false, false };
         std::vector<std::pair<InstrumentPaper, std::vector<musics::NotaSona>>> ambInstrument;
         if (crea)
-            for (int p = 0; p < 3; ++p)
+            for (int p = 0; p < numPapers; ++p)
             {
                 if (r.sons[(size_t) p].buit()) continue;
                 auto ip = crea (p);
                 if (ip.instrument == nullptr) continue;
                 std::vector<musics::NotaSona> nn;
-                const bool deBanda = p == 0 ? hiHaBat : p == 1 ? hiHaBaix : hiHaAcords;
-                if (deBanda) { for (auto& x : notesB) if (paperDe (x.rol) == p) nn.push_back (x); }
+                bool deBanda = false;
+                for (auto& x : notesB) if (paperDe (x) == p) { nn.push_back (x); deBanda = true; }
+                if (p == PaperAcords2 && ! deBanda) continue;   // ningú no toca els acords 2
+                if (deBanda) {}
                 else if (p == 0)
                 {
                     for (int k = 0; k < n; ++k)
@@ -1216,7 +1219,7 @@ namespace mibase::creador
             }
         const double segTick = 60.0 / (r.bpm * musics::ticksTemps);
         std::vector<musics::NotaSona> deProva;
-        for (auto& x : notesB) if (! fet[paperDe (x.rol)]) deProva.push_back (x);
+        for (auto& x : notesB) if (! fet[paperDe (x)]) deProva.push_back (x);
         detall::sonaNotes (*m, deProva, segTick);
         for (auto& [ip, nn] : ambInstrument)   // 1.77
         {

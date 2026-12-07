@@ -123,6 +123,7 @@ namespace mibase::musics
         int64_t tick = 0;      // des de l'inici del que es toca
         int nota = 60, vel = 100, durada = 60;
         Rol rol = Rol::Ritme;
+        int grup = -1;         // 1.78: quin instrument de la proposta la toca (el fa servir el Creador)
     };
 
     /** Les notes reals d'una nota del patró sobre un acord (una, o diverses si és un acord sencer). */

@@ -133,10 +133,53 @@ namespace mibase::creador
 
     std::string fontDe (const Proposta& r, int paper)
     {
-        if (paper < 0 || paper > 2) return {};
+        if (paper < 0 || paper >= numPapers) return {};
         const auto& f = r.fonts[(size_t) paper];
         if (f == "-") return {};
-        return f.empty() ? r.banda : f;
+        if (paper == PaperAcords2) return f == "=" ? r.banda : f;   // 1.78: buit = cap segon instrument d'acords
+        return f.empty() || f == "=" ? r.banda : f;
+    }
+
+    std::vector<std::string> musicsAcords (const std::string& clau)
+    {
+        std::vector<std::string> res;
+        const auto bib = musics::actual();
+        if (bib == nullptr || clau.empty()) return res;
+        for (auto& b : musics::bandes (*bib))
+        {
+            if (b.clau() != clau) continue;
+            std::map<std::string, int> punts;
+            for (auto i : b.musics)
+            {
+                const auto& m = bib->musics[i];
+                if (m.rol != musics::Rol::Ritme) continue;
+                const auto ins = minuscules (m.instrument);
+                int p = 10;
+                if (conte (ins, "guitar")) p += 6;
+                if (conte (ins, "piano") || conte (ins, "organ")) p += 3;
+                if (conte (ins, "string") || conte (ins, "pad") || conte (ins, "pedal")) p -= 4;
+                // surt a més parts: més punts; els que no toquen cap groove (només el final, per exemple), al darrere
+                punts[m.instrument] += m.part.rfind ("Groove", 0) == 0 ? p : 1;
+            }
+            for (auto& [k, v] : punts) res.push_back (k);
+            std::stable_sort (res.begin(), res.end(), [&] (const std::string& x, const std::string& y) { return punts[x] > punts[y]; });
+        }
+        return res;
+    }
+
+    std::string musicDe (const Proposta& r, int paper)
+    {
+        if (paper != PaperAcords && paper != PaperAcords2) return {};
+        const auto clau = fontDe (r, paper);
+        const auto llista = musicsAcords (clau);
+        if (llista.empty()) return {};
+        const auto& triat = r.musicsBanda[(size_t) paper];
+        if (! triat.empty() && std::find (llista.begin(), llista.end(), triat) != llista.end()) return triat;
+        if (paper == PaperAcords) return llista.front();
+        // Acords 2 sense triar: un músic diferent del d'Acords 1 (si és la mateixa banda)
+        const auto altre = fontDe (r, PaperAcords) == clau ? musicDe (r, PaperAcords) : std::string();
+        for (auto& x : llista) if (x != altre) return x;
+        return {};
     }
 
     namespace detall { void transicions (const Proposta& r, int part, const musics::Biblioteca& bib, std::vector<musics::NotaSona>& out); }
@@ -183,14 +226,15 @@ namespace mibase::creador
     std::string descripcioBanda (const Proposta& r)
     {
         const auto bib = musics::actual();
-        const std::string f[3] = { fontDe (r, PaperBateria), fontDe (r, PaperBaix), fontDe (r, PaperAcords) };
-        if (f[0].empty() && f[1].empty() && f[2].empty()) return {};
+        const std::string f[4] = { fontDe (r, PaperBateria), fontDe (r, PaperBaix), fontDe (r, PaperAcords), fontDe (r, PaperAcords2) };
+        if (f[0].empty() && f[1].empty() && f[2].empty() && f[3].empty()) return {};
         auto nomDe = [&] (const std::string& clau) -> std::string
         {
             if (bib != nullptr) for (auto& b : musics::bandes (*bib)) if (b.clau() == clau) return b.nom();
             return clau;
         };
-        if (f[0] == f[1] && f[1] == f[2] && bib != nullptr)
+        const auto m2 = minuscules (musicDe (r, PaperAcords)), m3 = minuscules (musicDe (r, PaperAcords2));
+        if (f[0] == f[1] && f[1] == f[2] && (f[3].empty() || f[3] == f[0]) && bib != nullptr)
         {
             for (auto& b : musics::bandes (*bib))
             {
@@ -198,16 +242,17 @@ namespace mibase::creador
                 std::string qui;
                 if (b.te (*bib, musics::Rol::Bateria) || b.te (*bib, musics::Rol::Peca)) qui += "bateria";
                 if (b.te (*bib, musics::Rol::Baix)) qui += std::string (qui.empty() ? "" : ", ") + "baix";
-                std::set<std::string> ritme;
-                for (auto i : b.musics) if (bib->musics[i].rol == musics::Rol::Ritme) ritme.insert (minuscules (bib->musics[i].instrument));
-                if (! ritme.empty()) qui += std::string (qui.empty() ? "" : ", ") + *ritme.begin() + (ritme.size() > 1 ? "..." : "");
+                if (! m2.empty()) qui += std::string (qui.empty() ? "" : ", ") + m2;
+                if (! m3.empty()) qui += " + " + m3;
                 return "M\xC3\xBAsics: " + b.nom() + " (" + qui + ")";
             }
         }
         // 1.76: barrejats: d'on ve cada instrument
-        return "Bateria: " + (f[0].empty() ? std::string ("biblioteca") : nomDe (f[0]))
-             + " \xC2\xB7 Baix: " + (f[1].empty() ? std::string ("biblioteca") : nomDe (f[1]))
-             + " \xC2\xB7 Acords: " + (f[2].empty() ? std::string ("suaus") : nomDe (f[2]));
+        std::string t = "Bateria: " + (f[0].empty() ? std::string ("biblioteca") : nomDe (f[0]))
+                      + " \xC2\xB7 Baix: " + (f[1].empty() ? std::string ("biblioteca") : nomDe (f[1]))
+                      + " \xC2\xB7 Acords: " + (f[2].empty() ? std::string ("suaus") : nomDe (f[2]) + (m2.empty() ? "" : " (" + m2 + ")"));
+        if (! f[3].empty() && ! m3.empty()) t += " \xC2\xB7 Acords 2: " + nomDe (f[3]) + " (" + m3 + ")";
+        return t;
     }
 
     namespace
@@ -275,29 +320,39 @@ namespace mibase::creador
             const bool final = pt.nom == "Final", intro = pt.nom == "Intro", interludi = pt.nom == "Interludi";
             const bool hiHaSeguent = ip + 1 < (int) r.parts.size();
 
-            for (auto rol : { rolBat, musics::Rol::Baix, musics::Rol::Ritme })
+            for (int paper = 0; paper < numPapers; ++paper)
             {
-                const int paper = rol == musics::Rol::Baix ? PaperBaix : rol == musics::Rol::Ritme ? PaperAcords : PaperBateria;
                 if (! papers.count (paper)) continue;   // 1.76: aquest instrument ve d'un altre lloc
+                const auto rol = paper == PaperBateria ? rolBat : paper == PaperBaix ? musics::Rol::Baix : musics::Rol::Ritme;
+                // 1.78: el músic d'acords triat (Acords 2 només toca amb el seu: no se'n busca un altre)
+                const auto music = rol == musics::Rol::Ritme ? musicDe (r, paper) : std::string();
+                if (rol == musics::Rol::Ritme && music.empty()) continue;
+                const size_t abans = out.size();
+                auto partDeMusic = [&] (const std::vector<std::string>& c) -> std::string
+                {
+                    if (rol != musics::Rol::Ritme) return partDe (t, rol, c);
+                    for (auto& x : c) if (t.busca (rol, x, music) != nullptr) return x;
+                    return paper == PaperAcords ? partDe (t, rol, c) : std::string();
+                };
                 // quina part de Jammer
                 std::vector<std::string> cand;
                 if (intro) cand.push_back ("Intro");
                 if (interludi) for (auto* c : { "Break", "Groove 1_2 Time", "Groove 1_2 time" }) cand.push_back (c);
                 for (auto& g : grooves (niv)) cand.push_back (g);
-                const auto pj = partDe (t, rol, cand);
+                const auto pj = partDeMusic (cand);
                 if (pj.empty()) continue;
                 std::string ending;
-                if (final) ending = partDe (t, rol, { "Ending", "Ending Stop", "Ending Hold", "Pre-ending" });
-                const auto fill = (intro || final) ? std::string() : partDe (t, rol, fillsDe (pj));
+                if (final) ending = partDeMusic ({ "Ending", "Ending Stop", "Ending Hold", "Pre-ending" });
+                const auto fill = (intro || final) ? std::string() : partDeMusic (fillsDe (pj));
 
                 // els músics que toquen (la bateria per peces pot ser-ne uns quants)
                 auto musicsDe = [&] (const std::string& pjx) -> std::vector<const musics::Music*>
                 {
                     if (pjx.empty()) return {};
                     if (rol == musics::Rol::Peca) return t.peces (pjx);
-                    const auto& pref = t.preferit.count (rol) ? t.preferit.at (rol).first : std::string();
+                    const auto pref = rol == musics::Rol::Ritme ? music : t.preferit.count (rol) ? t.preferit.at (rol).first : std::string();
                     const auto* m = t.busca (rol, pjx, pref);
-                    if (m == nullptr) m = t.busca (rol, pjx, {});
+                    if (m == nullptr && (rol != musics::Rol::Ritme || paper == PaperAcords)) m = t.busca (rol, pjx, {});
                     if (m == nullptr) return {};
                     return { m };
                 };
@@ -364,8 +419,9 @@ namespace mibase::creador
                     // l'ending no es repeteix: treu el que hagi tornat a començar
                     const int L = m->patrons[(size_t) pe].llargada;
                     out.erase (std::remove_if (out.begin(), out.end(), [&] (const musics::NotaSona& x)
-                                               { return x.rol == m->rol && x.tick >= a + L && x.tick < b + musics::ticksCompas; }), out.end());
+                                               { return x.grup < 0 && x.rol == m->rol && x.tick >= a + L && x.tick < b + musics::ticksCompas; }), out.end());
                 }
+                for (size_t i = abans; i < out.size(); ++i) out[i].grup = paper;   // 1.78
             }
             inici += (int64_t) n * musics::ticksCompas;
         }
@@ -380,7 +436,7 @@ namespace mibase::creador
         if (bib == nullptr) return out;
         // 1.76: cada instrument pot venir d'una banda diferent: s'agrupen per banda
         std::map<std::string, std::set<int>> perBanda;
-        for (int paper = 0; paper < 3; ++paper)
+        for (int paper = 0; paper < numPapers; ++paper)
             if (const auto clau = fontDe (r, paper); ! clau.empty()) perBanda[clau].insert (paper);
         for (auto& [clau, papers] : perBanda) tocaBanda (r, part, clau, papers, bib, out);
         if (! fontDe (r, PaperBaix).empty()) detall::transicions (r, part, *bib, out);
@@ -582,7 +638,7 @@ namespace mibase::creador
                 int nota = cami[(size_t) q++];
                 while (nota < 28) nota += 12;
                 while (nota > 64) nota -= 12;
-                noves.push_back ({ ini + x.tick, nota, std::clamp ((int) x.vel, 1, 127), std::min<int> (x.durada, (int) (fi - ini - x.tick)), musics::Rol::Baix });
+                noves.push_back ({ ini + x.tick, nota, std::clamp ((int) x.vel, 1, 127), std::min<int> (x.durada, (int) (fi - ini - x.tick)), musics::Rol::Baix, PaperBaix });
             }
         }
         out.insert (out.end(), noves.begin(), noves.end());
