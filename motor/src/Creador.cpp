@@ -1011,7 +1011,73 @@ namespace mibase::creador
         return std::min (n - 1, (k % cicle) * n / cicle);
     }
 
-    std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs)
+    int notaDeKit (int gm, const std::vector<int>& disp)
+    {
+        if (disp.empty() || std::find (disp.begin(), disp.end(), gm) != disp.end()) return gm;
+        // les variants General MIDI, cap a les que solen tenir els kits
+        std::vector<int> cand;
+        switch (gm)
+        {
+            case 35: case 36: cand = { 36, 35 }; break;
+            case 38: case 40: cand = { 38, 40, 37, 39 }; break;
+            case 37: cand = { 37, 38 }; break;
+            case 39: cand = { 39, 38 }; break;
+            case 42: case 44: cand = { 42, 44, 46 }; break;
+            case 46: cand = { 46, 42 }; break;
+            case 41: case 43: cand = { 43, 41, 45, 47 }; break;
+            case 45: case 47: cand = { 45, 47, 48, 43 }; break;
+            case 48: case 50: cand = { 50, 48, 47 }; break;
+            case 49: case 52: case 55: case 57: cand = { 49, 57, 52, 55, 51 }; break;
+            case 51: case 53: case 59: cand = { 51, 59, 53, 42 }; break;
+            default: cand = { 56, 54, 39, 37 }; break;   // percussió: cencerro, pandereta, palmes...
+        }
+        for (int c : cand) if (std::find (disp.begin(), disp.end(), c) != disp.end()) return c;
+        return -1;
+    }
+
+    void sonaAmbInstrument (bateria::Mostra& m, mibase::Instrument& ins, const std::vector<musics::NotaSona>& notes, double segTick, float guany)
+    {
+        struct Ev { long long mostra; bool on; int nota, vel; };
+        std::vector<Ev> ev;
+        long long ultima = 0;
+        for (auto& x : notes)
+        {
+            const long long a = (long long) std::llround (x.tick * segTick * m.fs);
+            const long long b = std::max (a + 1, (long long) std::llround ((x.tick + std::max (1, x.durada)) * segTick * m.fs));
+            ev.push_back ({ a, true, x.nota, x.vel });
+            ev.push_back ({ b, false, x.nota, 0 });
+            ultima = std::max (ultima, b);
+        }
+        std::stable_sort (ev.begin(), ev.end(), [] (const Ev& p, const Ev& q) { return p.mostra != q.mostra ? p.mostra < q.mostra : (! p.on && q.on); });
+        const int bloc = 256;
+        const long long total = std::min ((long long) m.L.size(), ultima + (long long) (2.0 * m.fs));
+        std::vector<float> L ((size_t) bloc), R ((size_t) bloc);
+        std::vector<EventInstrument> eb;
+        size_t k = 0;
+        for (long long ini = 0; ini < total; ini += bloc)
+        {
+            const int n = (int) std::min<long long> (bloc, total - ini);
+            eb.clear();
+            while (k < ev.size() && ev[k].mostra < ini + n)
+            {
+                EventInstrument e;
+                e.offset = (int) std::max<long long> (0, ev[k].mostra - ini);
+                e.estat = (uint8_t) (ev[k].on ? 0x90 : 0x80);
+                e.dada1 = (uint8_t) std::clamp (ev[k].nota, 0, 127);
+                e.dada2 = (uint8_t) (ev[k].on ? std::clamp (ev[k].vel, 1, 127) : 0);
+                eb.push_back (e);
+                ++k;
+            }
+            ins.processa (eb.data(), (int) eb.size(), L.data(), R.data(), n);
+            for (int j = 0; j < n; ++j)
+            {
+                m.L[(size_t) (ini + j)] += guany * L[(size_t) j];
+                m.R[(size_t) (ini + j)] += guany * R[(size_t) j];
+            }
+        }
+    }
+
+    std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs, const CreaInstrument& crea)
     {
         if (r.parts.empty() || fs <= 0.0 || r.bpm <= 0.0) return nullptr;
         const int p0 = part < 0 ? 0 : part, p1 = part < 0 ? (int) r.parts.size() : std::min (part + 1, (int) r.parts.size());
@@ -1075,8 +1141,64 @@ namespace mibase::creador
         const int n = (int) acordPerCompas.size();
         const double compas = 240.0 / r.bpm;
         for (int k = 0; k <= n; ++k) f.compassos.push_back (k * compas);
+
+        // 1.77: els instruments amb un so triat sonen amb el seu instrument (les notes, de la banda o de la biblioteca)
+        auto paperDe = [] (musics::Rol rol)
+        {
+            return rol == musics::Rol::Baix ? 1 : (rol == musics::Rol::Ritme || rol == musics::Rol::Melodia) ? 2 : 0;
+        };
+        bool fet[3] = { false, false, false };
+        std::vector<std::pair<InstrumentPaper, std::vector<musics::NotaSona>>> ambInstrument;
+        if (crea)
+            for (int p = 0; p < 3; ++p)
+            {
+                if (r.sons[(size_t) p].buit()) continue;
+                auto ip = crea (p);
+                if (ip.instrument == nullptr) continue;
+                std::vector<musics::NotaSona> nn;
+                const bool deBanda = p == 0 ? hiHaBat : p == 1 ? hiHaBaix : hiHaAcords;
+                if (deBanda) { for (auto& x : notesB) if (paperDe (x.rol) == p) nn.push_back (x); }
+                else if (p == 0)
+                {
+                    for (int k = 0; k < n; ++k)
+                        for (int c = 0; c < lector::numCarrils; ++c)
+                            for (int st = 0; st < 16; ++st)
+                                if (const int v = f.bateria[(size_t) k][(size_t) c][(size_t) st]; v > 0)
+                                    nn.push_back ({ (int64_t) k * musics::ticksCompas + st * (musics::ticksCompas / 16), lector::notaGM[c], std::clamp (v, 1, 127), 30, musics::Rol::Bateria });
+                }
+                else if (p == 1)
+                {
+                    // el baix per setzenes: cada atac s'allarga mentre la nota no canvia ni es torna a tocar
+                    const int total = n * 16;
+                    auto nota = [&] (int g) { return (int) f.baix[(size_t) (g / 16)].nota[(size_t) (g % 16)]; };
+                    auto atac = [&] (int g) { return f.baix[(size_t) (g / 16)].atac[(size_t) (g % 16)] != 0; };
+                    for (int g = 0; g < total; ++g)
+                    {
+                        if (nota (g) < 0 || ! atac (g)) continue;
+                        int fi = g + 1;
+                        while (fi < total && ! atac (fi) && nota (fi) == nota (g)) ++fi;
+                        nn.push_back ({ (int64_t) g * (musics::ticksCompas / 16), nota (g), 95, (fi - g) * (musics::ticksCompas / 16) - 4, musics::Rol::Baix });
+                    }
+                }
+                else
+                    for (int k = 0; k < n; ++k)
+                    {
+                        const auto [arrel, men] = acordPerCompas[(size_t) k];
+                        const int base = 52 + ((arrel - 4) % 12 + 12) % 12;
+                        for (int iv : { 0, men ? 3 : 4, 7 })
+                            nn.push_back ({ (int64_t) k * musics::ticksCompas, base + iv, 72, musics::ticksCompas - 10, musics::Rol::Ritme });
+                    }
+                if (p == 0)   // les notes que el kit no té, a la més semblant
+                {
+                    for (auto& x : nn) x.nota = notaDeKit (x.nota, ip.notesKit);
+                    nn.erase (std::remove_if (nn.begin(), nn.end(), [] (const musics::NotaSona& x) { return x.nota < 0; }), nn.end());
+                }
+                fet[p] = true;
+                ambInstrument.push_back ({ std::move (ip), std::move (nn) });
+            }
+        const bool batBib = ! hiHaBat && ! fet[0], baixBib = ! hiHaBaix && ! fet[1];
         std::shared_ptr<bateria::Mostra> m;
-        if (! hiHaBat || ! hiHaBaix) m = cancons::sonaPart (f, 0, n, fs, ! hiHaBat, ! hiHaBaix);
+        if (batBib || baixBib) m = cancons::sonaPart (f, 0, n, fs, batBib, baixBib);
         if (m == nullptr)
         {
             m = std::make_shared<bateria::Mostra>();
@@ -1085,14 +1207,22 @@ namespace mibase::creador
             m->R = m->L;
         }
         // els acords: un so suau, a la zona del mig (si no els toca cap músic)
-        if (! hiHaAcords)
+        if (! hiHaAcords && ! fet[2])
             for (int k = 0; k < n; ++k)
             {
                 const auto [arrel, men] = acordPerCompas[(size_t) k];
                 const int base = 52 + ((arrel - 4) % 12 + 12) % 12;   // arrel entre E3 i D#4
                 for (int iv : { 0, men ? 3 : 4, 7 }) notaPad (*m, base + iv, k * compas, (k + 1) * compas - 0.02, 0.07f);
             }
-        detall::sonaNotes (*m, notesB, 60.0 / (r.bpm * musics::ticksTemps));
+        const double segTick = 60.0 / (r.bpm * musics::ticksTemps);
+        std::vector<musics::NotaSona> deProva;
+        for (auto& x : notesB) if (! fet[paperDe (x.rol)]) deProva.push_back (x);
+        detall::sonaNotes (*m, deProva, segTick);
+        for (auto& [ip, nn] : ambInstrument)   // 1.77
+        {
+            const bool esBat = ! nn.empty() && (nn.front().rol == musics::Rol::Bateria || nn.front().rol == musics::Rol::Peca || nn.front().rol == musics::Rol::Redobles);
+            sonaAmbInstrument (*m, *ip.instrument, nn, segTick, esBat ? 0.9f : 0.75f);
+        }
         float pic = 0.0f;
         for (size_t i = 0; i < m->L.size(); ++i) pic = std::max ({ pic, std::abs (m->L[i]), std::abs (m->R[i]) });
         if (pic > 0.95f) for (size_t i = 0; i < m->L.size(); ++i) { m->L[i] *= 0.95f / pic; m->R[i] *= 0.95f / pic; }

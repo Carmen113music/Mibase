@@ -8,6 +8,7 @@
 //    treure) i els acords de cada part; cada element té un dau (un altre) i un cadenat (no el toquis).
 
 #include <mibase/Creador.h>
+#include "Instruments.h"   // 1.77: els sons triats sonen amb els instruments de debò
 
 class PanellCrear : public juce::Component, private juce::Timer
 {
@@ -25,7 +26,7 @@ public:
         frase.setTextToShowWhenEmpty ("Descriu la cançó: «una cançó rollo indie español, força canyera, que soni a himne d'estadi, però amb una intro íntima de piano i veus»"_ca, tema::suau);
         frase.onReturnKey = [this] { interpreta(); };
         addAndMakeVisible (frase);
-        for (auto* bt : { &btInterpreta, &btEstil, &btAfegeixEtiqueta, &btProposa, &btDauTon, &btCadTon, &btCadTempo, &btDauEstructura, &btCadEstructura, &btEscolta, &btDauGroove, &btCadGroove })
+        for (auto* bt : { &btInterpreta, &btEstil, &btAfegeixEtiqueta, &btProposa, &btDauTon, &btCadTon, &btCadTempo, &btDauEstructura, &btCadEstructura, &btEscolta, &btDauGroove, &btCadGroove, &btSons })
         {
             bt->setMidaText (12.5f);
             addAndMakeVisible (bt);
@@ -59,6 +60,8 @@ public:
             repaint();
         };
         btCadGroove.setTooltip ("Cadenat del groove (o dels músics): el dau no el toca"_ca);
+        btSons.onClick = [this] { menuSons(); };   // 1.77
+        carregaSons();
         btCadGroove.onClick = [this] { proposta.groove.cadenat = ! proposta.groove.cadenat; actualitzaCadenats(); };
 
         tempo.setSliderStyle (juce::Slider::LinearHorizontal);
@@ -324,8 +327,11 @@ public:
         zGroove = capDalt.withHeight (28);
         btCadGroove.setBounds (zGroove.getRight() - 32, zGroove.getY(), 30, 28);
         btDauGroove.setBounds (zGroove.getRight() - 64, zGroove.getY(), 30, 28);
+        btSons.setBounds (zGroove.getRight() - 136, zGroove.getY(), 68, 28);   // 1.77
+        zGroove.setWidth (zGroove.getWidth() - 72);
         btCadGroove.setVisible (! proposta.parts.empty());
         btDauGroove.setVisible (! proposta.parts.empty());
+        btSons.setVisible (! proposta.parts.empty());
         d.removeFromTop (14);
         auto tEstr = d.removeFromTop (22);
         btCadEstructura.setBounds (tEstr.removeFromRight (30));
@@ -457,6 +463,166 @@ private:
             if (it != peticio.estils.end()) peticio.estils.erase (it); else peticio.estils.push_back (e);
             actualitzaBotoEstil();
             refesEtiquetes();
+        });
+    }
+
+    // ---- 1.77: els sons de cada instrument ----
+    static juce::File fitxerSons() { return carpetaSongCreator().getChildFile ("sons-creador.json"); }
+
+    /** L'instrument de debò per a un so triat (el mateix que tindria una pista), creat fora del fil d'àudio. */
+    static mibase::creador::CreaInstrument creaInstrument (std::array<mibase::creador::SoPaper, 3> sons)
+    {
+        return [sons] (int paper) -> mibase::creador::InstrumentPaper
+        {
+            if (paper < 0 || paper > 2 || sons[(size_t) paper].buit()) return {};
+            const auto& so = sons[(size_t) paper];
+            mibase::Pista t;
+            t.tipus = "midi";
+            t.instrument = so.instrument;
+            t.estatInstrument = so.estat;
+            std::vector<int> notes;
+            if (so.instrument == mibase::instrumentKit)
+            {
+                t.canals = 2;
+                const auto k = kits::kit (so.kit);
+                t.files = k && k->nom != mibase::bateria::kitIntern ? mibase::bateria::filesDeKit (*k, {}) : mibase::bateria::filesInternes();
+                t.kit = k ? k->nom : std::string (mibase::bateria::kitIntern);
+                for (auto& f : t.files) notes.push_back (f.nota);
+            }
+            auto ins = Instruments::perExportar (44100.0, 256, juce::File()) (t);
+            return { ins, notes };
+        };
+    }
+
+    void desaSons()
+    {
+        juce::Array<juce::var> v;
+        for (auto& so : proposta.sons)
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("instrument", S (so.instrument));
+            o->setProperty ("estat", S (so.estat));
+            o->setProperty ("kit", S (so.kit));
+            o->setProperty ("nom", S (so.nom));
+            v.add (juce::var (o));
+        }
+        carpetaSongCreator().createDirectory();
+        fitxerSons().replaceWithText (juce::JSON::toString (juce::var (v)));
+    }
+
+    void carregaSons()
+    {
+        const auto v = juce::JSON::parse (fitxerSons());
+        if (! v.isArray()) return;
+        for (int i = 0; i < 3 && i < v.size(); ++i)
+        {
+            auto& so = proposta.sons[(size_t) i];
+            so.instrument = v[i]["instrument"].toString().toStdString();
+            so.estat = v[i]["estat"].toString().toStdString();
+            so.kit = v[i]["kit"].toString().toStdString();
+            so.nom = v[i]["nom"].toString().toStdString();
+        }
+        actualitzaBotoSons();
+    }
+
+    void actualitzaBotoSons()
+    {
+        static const char* noms[3] = { "Bateria", "Baix", "Acords" };
+        juce::String t;
+        for (int p = 0; p < 3; ++p)
+            t += juce::String (noms[p]) + ": " + (proposta.sons[(size_t) p].buit() ? "so de prova"_ca : S (proposta.sons[(size_t) p].nom)) + (p < 2 ? "\n" : "");
+        btSons.setTooltip ("Amb quins sons sona la proposta (i, en passar-la a pistes, quins instruments tindran)\n"_ca + t);
+        btSons.setColorIcona (std::any_of (proposta.sons.begin(), proposta.sons.end(), [] (auto& x) { return ! x.buit(); }) ? tema::accent : juce::Colour());
+    }
+
+    void menuSons()
+    {
+        struct Accio { int paper; mibase::creador::SoPaper so; };
+        auto accions = std::make_shared<std::vector<Accio>>();
+        auto item = [&] (juce::PopupMenu& m, const juce::String& text, int paper, mibase::creador::SoPaper so)
+        {
+            const bool marcat = proposta.sons[(size_t) paper].instrument == so.instrument && proposta.sons[(size_t) paper].estat == so.estat
+                                && proposta.sons[(size_t) paper].kit == so.kit;
+            accions->push_back ({ paper, so });
+            m.addItem ((int) accions->size(), text, true, marcat);
+        };
+        // els sintes de Mibase, amb els seus presets per categories
+        auto sinte = [&] (juce::PopupMenu& m, int paper, const char* titol, const char* id, const auto& presets)
+        {
+            juce::PopupMenu sub;
+            std::map<std::string, juce::PopupMenu> perCat;
+            std::vector<std::string> ordre;
+            for (auto& pr : presets)
+            {
+                if (! perCat.count (pr.categoria)) ordre.push_back (pr.categoria);
+                mibase::creador::SoPaper so { id, pr.estat + ";pnom=" + pr.nom, {}, std::string (titol) + " \xc2\xb7 " + pr.nom };
+                item (perCat[pr.categoria], S (pr.nom), paper, so);
+            }
+            for (auto& c : ordre) sub.addSubMenu (S (c), perCat[c]);
+            m.addSubMenu (juce::String ("Mibase ") + titol, sub, true, juce::Image(), proposta.sons[(size_t) paper].instrument == id);
+        };
+        static const char* noms[3] = { "Bateria", "Baix", "Acords" };
+        juce::PopupMenu m;
+        const int baseGM = 100000, baseSf2 = 200000;
+        const auto gmActual = [&] (int paper) { return mibase::gm::programa (proposta.sons[(size_t) paper].instrument); };
+        for (int p = 0; p < 3; ++p)
+        {
+            juce::PopupMenu sub;
+            item (sub, "So de prova (el senzill del Creador)"_ca, p, {});
+            sub.addSeparator();
+            if (p == mibase::creador::PaperBateria)
+            {
+                for (auto& k : kits::llista())
+                    item (sub, k.nom == mibase::bateria::kitIntern ? "Kit intern de Mibase"_ca : "Kit: "_ca + S (k.nom), p,
+                          { mibase::instrumentKit, {}, k.nom, k.nom == mibase::bateria::kitIntern ? std::string ("Kit intern") : "Kit " + k.nom });
+            }
+            else
+            {
+                sinte (sub, p, "SUB & BASS", mibase::subbass::idInstrument, mibase::subbass::presetsFabrica());
+                sinte (sub, p, "VINTAGE", mibase::analogic::idInstrument, mibase::analogic::presetsFabrica());
+                sinte (sub, p, "ATMOS", mibase::atmos::idInstrument, mibase::atmos::presetsFabrica());
+                sinte (sub, p, "LEAD", mibase::lead::idInstrument, mibase::lead::presetsFabrica());
+                sinte (sub, p, "NEO", mibase::neo::idInstrument, mibase::neo::presetsFabrica());
+                sub.addSeparator();
+                if (bancgm::hiEs()) sub.addSubMenu ("General MIDI (128 sons)"_ca, bancgm::menu (baseGM + p * 1000, gmActual (p)), true, juce::Image(), gmActual (p) >= 0);
+                else sub.addItem (-1, "General MIDI: encara no tens el banc (es baixa des d'una pista MIDI)"_ca, false);
+                sub.addSubMenu ("Guitarres i baixos (SoundFonts)"_ca, guitarres::menu (baseSf2 + p * 10000, proposta.sons[(size_t) p].instrument), true, juce::Image(),
+                                proposta.sons[(size_t) p].instrument.rfind ("sf2:", 0) == 0);
+            }
+            const auto& ara = proposta.sons[(size_t) p];
+            m.addSubMenu (juce::String (noms[p]) + ": " + (ara.buit() ? "so de prova"_ca : S (ara.nom)), sub);
+        }
+        m.addSeparator();
+        m.addItem (-1, "Els VST3 es podran posar a les pistes quan la proposta s'hi passi"_ca, false);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btSons),
+                         [this, accions, baseGM, baseSf2, sp = juce::Component::SafePointer<PanellCrear> (this)] (int r)
+        {
+            if (sp == nullptr || r == 0) return;
+            int paper = -1;
+            mibase::creador::SoPaper so;
+            if (r > 0 && r <= (int) accions->size()) { paper = (*accions)[(size_t) r - 1].paper; so = (*accions)[(size_t) r - 1].so; }
+            else if (r >= baseGM && r < baseGM + 3000)
+            {
+                paper = (r - baseGM) / 1000;
+                const int prog = (r - baseGM) % 1000;
+                if (prog > 127) return;
+                so.instrument = mibase::gm::instrument (prog);
+                so.nom = std::string ("GM \xc2\xb7 ") + mibase::gm::nomPrograma (prog);
+            }
+            else if (r >= baseSf2 && r < baseSf2 + 30000)
+            {
+                paper = (r - baseSf2) / 10000;
+                so.instrument = guitarres::tria ((r - baseSf2) % 10000);
+                if (so.instrument.empty()) return;
+                mibase::gm::RefSf2 ref;
+                so.nom = mibase::gm::llegeixRef (so.instrument, ref) && ! ref.nom.empty() ? ref.nom : std::string ("SoundFont");
+            }
+            if (paper < 0 || paper > 2) return;
+            proposta.sons[(size_t) paper] = so;
+            desaSons();
+            actualitzaBotoSons();
+            if (onMissatge) onMissatge (juce::String (noms[paper]) + ": " + (so.buit() ? "so de prova"_ca : S (so.nom)) + (so.instrument.rfind ("sf2:", 0) == 0 || mibase::gm::programa (so.instrument) >= 0 ? " (el primer cop pot trigar uns segons a carregar)"_ca : juce::String()));
+            if (sonant != -2) { const int s0 = sonant; atura(); escolta (s0); }
         });
     }
 
@@ -756,7 +922,7 @@ private:
         if (onMissatge) onMissatge ("Preparant el so..."_ca);
         juce::Thread::launch ([sp = juce::Component::SafePointer<PanellCrear> (this), copia = proposta, part, gen]
         {
-            std::shared_ptr<const mibase::bateria::Mostra> m = mibase::creador::sonaProposta (copia, part, 44100.0);
+            std::shared_ptr<const mibase::bateria::Mostra> m = mibase::creador::sonaProposta (copia, part, 44100.0, creaInstrument (copia.sons));
             juce::MessageManager::callAsync ([sp, m, part, gen, nom = part >= 0 && part < (int) copia.parts.size() ? copia.parts[(size_t) part].nom : std::string()]
             {
                 if (sp == nullptr || sp->generacio != gen || sp->sonant != part) return;
@@ -998,6 +1164,7 @@ private:
     juce::uint32 fins = 0;
     int generacio = 0;
     Boto btEscolta { "Escolta"_ca, dibuix::Icona::Play, Boto::Estil::Secundari };
+    Boto btSons { "Sons", dibuix::Icona::Piano, Boto::Estil::Subtil };          // 1.77
     Boto btDauGroove { "", dibuix::Icona::Dau, Boto::Estil::Subtil };          // 1.60
     Boto btCadGroove { "", dibuix::Icona::CadenatObert, Boto::Estil::Subtil };
     Boto btInterpreta { "Interpreta", std::nullopt, Boto::Estil::Secundari };

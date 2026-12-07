@@ -8,6 +8,8 @@
 #include "mibase/BibliotecaCancons.h"
 #include "mibase/Bateria.h"
 #include "mibase/Musics.h"
+#include "mibase/Instrument.h"
+#include <functional>
 #include <array>
 #include <memory>
 
@@ -68,6 +70,16 @@ namespace mibase::creador
         bool intensitatTriada = false;           // l'ha triada en Roger (el dau d'estructura no la toca)
     };
 
+    /** 1.77: el so triat per a un instrument de la proposta (el que tindrà la pista quan es creï). Buit = so de prova. */
+    struct SoPaper
+    {
+        std::string instrument;   // com a Pista::instrument: «sinte:subbass», «gm:33», «sf2:...», «intern:bateria»
+        std::string estat;        // els ajustos del sinte (preset)
+        std::string kit;          // el kit de bateria
+        std::string nom;          // per ensenyar-lo: «SUB & BASS · Analog Bass»
+        bool buit() const { return instrument.empty(); }
+    };
+
     struct Proposta
     {
         double bpm = 120.0, bpmMin = 90.0, bpmMax = 150.0;
@@ -80,6 +92,7 @@ namespace mibase::creador
         /** 1.76: d'on ve cada instrument (bateria, baix, acords): "" = de la banda de dalt; "-" = de la biblioteca
             (el groove après de les teves cançons; per als acords, el so suau); o la clau d'una altra banda. */
         std::array<std::string, 3> fonts;
+        std::array<SoPaper, 3> sons;             // 1.77: el so de cada instrument (bateria, baix, acords)
         int cancons = 0;                         // cançons que hi han contribuït
         std::string avis;                        // si n'hi ha massa poques, etc.
     };
@@ -137,6 +150,19 @@ namespace mibase::creador
         venen d'una banda (fontDe); els de la biblioteca no hi són. */
     std::vector<musics::NotaSona> notesDeBanda (const Proposta& r, int part);
 
-    /** 1.57: la proposta sonant (bateria, baix i acords), estèreo a «fs». «part» = -1: tota la cançó; si no, només aquesta. */
-    std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs);
+    /** 1.77: l'instrument per a un so triat (el crea l'aplicació, que sap fer-los) i, per a la bateria, les notes que té el kit. */
+    struct InstrumentPaper
+    {
+        std::shared_ptr<Instrument> instrument;
+        std::vector<int> notesKit;   // buit = qualsevol nota
+    };
+    using CreaInstrument = std::function<InstrumentPaper (int paper)>;
+    /** 1.77: una nota de bateria General MIDI que el kit no té → la més semblant que sí que té (-1 si cap). */
+    int notaDeKit (int gm, const std::vector<int>& disponibles);
+
+    /** 1.57: la proposta sonant (bateria, baix i acords), estèreo a «fs». «part» = -1: tota la cançó; si no, només aquesta.
+        1.77: amb «crea», els instruments que tenen so triat sonen amb el seu instrument de debò. */
+    std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs, const CreaInstrument& crea = {});
+    /** 1.77: fa sonar unes notes (ticks de 120 per temps) amb un instrument, fora del fil d'àudio, i les suma a «m». */
+    void sonaAmbInstrument (bateria::Mostra& m, Instrument& ins, const std::vector<musics::NotaSona>& notes, double segTick, float guany);
 }
