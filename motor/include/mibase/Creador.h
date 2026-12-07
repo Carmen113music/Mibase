@@ -27,6 +27,7 @@ namespace mibase::creador
         double intensitat = 0.0;                 // -1 (íntima, suau) .. +1 (canyera, potent); 0 = res demanat
         std::vector<std::string> instruments;    // «piano», «veus», «guitarra acústica»...
         std::vector<std::string> sense;          // «bateria» (sense bateria)
+        bool nomes = false;                      // 1.80: «una intro només amb pads»
     };
 
     struct Peticio
@@ -72,6 +73,9 @@ namespace mibase::creador
         bool cadenat = false;                    // el dau no la toca
         int intensitat = 1;                      // 1.60: 0 suau, 1 base, 2 intensa, 3 màxima
         bool intensitatTriada = false;           // l'ha triada en Roger (el dau d'estructura no la toca)
+        std::array<bool, 4> calla {};            // 1.80: en aquesta part no toca (bateria, baix, acords, acords 2)
+        bool pads = false;                       // 1.80: en aquesta part els acords són un pad
+        std::string musicAcords;                 // 1.80: el que s'ha demanat per als acords d'aquesta part («guitarra arpegiada»)
     };
 
     /** 1.77: el so triat per a un instrument de la proposta (el que tindrà la pista quan es creï). Buit = so de prova. */
@@ -98,7 +102,8 @@ namespace mibase::creador
             1.79: "x" = aquest instrument no toca. */
         std::array<std::string, 4> fonts;        // 1.78: i Acords 2 ("" = cap; "=" = la banda de dalt; o una altra banda)
         std::array<SoPaper, 4> sons;             // 1.77: el so de cada instrument (bateria, baix, acords; 1.78: acords 2)
-        std::array<bool, 4> callaPerFrase {};     // 1.79: el «no toca» l'ha posat la frase (la propera frase el pot treure)
+        std::array<bool, 4> callaPerFrase {};
+        bool acords2PerFrase = false;            // 1.80: l'Acords 2 l'ha encès la frase («una intro amb pads i guitarra»)     // 1.79: el «no toca» l'ha posat la frase (la propera frase el pot treure)
         std::array<std::string, 4> musicsBanda;  // 1.78: quin músic de la banda («Acoustic Grand Piano»); buit = el que triï Mibase
         int cancons = 0;                         // cançons que hi han contribuït
         std::string avis;                        // si n'hi ha massa poques, etc.
@@ -148,6 +153,15 @@ namespace mibase::creador
     bool calla (const Proposta& r, int paper);
     /** 1.79: el que diu la frase per a tota la cançó, aplicat a la proposta: qui no toca, els pads, el músic d'acords. */
     void aplicaInstruments (Proposta& r, const Peticio& p);
+    /** 1.80: el que diu la frase per a cada part (qui no hi toca, pad, músic d'acords). També després de canviar l'estructura. */
+    void aplicaPerParts (Proposta& r, const Peticio& p);
+    /** 1.80: el músic d'una llista (els d'una banda) que s'assembla a un instrument demanat («guitarra arpegiada» →
+        «Guitar Picking»; «piano» → «Acoustic Grand Piano»). Buit si cap. */
+    std::string musicSemblant (const std::vector<std::string>& musics, const std::string& demanat);
+    /** 1.80: una cançó dura com a mínim 2:30 (en segons). */
+    constexpr double duradaMinima = 150.0;
+    /** 1.80: si la proposta dura menys de 2:30, repeteix el bloc estrofa–pont–tornada abans del final. */
+    void allargaMinim (Proposta& r);
     /** 1.79: la llargada màxima raonable d'una part («Intro» 8, «Estrofa» 24...). */
     int maximCompassos (const std::string& nomPart);
     /** 1.78: els músics d'acords d'una banda (guitarres, pianos, orgues...), el més adient primer. */

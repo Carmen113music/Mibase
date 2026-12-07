@@ -48,6 +48,8 @@ public:
             if (proposta.cadenatEstructura) return;
             mibase::creador::dauEstructura (proposta, bib, peticio, atzar);
             omplAcordsBuits();
+            mibase::creador::allargaMinim (proposta);   // 1.80
+            mibase::creador::aplicaPerParts (proposta, peticio);
             refesFiles();
         };
         btCadEstructura.onClick = [this] { proposta.cadenatEstructura = ! proposta.cadenatEstructura; actualitzaCadenats(); };
@@ -173,15 +175,11 @@ public:
             const int seg = juce::roundToInt (mibase::creador::duradaSegons (proposta));
             g.setFont (dibuix::lletra (17.0f, true));
             g.drawText (juce::String (seg / 60) + ":" + juce::String (seg % 60).paddedLeft ('0', 2), zDurada, juce::Justification::centredLeft);
-            g.setFont (dibuix::lletra (13.0f, true));
-            const auto musics = mibase::creador::descripcioBanda (proposta);   // 1.75
-            g.setColour (sobreGroove ? tema::accent : tema::text);
-            g.drawText (! musics.empty() ? S (musics) : proposta.groove.hiHa ? S (proposta.groove.origen) : juce::String ("-"), zGroove.withTrimmedRight (68), juce::Justification::centredLeft, true);
             g.setColour (tema::suau);
             g.setFont (dibuix::lletra (11.0f));
             g.drawText ("DURADA"_ca, zDurada.withY (zDurada.getY() - 16).withHeight (14), juce::Justification::centredLeft);
-            g.drawText ("GROOVE DE LA CANÇÓ (CLIC PER TRIAR ELS MÚSICS)"_ca, zGroove.withY (zGroove.getY() - 16).withHeight (14), juce::Justification::centredLeft);
         }
+        pintaMusics (g);   // 1.80
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (11.0f));
         g.drawText ("TONALITAT"_ca, zTon.withY (zTon.getY() - 16).withHeight (14), juce::Justification::centredLeft);
@@ -210,10 +208,12 @@ public:
         for (auto& fa : filesAcords)
         {
             if (fa.part >= proposta.parts.size()) continue;
+            if (fa.z.getBottom() > zAcords.getBottom()) continue;   // 1.80: no hi cap
             const auto& p = proposta.parts[fa.part];
+            const bool compacta = fa.z.getHeight() < 48;            // 1.80: tot en una línia (la intensitat, a la dreta)
             g.setColour (colorPart (p.nom));
             g.fillRoundedRectangle (fa.z.withWidth (4).toFloat().reduced (0.0f, 5.0f), 1.5f);
-            const auto l1 = fa.z.withHeight (30);
+            const auto l1 = compacta ? fa.z : fa.z.withHeight (30);
             g.setColour (tema::text);
             g.setFont (dibuix::lletra (13.0f, true));
             g.drawText (S (p.nom), l1.withTrimmedLeft (42).withWidth (90), juce::Justification::centredLeft, true);
@@ -221,7 +221,7 @@ public:
             for (auto& x : p.graus) gr += (gr.isEmpty() ? "" : " ") + S (x);
             // 1.57: cada acord es pot clicar per canviar-lo
             g.setFont (dibuix::lletra (14.0f, true));
-            auto za = l1.withTrimmedLeft (138).withWidth (juce::jmin (300, fa.z.getWidth() - 220));
+            auto za = l1.withTrimmedLeft (138).withWidth (juce::jmin (compacta ? 240 : 300, fa.z.getWidth() - 220));
             for (size_t j = 0; j < p.acords.size(); ++j)
             {
                 const auto t = S (p.acords[j]);
@@ -236,13 +236,14 @@ public:
             }
             g.setColour (tema::accent);
             g.setFont (dibuix::lletra (12.0f));
-            g.drawText (gr, l1.withTrimmedLeft (450).withTrimmedRight (80), juce::Justification::centredLeft, true);
+            if (! compacta) g.drawText (gr, l1.withTrimmedLeft (450).withTrimmedRight (80), juce::Justification::centredLeft, true);
             g.setColour (tema::suau);
             g.setFont (dibuix::lletra (11.5f));
             {
                 // 1.60: la intensitat de la part (bateria i baix): suau, base, intensa, màxima
-                auto zi = fa.z.withTrimmedTop (30).withTrimmedLeft (42).withHeight (20);
-                g.drawText ("Intensitat:"_ca, zi.removeFromLeft (70), juce::Justification::centredLeft, false);
+                auto zi = compacta ? juce::Rectangle<int> (fa.z.getRight() - 72 - 260, fa.z.getCentreY() - 10, 260, 20)
+                                   : fa.z.withTrimmedTop (30).withTrimmedLeft (42).withHeight (20);
+                if (! compacta) g.drawText ("Intensitat:"_ca, zi.removeFromLeft (70), juce::Justification::centredLeft, false);
                 static const char* noms[4] = { "Suau", "Base", "Intensa", "Màxima" };
                 for (int k = 0; k < 4; ++k)
                 {
@@ -334,16 +335,35 @@ public:
         btCadTempo.setBounds (zTempoProp.getX() + 110, zTempoProp.getY(), 30, 28);
         capDalt.removeFromLeft (20);
         zDurada = capDalt.removeFromLeft (80).withHeight (28);
-        capDalt.removeFromLeft (20);
-        zGroove = capDalt.withHeight (28);
-        btCadGroove.setBounds (zGroove.getRight() - 32, zGroove.getY(), 30, 28);
-        btDauGroove.setBounds (zGroove.getRight() - 64, zGroove.getY(), 30, 28);
-        btSons.setBounds (zGroove.getRight() - 136, zGroove.getY(), 68, 28);   // 1.77
-        zGroove.setWidth (zGroove.getWidth() - 72);
+        // 1.80: «Músics i sons», un bloc a part: la banda (i el groove) a dalt; una targeta per instrument (qui toca i amb quin so)
+        d.removeFromTop (10);
+        zMusics = d.removeFromTop (106);
+        {
+            auto m = zMusics.reduced (12, 8);
+            auto cap = m.removeFromTop (24);
+            btCadGroove.setBounds (cap.removeFromRight (30));
+            cap.removeFromRight (2);
+            btDauGroove.setBounds (cap.removeFromRight (30));
+            cap.removeFromRight (8);
+            cap.removeFromLeft (118);
+            zBandaCap = cap.reduced (0, 1);
+            zGroove = zBandaCap;
+            m.removeFromTop (6);
+            const int gap = 8, ample = (m.getWidth() - 3 * gap) / 4;
+            for (int i = 0; i < 4; ++i)
+            {
+                zCarta[(size_t) i] = m.removeFromLeft (ample);
+                m.removeFromLeft (gap);
+                auto c = zCarta[(size_t) i].reduced (10, 5).withTrimmedLeft (4);
+                c.removeFromTop (18);
+                zFont[(size_t) i] = c.removeFromTop (20);
+                zSo[(size_t) i] = c.removeFromTop (20);
+            }
+        }
         btCadGroove.setVisible (! proposta.parts.empty());
         btDauGroove.setVisible (! proposta.parts.empty());
-        btSons.setVisible (! proposta.parts.empty());
-        d.removeFromTop (14);
+        btSons.setVisible (false);   // 1.80: el so es tria a cada targeta
+        d.removeFromTop (12);
         auto tEstr = d.removeFromTop (22);
         btCadEstructura.setBounds (tEstr.removeFromRight (30));
         tEstr.removeFromRight (4);
@@ -351,27 +371,33 @@ public:
         tEstr.removeFromRight (10);
         btEscolta.setBounds (tEstr.removeFromRight (btEscolta.ampladaIdeal()).withSizeKeepingCentre (btEscolta.ampladaIdeal(), 24));
         btEscolta.setVisible (! proposta.parts.empty());
-        tEstr.removeFromRight (8);
-        btPistes.setBounds (tEstr.removeFromRight (btPistes.ampladaIdeal()).withSizeKeepingCentre (btPistes.ampladaIdeal(), 24));   // 1.79
-        btPistes.setVisible (! proposta.parts.empty());
         zTitolEstructura = tEstr;
         d.removeFromTop (6);
         zEstructura = d.removeFromTop (56);
-        d.removeFromTop (16);
-        zAvis = d.removeFromBottom (20);
+        d.removeFromTop (12);
+        {
+            // 1.80: «Passa a pistes», gran, a baix a la dreta
+            auto baix = d.removeFromBottom (44);
+            btPistes.setBounds (baix.removeFromRight (220).withSizeKeepingCentre (220, 38));
+            btPistes.setVisible (! proposta.parts.empty());
+            zAvis = baix.withTrimmedRight (12);
+        }
         zTitolAcords = d.removeFromTop (18);
         zAcords = d;
         refesBlocs();
         int y = zAcords.getY();
+        // 1.80: si no hi caben, les files s'estrenyen una mica
+        const int altFila = juce::jlimit (34, 56, zAcords.getHeight() / juce::jmax (1, (int) filesAcords.size()));
         for (auto& fa : filesAcords)
         {
-            fa.z = { zAcords.getX(), y, zAcords.getWidth(), 52 };
-            const bool visible = y + 52 <= zAcords.getBottom();
-            fa.play->setBounds (fa.z.getX() + 10, y + 2, 28, 26);
-            fa.dau->setBounds (fa.z.getRight() - 64, y + 1, 30, 28);
-            fa.cadenat->setBounds (fa.z.getRight() - 32, y + 1, 30, 28);
+            fa.z = { zAcords.getX(), y, zAcords.getWidth(), altFila - 4 };
+            const bool visible = y + altFila - 4 <= zAcords.getBottom();
+            const int yb = altFila - 4 < 48 ? fa.z.getCentreY() - 14 : y + 1;   // 1.80: a la línia compacta, centrats
+            fa.play->setBounds (fa.z.getX() + 10, yb + 1, 28, 26);
+            fa.dau->setBounds (fa.z.getRight() - 64, yb, 30, 28);
+            fa.cadenat->setBounds (fa.z.getRight() - 32, yb, 30, 28);
             for (auto* b : { fa.play.get(), fa.dau.get(), fa.cadenat.get() }) b->setVisible (visible);
-            y += 56;
+            y += altFila;
         }
     }
 
@@ -412,11 +438,12 @@ public:
         for (auto& zi : zonesIntensitat) acord = acord || zi.z.contains (e.getPosition());
         if (acord || sobreAcord) repaint (zAcords);
         sobreAcord = acord;
-        const bool groove = ! proposta.parts.empty() && zGroove.withTrimmedRight (68).contains (e.getPosition());   // 1.75
-        if (groove != sobreGroove) { sobreGroove = groove; repaint (zGroove); }
+        const int zona = zonaMusics (e.getPosition());   // 1.80
+        const bool groove = zona >= 0;
+        if (zona != sobreMusics) { sobreMusics = zona; repaint (zMusics); }
         setMouseCursor (acord || s >= 0 || groove ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     }
-    void mouseExit (const juce::MouseEvent&) override { if (blocSobre >= 0) { blocSobre = -1; repaint (zEstructura); } }
+    void mouseExit (const juce::MouseEvent&) override { if (blocSobre >= 0) { blocSobre = -1; repaint (zEstructura); } if (sobreMusics >= 0) { sobreMusics = -1; repaint (zMusics); } }
     void mouseUp (const juce::MouseEvent& e) override
     {
         if (voraArr >= 0)   // 1.72: s'ha acabat d'arrossegar un límit
@@ -426,7 +453,13 @@ public:
             arrossegat = false;
             if (fet) { refesFiles(); repaint(); return; }
         }
-        if (! proposta.parts.empty() && zGroove.withTrimmedRight (68).contains (e.getPosition())) { menuBanda(); return; }   // 1.75
+        if (const int zona = zonaMusics (e.getPosition()); zona >= 0)   // 1.80
+        {
+            if (zona == 0) menuBanda (-1, zBandaCap);
+            else if (zona <= 4) menuBanda (zona - 1, zFont[(size_t) zona - 1]);
+            else menuSons (zona - 5, zSo[(size_t) zona - 5]);
+            return;
+        }
         for (auto& za : zonesAcord)
             if (za.z.contains (e.getPosition())) { menuAcord (za.part, za.j); return; }
         for (auto& zi : zonesIntensitat)
@@ -538,7 +571,7 @@ private:
         btSons.setColorIcona (std::any_of (proposta.sons.begin(), proposta.sons.end(), [] (auto& x) { return ! x.buit(); }) ? tema::accent : juce::Colour());
     }
 
-    void menuSons()
+    void menuSons (int nomesPaper = -1, std::optional<juce::Rectangle<int>> on = std::nullopt)   // 1.80: d'un sol instrument
     {
         struct Accio { int paper; mibase::creador::SoPaper so; };
         auto accions = std::make_shared<std::vector<Accio>>();
@@ -570,7 +603,9 @@ private:
         const auto gmActual = [&] (int paper) { return mibase::gm::programa (proposta.sons[(size_t) paper].instrument); };
         for (int p = 0; p < mibase::creador::numPapers; ++p)
         {
+            if (nomesPaper >= 0 && p != nomesPaper) continue;
             juce::PopupMenu sub;
+            if (nomesPaper >= 0) sub.addSectionHeader ("So de: "_ca + juce::String (noms[p]));
             item (sub, "So de prova (el senzill del Creador)"_ca, p, {});
             sub.addSeparator();
             if (p == mibase::creador::PaperBateria)
@@ -593,11 +628,12 @@ private:
                                 proposta.sons[(size_t) p].instrument.rfind ("sf2:", 0) == 0);
             }
             const auto& ara = proposta.sons[(size_t) p];
-            m.addSubMenu (juce::String (noms[p]) + ": " + (ara.buit() ? "so de prova"_ca : S (ara.nom)), sub);
+            if (nomesPaper >= 0) m = sub;
+            else m.addSubMenu (juce::String (noms[p]) + ": " + (ara.buit() ? "so de prova"_ca : S (ara.nom)), sub);
         }
         m.addSeparator();
-        m.addItem (-1, "Els VST3 es podran posar a les pistes quan la proposta s'hi passi"_ca, false);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btSons),
+        m.addItem (-1, "Els VST3 es poden posar a les pistes després de «Passa a pistes»"_ca, false);
+        m.showMenuAsync (on ? juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (*on)) : juce::PopupMenu::Options().withTargetComponent (&btSons),
                          [this, accions, baseGM, baseSf2, sp = juce::Component::SafePointer<PanellCrear> (this)] (int r)
         {
             if (sp == nullptr || r == 0) return;
@@ -644,7 +680,7 @@ private:
         });
     }
 
-    void menuBanda()
+    void menuBanda (int nomesPaper = -1, std::optional<juce::Rectangle<int>> on = std::nullopt)   // 1.80: d'un sol instrument
     {
         // 1.75: una banda per a tot; 1.76: o cada instrument d'un lloc (la biblioteca o una banda);
         // 1.78: el músic d'acords de cada banda (guitarra, piano...) i un segon instrument d'acords
@@ -701,7 +737,9 @@ private:
             const char* noms[4] = { "Bateria", "Baix", "Acords", "Acords 2" };
             for (int paper = 0; paper < mibase::creador::numPapers; ++paper)
             {
+                if (nomesPaper >= 0 && paper != nomesPaper) continue;
                 juce::PopupMenu sub;
+                if (nomesPaper >= 0) sub.addSectionHeader ("Qui toca: "_ca + juce::String (noms[paper]));
                 const auto& f = proposta.fonts[(size_t) paper];
                 const bool segon = paper == mibase::creador::PaperAcords2;
                 if (segon) afegeix (sub, "Cap (un sol instrument d'acords)"_ca, paper, "", "", f.empty() || f == "-");
@@ -717,12 +755,23 @@ private:
                 const auto font = mibase::creador::fontDe (proposta, paper);
                 juce::String txt = mibase::creador::calla (proposta, paper) ? "cap"_ca : font.empty() ? (segon ? "cap"_ca : paper == mibase::creador::PaperAcords ? "suaus"_ca : "biblioteca"_ca) : nomBanda (font);
                 if (const auto mu = mibase::creador::musicDe (proposta, paper); ! mu.empty() && ! font.empty()) txt += " (" + S (mu) + ")";
-                m.addSubMenu (juce::String (noms[paper]) + ": " + txt, sub);
+                if (nomesPaper >= 0) m = sub;
+                else m.addSubMenu (juce::String (noms[paper]) + ": " + txt, sub);
             }
         }
         m.addSeparator();
         m.addItem (2, bibM == nullptr ? "Importa músics de Jammer..."_ca : "Torna a importar músics de Jammer..."_ca);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (zGroove)),
+        if (nomesPaper >= 0 && bibM == nullptr)
+        {
+            // sense músics importats: només la biblioteca (o cap)
+            m = {};
+            const bool acordsP = nomesPaper >= mibase::creador::PaperAcords;
+            afegeix (m, acordsP ? "Acords suaus (sense músic)"_ca : "De la biblioteca (el groove de les teves cançons)"_ca, nomesPaper, "-", "", ! mibase::creador::calla (proposta, nomesPaper));
+            afegeix (m, "Cap (aquest instrument no toca)"_ca, nomesPaper, "x", "", mibase::creador::calla (proposta, nomesPaper));
+            m.addSeparator();
+            m.addItem (2, "Importa músics de Jammer..."_ca);
+        }
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (on ? *on : zGroove)),
                          [this, accions, sp = juce::Component::SafePointer<PanellCrear> (this)] (int r)
         {
             if (sp == nullptr || r <= 0) return;
@@ -1191,7 +1240,7 @@ private:
     int generacio = 0;
     Boto btEscolta { "Escolta"_ca, dibuix::Icona::Play, Boto::Estil::Secundari };
     Boto btSons { "Sons", dibuix::Icona::Piano, Boto::Estil::Subtil };          // 1.77
-    Boto btPistes { "Passa a pistes", dibuix::Icona::Pistes, Boto::Estil::Subtil };   // 1.79
+    Boto btPistes { "Passa a pistes", dibuix::Icona::Pistes, Boto::Estil::Primari };   // 1.79 (1.80: gran, a baix)
     Boto btDauGroove { "", dibuix::Icona::Dau, Boto::Estil::Subtil };          // 1.60
     Boto btCadGroove { "", dibuix::Icona::CadenatObert, Boto::Estil::Subtil };
     Boto btInterpreta { "Interpreta", std::nullopt, Boto::Estil::Secundari };
@@ -1207,5 +1256,88 @@ private:
     juce::Rectangle<int> zDurada, zGroove;   // 1.60
     std::unique_ptr<juce::FileChooser> triaCarpeta;   // 1.75
     bool sobreGroove = false;                          // 1.75
+    // 1.80: el bloc «Músics i sons»
+    juce::Rectangle<int> zMusics, zBandaCap;
+    std::array<juce::Rectangle<int>, 4> zCarta, zFont, zSo;
+    int sobreMusics = -1;   // 0 la banda; 1..4 qui toca; 5..8 el so
+
+    int zonaMusics (juce::Point<int> p) const
+    {
+        if (proposta.parts.empty()) return -1;
+        if (zBandaCap.contains (p)) return 0;
+        for (int i = 0; i < 4; ++i)
+        {
+            if (zFont[(size_t) i].contains (p)) return 1 + i;
+            if (zSo[(size_t) i].contains (p)) return 5 + i;
+        }
+        return -1;
+    }
+
+    juce::String textFont (int paper) const
+    {
+        if (mibase::creador::calla (proposta, paper)) return "no toca"_ca;
+        const auto font = mibase::creador::fontDe (proposta, paper);
+        if (font.empty())
+        {
+            if (paper == mibase::creador::PaperAcords2) return "cap"_ca;
+            if (paper == mibase::creador::PaperAcords) return "acords suaus"_ca;
+            return proposta.groove.hiHa ? "les teves cançons ("_ca + S (proposta.groove.origen) + ")" : "les teves cançons"_ca;
+        }
+        const auto m = mibase::creador::musicDe (proposta, paper);
+        if (font == proposta.banda) return m.empty() ? "la banda"_ca : S (m);   // 1.80: curt (la banda ja es veu a dalt)
+        juce::String t = nomBanda (font);
+        if (! m.empty()) t += juce::String::fromUTF8 (" \xc2\xb7 ") + S (m);
+        return t;
+    }
+
+    void pintaMusics (juce::Graphics& g)
+    {
+        if (proposta.parts.empty() || zMusics.isEmpty()) return;
+        const auto fletxa = juce::String::fromUTF8 ("  \xe2\x96\xbe");
+        g.setColour (tema::superficie);
+        g.fillRoundedRectangle (zMusics.toFloat(), 10.0f);
+        g.setColour (tema::accent.withAlpha (0.55f));
+        g.drawRoundedRectangle (zMusics.toFloat().reduced (0.5f), 10.0f, 1.2f);
+        auto cap = zMusics.reduced (12, 8).removeFromTop (24);
+        g.setColour (tema::accent);
+        g.setFont (dibuix::lletra (12.5f, true));
+        g.drawText ("MÚSICS I SONS"_ca, cap.removeFromLeft (118), juce::Justification::centredLeft);
+        // la banda: un clic per triar-la (o tot de la biblioteca)
+        const auto banda = proposta.banda.empty() ? "cap (tot de les teves cançons)"_ca : nomBanda (proposta.banda);
+        g.setColour (sobreMusics == 0 ? tema::sobre : tema::superficie2);
+        g.fillRoundedRectangle (zBandaCap.toFloat(), 6.0f);
+        g.setColour (sobreMusics == 0 ? tema::accent : tema::text);
+        g.setFont (dibuix::lletra (13.0f, true));
+        g.drawText ("Banda: "_ca + banda + fletxa, zBandaCap.reduced (8, 0), juce::Justification::centredLeft, true);
+        static const char* noms[4] = { "Bateria", "Baix", "Acords", "Acords 2" };
+        const juce::Colour colors[4] = { tema::bateria, tema::midi, tema::guitarra, tema::sinte };
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto c = zCarta[(size_t) i];
+            const bool calla = mibase::creador::calla (proposta, i) || (i == mibase::creador::PaperAcords2 && mibase::creador::fontDe (proposta, i).empty());
+            g.setColour (tema::fons);
+            g.fillRoundedRectangle (c.toFloat(), 8.0f);
+            g.setColour (colors[i].withAlpha (calla ? 0.35f : 1.0f));
+            g.fillRoundedRectangle (c.toFloat().withWidth (4.0f), 2.0f);
+            auto t = c.reduced (10, 5).withTrimmedLeft (4);
+            g.setColour (calla ? tema::suau : tema::text);
+            g.setFont (dibuix::lletra (13.0f, true));
+            g.drawText (noms[i], t.removeFromTop (18), juce::Justification::centredLeft);
+            auto linia = [&] (juce::Rectangle<int> z, const juce::String& etiqueta, const juce::String& valor, bool sobre)
+            {
+                if (sobre) { g.setColour (tema::sobre); g.fillRoundedRectangle (z.toFloat().expanded (4.0f, 0.0f), 4.0f); }
+                g.setFont (dibuix::lletra (11.0f));
+                g.setColour (tema::suau);
+                g.drawText (etiqueta, z.removeFromLeft (34), juce::Justification::centredLeft);
+                g.setFont (dibuix::lletra (12.0f, true));
+                g.setColour (sobre ? tema::accent : tema::textMig);
+                g.drawText (valor + fletxa, z, juce::Justification::centredLeft, true);
+            };
+            linia (zFont[(size_t) i], "Toca"_ca, textFont (i), sobreMusics == 1 + i);
+            const auto& so = proposta.sons[(size_t) i];
+            linia (zSo[(size_t) i], "So"_ca, so.buit() ? "so de prova"_ca : S (so.nom), sobreMusics == 5 + i);
+        }
+    }
+
     juce::Rectangle<int> zTon, zTempoProp, zTitolEstructura, zEstructura, zTitolAcords, zAcords, zAvis;
 };

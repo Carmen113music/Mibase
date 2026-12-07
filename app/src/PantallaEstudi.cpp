@@ -1177,7 +1177,7 @@ void PantallaEstudi::actualitzaBarres()
 
 void PantallaEstudi::scrollBarMoved (juce::ScrollBar* barra, double inici)
 {
-    if (barra == &barraH) estat.iniciVista = juce::jmax (0.0, inici);
+    if (barra == &barraH) { estat.iniciVista = juce::jmax (0.0, inici); seguiment.aturaPerMa(); }   // 1.80
     else estat.desplY = juce::jmax (0, (int) inici);
     estat.avisa();
 }
@@ -1207,6 +1207,7 @@ void PantallaEstudi::roda (const juce::MouseEvent& e, const juce::MouseWheelDeta
     else if (e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY))
     {
         estat.iniciVista = juce::jmax (0.0, estat.iniciVista - d * 300.0 / estat.pxPerSegon);
+        seguiment.aturaPerMa();   // 1.80: moure de costat amb la roda
     }
     else
     {

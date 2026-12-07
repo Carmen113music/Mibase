@@ -19,13 +19,17 @@ namespace mibase
         void reinicia() { *this = SeguimentCapcal { llindar, suavitat }; }
         bool pausat() const noexcept { return pausa; }
         bool actiu() const noexcept { return seguint; }
+        /** 1.80: l'usuari ha mogut la vista (barra, roda): deixa de seguir fins que es reinicia. */
+        void aturaPerMa() noexcept { pausa = true; }
 
         /** Torna on ha de començar la vista. capcal i inici en les mateixes unitats; amplada = el que es veu;
             dt = segons des de la crida anterior; tempsCentrar = segons per portar el capçal de la vora al mig. */
         double pas (double capcal, double inici, double amplada, double dt, double tempsCentrar, double minInici = 0.0)
         {
             if (amplada <= 0.0 || dt <= 0.0 || pausa) return inici;
-            if (! primer && std::abs (inici - ultimaVista) > 1.0e-6 * std::max (1.0, std::abs (inici))) { pausa = true; return inici; }   // l'han mogut a mà
+            // l'han mogut a mà. 1.80: només si s'ha mogut de debò (més d'un 2 % del que es veu): un retoc petit d'un
+            // altre lloc (arrodonir, refer la barra) aturava el seguiment i el capçal se n'anava per la dreta
+            if (! primer && std::abs (inici - ultimaVista) > 0.02 * amplada) { pausa = true; return inici; }
             if (! primer)
             {
                 const double d = capcal - ultimCapcal;

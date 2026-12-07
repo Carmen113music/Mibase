@@ -118,6 +118,14 @@ namespace mibase::creador
             static const std::vector<Instrument> v = {
                 { { "piano" }, "piano" }, { { "pianos" }, "piano" }, { { "teclat" }, "teclats" }, { { "teclats" }, "teclats" }, { { "teclados" }, "teclats" },
                 { { "veu" }, "veus" }, { { "veus" }, "veus" }, { { "voz" }, "veus" }, { { "voces" }, "veus" }, { { "cors" }, "veus" }, { { "coros" }, "veus" },
+                // 1.80: com toca la guitarra (abans que «guitarra» sola)
+                { { "guitarra", "arpegiada" }, "guitarra arpegiada" }, { { "guitarres", "arpegiades" }, "guitarra arpegiada" }, { { "arpegiada" }, "guitarra arpegiada" },
+                { { "arpegis" }, "guitarra arpegiada" }, { { "arpegiat" }, "guitarra arpegiada" }, { { "punteig" }, "guitarra arpegiada" }, { { "fingerpicking" }, "guitarra arpegiada" },
+                { { "guitarra", "distorsionada" }, "guitarra distorsionada" }, { { "guitarres", "distorsionades" }, "guitarra distorsionada" },
+                { { "distorsionada" }, "guitarra distorsionada" }, { { "distorsionades" }, "guitarra distorsionada" }, { { "distorsio" }, "guitarra distorsionada" },
+                { { "guitarra", "rasguejada" }, "guitarra rasguejada" }, { { "rasgueig" }, "guitarra rasguejada" }, { { "rasguejada" }, "guitarra rasguejada" },
+                { { "orgue" }, "orgue" }, { { "organo" }, "orgue" }, { { "organ" }, "orgue" }, { { "piano", "electric" }, "piano el\xC3\xA8" "ctric" }, { { "rhodes" }, "piano el\xC3\xA8" "ctric" },
+                { { "banjo" }, "banjo" }, { { "acordio" }, "acordi\xC3\xB3" }, { { "metalls" }, "metalls" }, { { "vents" }, "metalls" },
                 { { "guitarra", "acustica" }, "guitarra ac\xC3\xBAstica" }, { { "acustica" }, "guitarra ac\xC3\xBAstica" },
                 { { "guitarra", "electrica" }, "guitarra el\xC3\xA8" "ctrica" }, { { "guitarres" }, "guitarres" }, { { "guitarra" }, "guitarres" }, { { "guitarras" }, "guitarres" },
                 { { "sinte" }, "sintes" }, { { "sintes" }, "sintes" }, { { "sintetitzador" }, "sintes" }, { { "synth" }, "sintes" }, { { "sintetizador" }, "sintes" },
@@ -134,6 +142,7 @@ namespace mibase::creador
             for (auto& x : grupsSinonims()[0]) if (w == x) return 1.0;      // canyera
             if (w == "fluixa" || w == "fluix" || w == "lenta" || w == "lent" || w == "despullada" || w == "minimalista") return -0.7;
             if (w == "forta" || w == "fort" || w == "explosiva" || w == "explosiu" || w == "brutal" || w == "epica" || w == "fuerte") return 0.8;
+            if (w == "anima" || w == "animada" || w == "animat" || w == "arrenca" || w == "explota" || w == "puja" || w == "anima" || w == "animado") return 0.7;   // 1.80
             return 0.0;
         }
 
@@ -220,21 +229,23 @@ namespace mibase::creador
                 if (coincideix (w, i, np.e)) { llocsPart.push_back ({ i, np.part }); break; }
         std::vector<int> partDeParaula (w.size(), -1);
         // els separadors originals (comes, punts) tallen el tros d'una part
-        std::vector<bool> tall (w.size(), false);
+        std::vector<bool> tall (w.size(), false), tallFort (w.size(), false);   // 1.80: el punt acaba el tros d'una part; la coma, no
         {
             size_t k = 0;
-            bool hiHaTall = false;
+            bool hiHaTall = false, hiHaFort = false;
             for (size_t i = 0; i < frase.size(); ++i)
             {
                 const char c = frase[i];
+                if (c == '.' || c == ';' || c == ':' || c == '!' || c == '?') hiHaFort = true;
                 if (c == ',' || c == '.' || c == ';' || c == ':') hiHaTall = true;
                 else if (std::isalnum ((unsigned char) c) || (unsigned char) c >= 0x80)
                 {
                     // inici d'una paraula
                     if (i == 0 || ! (std::isalnum ((unsigned char) frase[i - 1]) || (unsigned char) frase[i - 1] >= 0x80))
                     {
-                        if (k < tall.size()) tall[k] = hiHaTall;
+                        if (k < tall.size()) { tall[k] = hiHaTall; tallFort[k] = hiHaFort; }
                         hiHaTall = false;
+                        hiHaFort = false;
                         ++k;
                     }
                 }
@@ -248,7 +259,7 @@ namespace mibase::creador
             for (size_t i = ini >= 2 ? ini - 2 : 0; i < ini; ++i) if (partDeParaula[i] < 0) partDeParaula[i] = (int) j;
             for (size_t i = ini; i < fi; ++i)
             {
-                if (i > ini && tall[i]) break;
+                if (i > ini && tallFort[i]) break;
                 partDeParaula[i] = (int) j;
             }
         }
@@ -306,6 +317,8 @@ namespace mibase::creador
             {
                 if (partDeParaula[i] != (int) j) continue;
                 if (w[i] == "sense" || w[i] == "sin" || w[i] == "without") { sense = true; continue; }
+                if (w[i] == "nomes" || w[i] == "solament" || w[i] == "unicament" || w[i] == "solo" || w[i] == "only" || w[i] == "sols") { pp.nomes = true; sense = false; continue; }   // 1.80
+                if (w[i] == "amb" || w[i] == "con" || w[i] == "with") { sense = false; continue; }
                 const double v = intensitatDeParaula (w[i]);
                 if (v != 0.0) pp.intensitat = v;
                 for (auto& ins : instruments())
@@ -469,7 +482,22 @@ namespace mibase::creador
             Part pt;
             pt.nom = nom;
             pt.compassos = nom == "Intro" || nom == "Final" ? 4 : 8;
-            if (nom == "Intro") r.parts.insert (r.parts.begin(), pt); else r.parts.push_back (pt);
+            // 1.80: al seu lloc (abans, una estrofa demanada podia quedar darrere del final)
+            auto primera = [&] (std::initializer_list<const char*> noms) -> size_t
+            {
+                for (size_t k = 0; k < r.parts.size(); ++k) for (auto* x : noms) if (r.parts[k].nom == x) return k;
+                return r.parts.size();
+            };
+            size_t on = r.parts.size();
+            if (nom == "Intro") on = 0;
+            else if (nom == "Final") on = r.parts.size();
+            else if (nom == "Estrofa") on = std::min (primera ({ "Pont", "Tornada", "C", "Final" }), r.parts.size());
+            else if (nom == "Pont") on = std::min (primera ({ "Tornada", "C", "Final" }), r.parts.size());
+            else if (nom == "Tornada") { const auto f = primera ({ "C", "Final" }); on = f; }
+            else on = primera ({ "Final" });
+            if (on > r.parts.size()) on = r.parts.size();
+            if (pt.nom == "Estrofa" || pt.nom == "Tornada") pt.compassos = 16;
+            r.parts.insert (r.parts.begin() + (std::ptrdiff_t) on, pt);
         }
         regularitza (r);
         // 1.60: la intensitat de cada part (la que en Roger havia triat per a un nom, es queda)
@@ -480,6 +508,7 @@ namespace mibase::creador
             for (auto& a : abans) if (a.intensitatTriada && a.nom == pt.nom) { pt.intensitat = a.intensitat; pt.intensitatTriada = true; feta = true; break; }
             if (! feta) pt.intensitat = intensitatPerDefecte (pt.nom, p, false);   // l'última tornada ja puja sola (nivellDe)
         }
+        aplicaPerParts (r, p);   // 1.80
     }
 
     namespace
@@ -720,6 +749,7 @@ namespace mibase::creador
         // 1.60: un sol groove per a tota la cançó (amb cadenat, es queda) i la intensitat de cada part
         if (! r.groove.cadenat || ! r.groove.hiHa) dauGroove (r, b, p, atzar);
         if (! r.groove.cadenat) dauBanda (r, p, atzar);   // 1.75: els músics (amb cadenat, es queden)
+        allargaMinim (r);           // 1.80: com a mínim 2:30 (les parts repetides porten els seus acords)
         aplicaInstruments (r, p);   // 1.79
         return r;
     }
@@ -819,6 +849,25 @@ namespace mibase::creador
         if (nom == "Pont") return 12;
         if (nom == "C" || nom == "Interludi" || nom == "Solo") return 16;
         return 24;
+    }
+
+    void allargaMinim (Proposta& r)
+    {
+        // 1.80: com a mínim 2:30: es repeteix el bloc estrofa (pont) tornada abans del final (o s'allarga la tornada)
+        for (int volta = 0; volta < 8 && duradaSegons (r) < duradaMinima; ++volta)
+        {
+            std::vector<Part> bloc;
+            for (auto& x : r.parts) if (x.nom == "Estrofa" || x.nom == "Pont" || x.nom == "Tornada") { bloc.push_back (x); if (x.nom == "Tornada") break; }
+            if (bloc.empty() || bloc.back().nom != "Tornada")
+            {
+                Part t; t.nom = "Tornada"; t.compassos = 8;
+                for (auto& x : r.parts) if (x.nom == "Tornada") t = x;
+                bloc = { t };
+            }
+            size_t on = r.parts.size();
+            for (size_t k = 0; k < r.parts.size(); ++k) if (r.parts[k].nom == "Final") { on = k; break; }
+            r.parts.insert (r.parts.begin() + (std::ptrdiff_t) on, bloc.begin(), bloc.end());
+        }
     }
 
     double duradaSegons (const Proposta& r)
@@ -1131,6 +1180,7 @@ namespace mibase::creador
         // 1.79: el que toca cada instrument d'una proposta (per escoltar-la i per passar-la a pistes)
         struct Muntatge
         {
+            std::vector<bool> padCompas;   // 1.80: compassos on els acords són el pad (sense músic, o la part ho demana)
             cancons::Fitxa f;
             std::vector<std::pair<int, bool>> acordPerCompas;   // arrel, menor
             std::vector<musics::NotaSona> notesB;
@@ -1189,9 +1239,9 @@ namespace mibase::creador
                     bool men = r.menor;
                     if (! pt.graus.empty()) arrelDeGrau (pt.graus[(size_t) grauDeCompas ((int) pt.graus.size(), k)], r.to, arrel, men);
                     acordPerCompas.push_back ({ arrel, men });
-                    f.bateria.push_back (k < (int) bat.size() ? bat[(size_t) k] : lector::Graella {});
+                    f.bateria.push_back (k < (int) bat.size() && ! pt.calla[PaperBateria] ? bat[(size_t) k] : lector::Graella {});   // 1.80
                     lector::CompasBaix cb;
-                    if (k < (int) bx.size())
+                    if (k < (int) bx.size() && ! pt.calla[PaperBaix])
                     {
                         const int base = 28 + ((arrel - 4) % 12 + 12) % 12;   // l'arrel entre E1 i D#2
                         for (int s = 0; s < 16; ++s)
@@ -1202,6 +1252,14 @@ namespace mibase::creador
                             }
                     }
                     f.baix.push_back (cb);
+                }
+                // 1.80: el pad d'aquesta part (si els acords no són de cap músic aquí, o la part el demana)
+                {
+                    bool acordsBanda = false;
+                    const int64_t a = (int64_t) compasGlobal * musics::ticksCompas, b = a + (int64_t) std::max (1, pt.compassos) * musics::ticksCompas;
+                    for (auto& x : notesB) if (x.grup == PaperAcords && x.tick >= a && x.tick < b) { acordsBanda = true; break; }
+                    const bool pad = ! calla (r, PaperAcords) && ! pt.calla[PaperAcords] && (pt.pads || ! acordsBanda);
+                    for (int k = 0; k < std::max (1, pt.compassos); ++k) mu.padCompas.push_back (pad);
                 }
                 compasGlobal += std::max (1, pt.compassos);
             }
@@ -1242,9 +1300,10 @@ namespace mibase::creador
                     nn.push_back ({ (int64_t) g * (musics::ticksCompas / 16), nota (g), 95, (fi - g) * (musics::ticksCompas / 16) - 4, musics::Rol::Baix });
                 }
             }
-            else
+            if (p == PaperAcords)   // 1.80: els compassos amb pad (tota la cançó si cap músic hi fa acords)
                 for (int k = 0; k < mu.n; ++k)
                 {
+                    if (k >= (int) mu.padCompas.size() || ! mu.padCompas[(size_t) k]) continue;
                     const auto [arrel, men] = mu.acordPerCompas[(size_t) k];
                     const int base = 52 + ((arrel - 4) % 12 + 12) % 12;
                     for (int iv : { 0, men ? 3 : 4, 7 })
@@ -1274,7 +1333,7 @@ namespace mibase::creador
         if (p0 >= p1) return nullptr;
         auto mu = munta (r, part);
         const auto& notesB = mu.notesB;
-        const bool hiHaBat = mu.hiHaBat, hiHaBaix = mu.hiHaBaix, hiHaAcords = mu.hiHaAcords;
+        const bool hiHaBat = mu.hiHaBat, hiHaBaix = mu.hiHaBaix;
         auto& f = mu.f;
         const auto& acordPerCompas = mu.acordPerCompas;
         const int n = mu.n;
@@ -1312,9 +1371,10 @@ namespace mibase::creador
             m->R = m->L;
         }
         // els acords: un so suau, a la zona del mig (si no els toca cap músic)
-        if (! hiHaAcords && ! fet[2] && ! calla (r, PaperAcords))
+        if (! fet[2] && ! calla (r, PaperAcords))
             for (int k = 0; k < n; ++k)
             {
+                if (k >= (int) mu.padCompas.size() || ! mu.padCompas[(size_t) k]) continue;   // 1.80
                 const auto [arrel, men] = acordPerCompas[(size_t) k];
                 const int base = 52 + ((arrel - 4) % 12 + 12) % 12;   // arrel entre E3 i D#4
                 for (int iv : { 0, men ? 3 : 4, 7 }) notaPad (*m, base + iv, k * compas, (k + 1) * compas - 0.02, 0.07f);

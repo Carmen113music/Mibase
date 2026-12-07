@@ -169,24 +169,86 @@ namespace mibase::creador
                 for (auto& pr : atmos::presetsFabrica())
                     if (pr.categoria == "Warm Pads") { r.sons[PaperAcords] = { atmos::idInstrument, pr.estat + ";pnom=" + pr.nom, {}, "ATMOS \xC2\xB7 " + pr.nom }; break; }
         }
-        // un instrument d'acords concret: el músic de la banda que el toca (si n'hi ha)
+        // un instrument d'acords concret: el músic de la banda que més s'hi assembla (1.80: «guitarra arpegiada», «orgue»...)
         const auto clau = fontDe (r, PaperAcords);
         if (! clau.empty() && ! demana ({ "pads" }))
         {
-            auto busca = [&] (std::initializer_list<const char*> paraules)
-            {
-                for (auto& m : musicsAcords (clau))
-                    for (auto* w : paraules) if (minuscules (m).find (w) != std::string::npos) return m;
-                return std::string();
-            };
-            std::string m;
-            if (demana ({ "piano" })) m = busca ({ "piano" });
-            if (m.empty() && demana ({ "teclats" })) m = busca ({ "piano", "organ", "electric piano", "keys" });
-            if (m.empty() && demana ({ "guitarres", "guitarra ac\xC3\xBAstica", "guitarra el\xC3\xA8" "ctrica" })) m = busca ({ "guitar" });
-            if (m.empty() && demana ({ "cordes" })) m = busca ({ "string" });
-            if (m.empty() && demana ({ "sintes" })) m = busca ({ "synth" });
-            if (! m.empty()) r.musicsBanda[PaperAcords] = m;
+            const auto llista = musicsAcords (clau);
+            for (auto& d : ins)
+                if (const auto m = musicSemblant (llista, d); ! m.empty()) { r.musicsBanda[PaperAcords] = m; break; }
         }
+
+        aplicaPerParts (r, p);
+    }
+
+    void aplicaPerParts (Proposta& r, const Peticio& p)
+    {
+        // 1.80: el que es demana per a una part: qui no hi toca, si és un pad, i quin músic d'acords
+        if (r.acords2PerFrase) { if (r.fonts[PaperAcords2] == "=") r.fonts[PaperAcords2].clear(); r.acords2PerFrase = false; }
+        for (auto& pt : r.parts)
+        {
+            pt.calla = {};
+            pt.pads = false;
+            pt.musicAcords.clear();
+            const auto it = p.parts.find (pt.nom);
+            if (it == p.parts.end()) continue;
+            const auto& pp = it->second;
+            auto te = [] (const std::vector<std::string>& v, const char* x) { return std::find (v.begin(), v.end(), x) != v.end(); };
+            bool acords = false;
+            for (auto& d : pp.instruments) acords = acords || (d != "bateria" && d != "baix" && d != "veus");
+            if (te (pp.sense, "bateria") || (pp.nomes && ! te (pp.instruments, "bateria"))) pt.calla[PaperBateria] = true;
+            if (te (pp.sense, "baix") || (pp.nomes && ! te (pp.instruments, "baix"))) pt.calla[PaperBaix] = true;
+            if (pp.nomes && ! acords) pt.calla[PaperAcords] = pt.calla[PaperAcords2] = true;
+            pt.pads = te (pp.instruments, "pads");
+            for (auto& d : pp.instruments) if (d != "bateria" && d != "baix" && d != "veus" && d != "pads") { pt.musicAcords = d; break; }
+            // «només amb pads i una guitarra»: el pad i, a sobre, la guitarra (Acords 2 en aquesta part, si cal)
+            if (pp.nomes && ! pt.pads) pt.calla[PaperAcords2] = true;
+        }
+        // «un pad i una guitarra» en una part: la guitarra hi va com a Acords 2 (només en aquesta part)
+        bool padIMusic = false;
+        for (auto& pt : r.parts) padIMusic = padIMusic || (pt.pads && ! pt.musicAcords.empty());
+        if (padIMusic && fontDe (r, PaperAcords2).empty() && ! fontDe (r, PaperAcords).empty())
+        {
+            r.fonts[PaperAcords2] = "=";
+            r.acords2PerFrase = true;
+            for (auto& pt : r.parts) if (! (pt.pads && ! pt.musicAcords.empty())) pt.calla[PaperAcords2] = true;
+        }
+    }
+
+    std::string musicSemblant (const std::vector<std::string>& musics, const std::string& demanat)
+    {
+        // per a cada instrument demanat: les paraules que el delaten al nom del músic de Jammer (per ordre de preferència)
+        // i les que el descarten
+        struct Regla { const char* demanat; std::vector<const char*> si, no; };
+        static const std::vector<Regla> regles = {
+            { "guitarra arpegiada", { "picking", "fills", "acoustic guitar", "guitar" }, { "strum", "pedal" } },
+            { "guitarra distorsionada", { "guitar lead", "electric guitar", "guitar" }, { "acoustic", "jazz", "steel", "pedal", "picking", "clean", "fills" } },
+            { "guitarra rasguejada", { "strum", "acoustic guitar", "guitar" }, { "picking", "pedal", "fills" } },
+            { "guitarra ac\xC3\xBAstica", { "acoustic guitar", "strum", "picking" }, { "electric", "pedal" } },
+            { "guitarra el\xC3\xA8" "ctrica", { "electric guitar", "guitar" }, { "acoustic", "steel", "pedal" } },
+            { "guitarres", { "guitar" }, { "pedal" } },
+            { "piano el\xC3\xA8" "ctric", { "electric piano", "rhodes", "piano" }, {} },
+            { "piano", { "acoustic grand piano", "piano" }, { "electric" } },
+            { "teclats", { "piano", "organ", "electric piano", "synth" }, {} },
+            { "orgue", { "organ" }, {} },
+            { "cordes", { "string" }, {} },
+            { "sintes", { "synth" }, { "bass" } },
+            { "banjo", { "banjo" }, {} },
+            { "acordi\xC3\xB3", { "accordian", "accordion" }, {} },
+            { "metalls", { "brass", "trumpet", "sax" }, {} } };
+        for (auto& rg : regles)
+        {
+            if (demanat != rg.demanat) continue;
+            for (auto* si : rg.si)
+                for (auto& m : musics)
+                {
+                    const auto l = minuscules (m);
+                    if (l.find (si) == std::string::npos) continue;
+                    if (std::any_of (rg.no.begin(), rg.no.end(), [&] (const char* x) { return l.find (x) != std::string::npos; })) continue;
+                    return m;
+                }
+        }
+        return {};
     }
 
     std::vector<std::string> musicsAcords (const std::string& clau)
@@ -266,8 +328,21 @@ namespace mibase::creador
         if (r.senseBanda) { r.banda.clear(); return; }
         const auto v = bandesPer (p, r.bpm);
         if (v.empty()) { r.banda.clear(); return; }
+        // 1.80: els instruments d'acords demanats (a tota la cançó o a una part)
+        std::vector<std::string> demanats;
+        for (auto& d : p.global.instruments) demanats.push_back (d);
+        for (auto& [nom, pp] : p.parts) for (auto& d : pp.instruments) demanats.push_back (d);
         std::vector<double> w;
-        for (auto& [b, x] : v) w.push_back (b.clau() == r.banda && v.size() > 1 ? 0.0 : x);   // una altra
+        for (auto& [b, x] : v)
+        {
+            double y = b.clau() == r.banda && v.size() > 1 ? 0.0 : x;   // una altra
+            if (y > 0.0 && ! demanats.empty())
+            {
+                const auto llista = musicsAcords (b.clau());
+                for (auto& d : demanats) if (! musicSemblant (llista, d).empty()) y *= 2.5;   // té el músic que es demana
+            }
+            w.push_back (y);
+        }
         if (std::all_of (w.begin(), w.end(), [] (double x) { return x <= 0.0; })) w.assign (w.size(), 1.0);
         r.banda = v[std::discrete_distribution<size_t> (w.begin(), w.end()) (atzar)].first.clau();
     }
@@ -380,8 +455,13 @@ namespace mibase::creador
                 if (! papers.count (paper)) continue;   // 1.76: aquest instrument ve d'un altre lloc
                 const auto rol = paper == PaperBateria ? rolBat : paper == PaperBaix ? musics::Rol::Baix : musics::Rol::Ritme;
                 // 1.78: el músic d'acords triat (Acords 2 només toca amb el seu: no se'n busca un altre)
-                const auto music = rol == musics::Rol::Ritme ? musicDe (r, paper) : std::string();
+                auto music = rol == musics::Rol::Ritme ? musicDe (r, paper) : std::string();
                 if (rol == musics::Rol::Ritme && music.empty()) continue;
+                if (pt.calla[(size_t) paper]) continue;   // 1.80: en aquesta part no toca
+                if (paper == PaperAcords && pt.pads) continue;   // 1.80: en aquesta part, els acords són un pad
+                // 1.80: el músic que s'ha demanat per a aquesta part («una intro amb una guitarra arpegiada»)
+                if ((paper == PaperAcords || paper == PaperAcords2) && ! pt.musicAcords.empty())
+                    if (const auto m = musicSemblant (musicsAcords (clau), pt.musicAcords); ! m.empty()) music = m;
                 const size_t abans = out.size();
                 auto partDeMusic = [&] (const std::vector<std::string>& c) -> std::string
                 {
