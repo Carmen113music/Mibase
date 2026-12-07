@@ -477,44 +477,90 @@ private:
 
     void menuBanda()
     {
+        // 1.75: una banda per a tot; 1.76: o cada instrument d'un lloc (la biblioteca o una banda)
         juce::PopupMenu m;
         const auto bibM = mibase::musics::actual();
-        m.addItem (1, "Sense músics: el groove de les cançons de la biblioteca"_ca, true, proposta.banda.empty());
-        std::vector<std::string> claus;
-        if (bibM != nullptr)
+        std::vector<std::pair<int, std::string>> accions;   // paper (-1 = tota la banda), clau ("-" = biblioteca, "" = com la banda)
+        auto afegeix = [&] (juce::PopupMenu& menu, const juce::String& text, int paper, const std::string& clau, bool marcat)
         {
-            m.addSeparator();
-            m.addSectionHeader ("Els que encaixen amb el que has demanat"_ca);
-            const auto adients = mibase::creador::bandesPer (peticio, proposta.bpm);
+            accions.push_back ({ paper, clau });
+            menu.addItem ((int) accions.size() + 100, text, true, marcat);
+        };
+        auto llistaBandes = [&] (juce::PopupMenu& menu, int paper, const std::string& actual)
+        {
+            if (bibM == nullptr) return;
+            menu.addSectionHeader ("Les que encaixen amb el que has demanat"_ca);
+            const auto adients = mibase::creador::bandesPer (peticio, proposta.bpm, paper);
             for (size_t k = 0; k < adients.size() && k < 8; ++k)
-            {
-                claus.push_back (adients[k].first.clau());
-                m.addItem ((int) claus.size() + 100, S (adients[k].first.nom()), true, adients[k].first.clau() == proposta.banda);
-            }
-            // totes, per estil
+                afegeix (menu, S (adients[k].first.nom()), paper, adients[k].first.clau(), adients[k].first.clau() == actual);
             juce::PopupMenu totes;
             std::map<std::string, juce::PopupMenu> perEstil;
             for (auto& b : mibase::musics::bandes (*bibM))
             {
                 if (b.tempsPerCompas != 4) continue;   // de moment el Creador fa cançons de 4/4
-                claus.push_back (b.clau());
-                perEstil[b.estil].addItem ((int) claus.size() + 100, S (b.variant.empty() ? b.estil : b.variant), true, b.clau() == proposta.banda);
+                if (paper == mibase::creador::PaperBateria && ! b.te (*bibM, mibase::musics::Rol::Bateria) && ! b.te (*bibM, mibase::musics::Rol::Peca)) continue;
+                if (paper == mibase::creador::PaperBaix && ! b.te (*bibM, mibase::musics::Rol::Baix)) continue;
+                if (paper == mibase::creador::PaperAcords && ! b.te (*bibM, mibase::musics::Rol::Ritme)) continue;
+                accions.push_back ({ paper, b.clau() });
+                perEstil[b.estil].addItem ((int) accions.size() + 100, S (b.variant.empty() ? b.estil : b.variant), true, b.clau() == actual);
             }
             for (auto& [e, sub] : perEstil) totes.addSubMenu (S (e), sub);
-            m.addSubMenu ("Totes les bandes"_ca, totes);
+            menu.addSubMenu ("Totes"_ca, totes);
+        };
+
+        const bool cap = proposta.banda.empty() && proposta.fonts[0].empty() && proposta.fonts[1].empty() && proposta.fonts[2].empty();
+        afegeix (m, "Sense músics: tot de la biblioteca (el que ha après de les teves cançons)"_ca, -2, "", cap);
+        if (bibM != nullptr)
+        {
+            juce::PopupMenu tota;
+            llistaBandes (tota, -1, proposta.banda);
+            m.addSubMenu ("Tota la banda"_ca, tota, true, nullptr, ! proposta.banda.empty());
+            m.addSeparator();
+            m.addSectionHeader ("Cada instrument d'un lloc"_ca);
+            const char* noms[3] = { "Bateria", "Baix", "Acords" };
+            for (int paper = 0; paper < 3; ++paper)
+            {
+                juce::PopupMenu sub;
+                const auto& f = proposta.fonts[(size_t) paper];
+                afegeix (sub, paper == mibase::creador::PaperAcords ? "Acords suaus (sense músic)"_ca : "De la biblioteca (el groove de les teves cançons)"_ca,
+                         paper, "-", f == "-" || (f.empty() && proposta.banda.empty()));
+                if (! proposta.banda.empty()) afegeix (sub, "Com la banda de dalt"_ca, paper, "", f.empty());
+                if (paper != mibase::creador::PaperAcords && proposta.groove.hiHa)
+                    afegeix (sub, "Un altre groove de la biblioteca"_ca, paper + 10, "-", false);
+                sub.addSeparator();
+                llistaBandes (sub, paper, f.empty() || f == "-" ? std::string() : f);
+                const auto font = mibase::creador::fontDe (proposta, paper);
+                m.addSubMenu (juce::String (noms[paper]) + ": " + (font.empty() ? (paper == mibase::creador::PaperAcords ? "suaus"_ca : "biblioteca"_ca) : nomBanda (font)), sub);
+            }
         }
         m.addSeparator();
         m.addItem (2, bibM == nullptr ? "Importa músics de Jammer..."_ca : "Torna a importar músics de Jammer..."_ca);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (zGroove)),
-                         [this, claus, sp = juce::Component::SafePointer<PanellCrear> (this)] (int r)
+                         [this, accions, sp = juce::Component::SafePointer<PanellCrear> (this)] (int r)
         {
             if (sp == nullptr || r <= 0) return;
             if (r == 2) { importaMusics(); return; }
-            if (r == 1) { proposta.banda.clear(); proposta.senseBanda = true; }
-            else if (r > 100 && r - 101 < (int) claus.size()) { proposta.banda = claus[(size_t) r - 101]; proposta.senseBanda = false; }
+            if (r <= 100 || r - 101 >= (int) accions.size()) return;
+            const auto [paper, clau] = accions[(size_t) r - 101];
+            if (paper == -2) { proposta.banda.clear(); proposta.senseBanda = true; proposta.fonts = {}; }
+            else if (paper == -1) { proposta.banda = clau; proposta.senseBanda = false; }
+            else if (paper >= 10)
+            {
+                // un altre groove de la biblioteca (el comparteixen la bateria i el baix de la biblioteca)
+                proposta.fonts[(size_t) paper - 10] = "-";
+                if (! proposta.groove.cadenat) mibase::creador::dauGroove (proposta, bib, peticio, atzar);
+            }
+            else proposta.fonts[(size_t) paper] = clau;
             if (sonant != -2) { const int s0 = sonant; atura(); escolta (s0); }
             repaint();
         });
+    }
+
+    static juce::String nomBanda (const std::string& clau)
+    {
+        if (auto b = mibase::musics::actual())
+            for (auto& x : mibase::musics::bandes (*b)) if (x.clau() == clau) return S (x.nom());
+        return S (clau);
     }
 
     void importaMusics()
@@ -532,18 +578,17 @@ private:
             {
                 auto b = std::make_shared<mibase::musics::Biblioteca>();
                 int fitxers = 0, fallats = 0;
-                for (const auto& e : juce::RangedDirectoryIterator (carpeta, true, "*.msty", juce::File::findFiles))
+                for (const auto& e : juce::RangedDirectoryIterator (carpeta, true, "*.msty;*.vt;*.jsty", juce::File::findFiles))
                 {
                     const auto f = e.getFile();
-                    ++fitxers;
-                    mibase::musics::Music m;
-                    if (! mibase::musics::llegeixNom (f.getFileName().toStdString(), m)) { ++fallats; continue; }
-                    mibase::musics::Rol rol;
-                    const bool coneix = mibase::musics::rolDeCarpeta (f.getParentDirectory().getFileName().toStdString(), rol);
-                    if (coneix) m.rol = rol;
+                    const bool jsty = f.hasFileExtension ("jsty");
+                    if (! jsty) ++fitxers;
                     juce::MemoryBlock dades;
-                    if (! f.loadFileAsData (dades) || ! mibase::musics::llegeixMsty ((const uint8_t*) dades.getData(), dades.getSize(), m, coneix)) { ++fallats; continue; }
-                    b->musics.push_back (std::move (m));
+                    // 1.76: també les formes d'acord (.vt) i les transicions del baix (.jsty); els altres .jsty, de moment no
+                    if (! f.loadFileAsData (dades)
+                        || ! mibase::musics::importa (f.getFileName().toStdString(), f.getParentDirectory().getFileName().toStdString(),
+                                                      (const uint8_t*) dades.getData(), dades.getSize(), *b))
+                        fallats += jsty ? 0 : 1;
                 }
                 bool desat = false;
                 if (! b->musics.empty())

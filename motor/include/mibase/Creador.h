@@ -77,6 +77,9 @@ namespace mibase::creador
         Ritme groove;                            // 1.60: el groove de tota la cançó (té el seu cadenat)
         std::string banda;                       // 1.75: la banda de músics («estil|variant»); buit = el groove de la biblioteca
         bool senseBanda = false;                 // 1.75: en Roger ha triat no fer servir cap banda
+        /** 1.76: d'on ve cada instrument (bateria, baix, acords): "" = de la banda de dalt; "-" = de la biblioteca
+            (el groove après de les teves cançons; per als acords, el so suau); o la clau d'una altra banda. */
+        std::array<std::string, 3> fonts;
         int cancons = 0;                         // cançons que hi han contribuït
         std::string avis;                        // si n'hi ha massa poques, etc.
     };
@@ -99,7 +102,8 @@ namespace mibase::creador
     /** La bateria i el baix (en semitons sobre l'arrel) de cada compàs de la part: el groove variat segons la intensitat,
         amb frases de 4 compassos (plat a l'inici, redoble al final). */
     std::vector<lector::Graella> bateriaDePart (const Proposta& r, size_t part);
-    std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> baixDePart (const Proposta& r, size_t part);
+    std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> baixDePart (const Proposta& r, size_t part,
+                                                                                         const std::vector<lector::Graella>* bat = nullptr);
     /** Quin acord de la progressió (de «n») sona al compàs «k» de la part: s'encabeix en frases de 4 o 8 compassos. */
     int grauDeCompas (int n, int k);
     /** Quant dura la proposta (segons), a 4 temps per compàs. */
@@ -117,18 +121,21 @@ namespace mibase::creador
     const std::vector<std::string>& nomsDeParts();
 
     // ---- 1.75: els músics (estils de Jammer importats) ----
-    /** Les bandes de 4/4 que encaixen amb la petició i el tempo, amb el seu pes (la més adient, primer). */
-    std::vector<std::pair<musics::Banda, double>> bandesPer (const Peticio& p, double bpm);
+    enum Paper { PaperBateria = 0, PaperBaix = 1, PaperAcords = 2 };
+    /** 1.76: la banda que toca un paper (buit = la biblioteca / el so suau dels acords). */
+    std::string fontDe (const Proposta& r, int paper);
+    /** Les bandes de 4/4 que encaixen amb la petició i el tempo, amb el seu pes (la més adient, primer).
+        1.76: amb «paper» >= 0, només les que tenen aquell instrument. */
+    std::vector<std::pair<musics::Banda, double>> bandesPer (const Peticio& p, double bpm, int paper = -1);
     /** Una altra banda (si n'hi ha d'importades i no s'ha triat «sense banda»). Respecta el cadenat del groove. */
     void dauBanda (Proposta& r, const Peticio& p, std::mt19937& atzar);
-    /** «Músics: Rock · 70's Rock 'n Roll (bateria, baix, guitarra)». Buit si no n'hi ha. */
+    /** «Músics: Rock · 70's Rock 'n Roll (bateria, baix, guitarra)», o d'on ve cada instrument si es barregen. Buit si no n'hi ha. */
     std::string descripcioBanda (const Proposta& r);
-    /** Les notes que toquen els músics de la banda a la part (o a tota la cançó, amb -1), en ticks de 120 per temps
-        des de l'inici del que es toca: la part de Jammer que hi va (Intro, Groove 1, Groove 2, Ending...), els redobles
-        al final de cada frase de 4 compassos i les notes adaptades als acords de cada compàs. */
+    /** Les notes que toquen els músics a la part (o a tota la cançó, amb -1), en ticks de 120 per temps des de
+        l'inici del que es toca: la part de Jammer que hi va (Intro, Groove 1, Groove 2, Ending...), els redobles,
+        les notes adaptades als acords de cada compàs i (1.76) les transicions del baix. Només els instruments que
+        venen d'una banda (fontDe); els de la biblioteca no hi són. */
     std::vector<musics::NotaSona> notesDeBanda (const Proposta& r, int part);
-    /** El so de la banda (nullptr si la proposta no en té). */
-    std::shared_ptr<bateria::Mostra> sonaBanda (const Proposta& r, int part, double fs);
 
     /** 1.57: la proposta sonant (bateria, baix i acords), estèreo a «fs». «part» = -1: tota la cançó; si no, només aquesta. */
     std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs);

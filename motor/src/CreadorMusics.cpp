@@ -60,7 +60,6 @@ namespace mibase::creador
             return 1.0;
         }
 
-        bool esBateria (musics::Rol r) { return r == musics::Rol::Bateria || r == musics::Rol::Peca || r == musics::Rol::Redobles; }
 
         // ---- per tocar una banda ----
         struct Toca
@@ -132,7 +131,17 @@ namespace mibase::creador
         }
     }
 
-    std::vector<std::pair<musics::Banda, double>> bandesPer (const Peticio& p, double bpm)
+    std::string fontDe (const Proposta& r, int paper)
+    {
+        if (paper < 0 || paper > 2) return {};
+        const auto& f = r.fonts[(size_t) paper];
+        if (f == "-") return {};
+        return f.empty() ? r.banda : f;
+    }
+
+    namespace detall { void transicions (const Proposta& r, int part, const musics::Biblioteca& bib, std::vector<musics::NotaSona>& out); }
+
+    std::vector<std::pair<musics::Banda, double>> bandesPer (const Peticio& p, double bpm, int paper)
     {
         std::vector<std::pair<musics::Banda, double>> res;
         const auto bib = musics::actual();
@@ -144,6 +153,9 @@ namespace mibase::creador
             const bool bat = b.te (*bib, musics::Rol::Bateria) || b.te (*bib, musics::Rol::Peca);
             const bool baix = b.te (*bib, musics::Rol::Baix);
             if (! bat && ! baix) continue;
+            if (paper == PaperBateria && ! bat) continue;
+            if (paper == PaperBaix && ! baix) continue;
+            if (paper == PaperAcords && ! b.te (*bib, musics::Rol::Ritme)) continue;
             const auto it = estils.find (minuscules (b.estil));
             double w = it == estils.end() ? 0.0 : it->second;
             if (w <= 0.0) continue;
@@ -170,33 +182,44 @@ namespace mibase::creador
 
     std::string descripcioBanda (const Proposta& r)
     {
-        if (r.banda.empty()) return {};
         const auto bib = musics::actual();
-        if (bib == nullptr) return {};
-        for (auto& b : musics::bandes (*bib))
+        const std::string f[3] = { fontDe (r, PaperBateria), fontDe (r, PaperBaix), fontDe (r, PaperAcords) };
+        if (f[0].empty() && f[1].empty() && f[2].empty()) return {};
+        auto nomDe = [&] (const std::string& clau) -> std::string
         {
-            if (b.clau() != r.banda) continue;
-            std::string qui;
-            if (b.te (*bib, musics::Rol::Bateria) || b.te (*bib, musics::Rol::Peca)) qui += "bateria";
-            if (b.te (*bib, musics::Rol::Baix)) qui += std::string (qui.empty() ? "" : ", ") + "baix";
-            std::set<std::string> ritme;
-            for (auto i : b.musics) if (bib->musics[i].rol == musics::Rol::Ritme) ritme.insert (minuscules (bib->musics[i].instrument));
-            if (! ritme.empty()) qui += std::string (qui.empty() ? "" : ", ") + *ritme.begin() + (ritme.size() > 1 ? "..." : "");
-            return "M\xC3\xBAsics: " + b.nom() + " (" + qui + ")";
+            if (bib != nullptr) for (auto& b : musics::bandes (*bib)) if (b.clau() == clau) return b.nom();
+            return clau;
+        };
+        if (f[0] == f[1] && f[1] == f[2] && bib != nullptr)
+        {
+            for (auto& b : musics::bandes (*bib))
+            {
+                if (b.clau() != f[0]) continue;
+                std::string qui;
+                if (b.te (*bib, musics::Rol::Bateria) || b.te (*bib, musics::Rol::Peca)) qui += "bateria";
+                if (b.te (*bib, musics::Rol::Baix)) qui += std::string (qui.empty() ? "" : ", ") + "baix";
+                std::set<std::string> ritme;
+                for (auto i : b.musics) if (bib->musics[i].rol == musics::Rol::Ritme) ritme.insert (minuscules (bib->musics[i].instrument));
+                if (! ritme.empty()) qui += std::string (qui.empty() ? "" : ", ") + *ritme.begin() + (ritme.size() > 1 ? "..." : "");
+                return "M\xC3\xBAsics: " + b.nom() + " (" + qui + ")";
+            }
         }
-        return {};
+        // 1.76: barrejats: d'on ve cada instrument
+        return "Bateria: " + (f[0].empty() ? std::string ("biblioteca") : nomDe (f[0]))
+             + " \xC2\xB7 Baix: " + (f[1].empty() ? std::string ("biblioteca") : nomDe (f[1]))
+             + " \xC2\xB7 Acords: " + (f[2].empty() ? std::string ("suaus") : nomDe (f[2]));
     }
 
-    std::vector<musics::NotaSona> notesDeBanda (const Proposta& r, int part)
+    namespace
     {
-        std::vector<musics::NotaSona> out;
-        if (r.banda.empty() || r.parts.empty()) return out;
-        const auto bib = musics::actual();
-        if (bib == nullptr) return out;
+    // Els papers «papers» (bateria, baix, acords) de la proposta, tocats per la banda «clau»
+    void tocaBanda (const Proposta& r, int part, const std::string& clau, const std::set<int>& papers,
+                    const std::shared_ptr<const musics::Biblioteca>& bib, std::vector<musics::NotaSona>& out)
+    {
         Toca t { *bib, {}, {} };
         bool trobada = false;
-        for (auto& b : musics::bandes (*bib)) if (b.clau() == r.banda) { t.banda = b; trobada = true; break; }
-        if (! trobada) return out;
+        for (auto& b : musics::bandes (*bib)) if (b.clau() == clau) { t.banda = b; trobada = true; break; }
+        if (! trobada) return;
 
         // un sol instrument (i número) per paper a tota la cançó: el que surt a més parts (la guitarra, si n'hi ha)
         for (auto rol : { musics::Rol::Bateria, musics::Rol::Baix, musics::Rol::Ritme })
@@ -219,6 +242,7 @@ namespace mibase::creador
 
         musics::Context ctx;
         ctx.to = r.to; ctx.tonMenor = r.menor; ctx.dominant = musics::esDominant (t.banda.estil);
+        ctx.bib = bib.get();   // 1.76: les formes d'acord
         const int p0 = part < 0 ? 0 : part, p1 = part < 0 ? (int) r.parts.size() : std::min (part + 1, (int) r.parts.size());
         int64_t inici = 0;   // en ticks
         const auto rolBat = rolBateria (t);
@@ -253,6 +277,8 @@ namespace mibase::creador
 
             for (auto rol : { rolBat, musics::Rol::Baix, musics::Rol::Ritme })
             {
+                const int paper = rol == musics::Rol::Baix ? PaperBaix : rol == musics::Rol::Ritme ? PaperAcords : PaperBateria;
+                if (! papers.count (paper)) continue;   // 1.76: aquest instrument ve d'un altre lloc
                 // quina part de Jammer
                 std::vector<std::string> cand;
                 if (intro) cand.push_back ("Intro");
@@ -282,7 +308,7 @@ namespace mibase::creador
                 std::vector<int> pEnding;
                 for (auto* m : mEnding)
                 {
-                    std::mt19937 at ((unsigned) (std::hash<std::string> {} (r.banda + m->instrument) ^ (unsigned) ip * 7919u));
+                    std::mt19937 at ((unsigned) (std::hash<std::string> {} (clau + m->instrument) ^ (unsigned) ip * 7919u));
                     const int pe = musics::triaPatro (*m, at);
                     pEnding.push_back (pe);
                     if (pe >= 0) compEnding = std::max (compEnding, (m->patrons[(size_t) pe].llargada + musics::ticksCompas - 1) / musics::ticksCompas);
@@ -300,7 +326,7 @@ namespace mibase::creador
                     for (size_t im = 0; im < mGroove.size(); ++im)
                     {
                         const auto* m = mGroove[im];
-                        std::mt19937 at ((unsigned) (std::hash<std::string> {} (r.banda + m->instrument + pt.nom) ^ (unsigned) (f * 131 + 17)));
+                        std::mt19937 at ((unsigned) (std::hash<std::string> {} (clau + m->instrument + pt.nom) ^ (unsigned) (f * 131 + 17)));
                         const int pg = musics::triaPatro (*m, at);
                         int64_t fiGroove = base + (int64_t) fFi * musics::ticksCompas;
                         // el redoble del mateix instrument (o el primer)
@@ -343,6 +369,21 @@ namespace mibase::creador
             }
             inici += (int64_t) n * musics::ticksCompas;
         }
+    }
+    }
+
+    std::vector<musics::NotaSona> notesDeBanda (const Proposta& r, int part)
+    {
+        std::vector<musics::NotaSona> out;
+        if (r.parts.empty()) return out;
+        const auto bib = musics::actual();
+        if (bib == nullptr) return out;
+        // 1.76: cada instrument pot venir d'una banda diferent: s'agrupen per banda
+        std::map<std::string, std::set<int>> perBanda;
+        for (int paper = 0; paper < 3; ++paper)
+            if (const auto clau = fontDe (r, paper); ! clau.empty()) perBanda[clau].insert (paper);
+        for (auto& [clau, papers] : perBanda) tocaBanda (r, part, clau, papers, bib, out);
+        if (! fontDe (r, PaperBaix).empty()) detall::transicions (r, part, *bib, out);
         std::stable_sort (out.begin(), out.end(), [] (const musics::NotaSona& a, const musics::NotaSona& b) { return a.tick < b.tick; });
         return out;
     }
@@ -409,21 +450,13 @@ namespace mibase::creador
         }
     }
 
-    std::shared_ptr<bateria::Mostra> sonaBanda (const Proposta& r, int part, double fs)
+    namespace detall
     {
-        if (r.banda.empty() || fs <= 0.0 || r.bpm <= 0.0) return nullptr;
-        const auto notes = notesDeBanda (r, part);
-        if (notes.empty()) return nullptr;
-        const int p0 = part < 0 ? 0 : part, p1 = part < 0 ? (int) r.parts.size() : std::min (part + 1, (int) r.parts.size());
-        int compassos = 0;
-        for (int i = p0; i < p1; ++i) compassos += std::max (1, r.parts[(size_t) i].compassos);
-        const double segTick = 60.0 / (r.bpm * musics::ticksTemps);
-        auto m = std::make_shared<bateria::Mostra>();
-        m->fs = fs;
-        m->L.assign ((size_t) std::ceil ((compassos * musics::ticksCompas * segTick + 2.0) * fs), 0.0f);
-        m->R = m->L;
+    void sonaNotes (bateria::Mostra& mm, const std::vector<musics::NotaSona>& notes, double segTick)
+    {
+        bateria::Mostra* m = &mm;
+        const double fs = mm.fs;
         std::map<std::string, std::shared_ptr<const bateria::Mostra>> sons;
-        bool hiHaRitme = false;
         for (auto& x : notes)
         {
             const double t0 = x.tick * segTick, t1 = (x.tick + x.durada) * segTick;
@@ -462,32 +495,97 @@ namespace mibase::creador
                     nota (*m, x.nota, t0, std::max (t1, t0 + 0.05), 0.42f * v, 1.4, 0.8, 0.0f);
                     break;
                 default:
-                    hiHaRitme = true;
-                    nota (*m, x.nota, t0, std::max (t1, t0 + 0.04), 0.09f * v, 2.6, 1.0, x.nota % 2 == 0 ? -0.2f : 0.2f);
+                    nota (*m, x.nota, t0, std::max (t1, t0 + 0.04), 0.075f * v, 2.6, 1.0, x.nota % 2 == 0 ? -0.2f : 0.2f);
                     break;
             }
         }
-        // sense instrument d'acords: els acords amb un so suau (com abans)
-        if (! hiHaRitme)
+    }
+
+    // 1.76: les transicions del baix de Jammer: abans d'un canvi d'acord, el baix «va a buscar» l'acord següent amb
+    // unes quantes notes (el ritme és el de la transició; les notes, un camí per l'escala que acaba mig to per sota o
+    // per sobre de l'arrel nova). Més sovint al final de cada frase de 4 compassos.
+    void transicions (const Proposta& r, int part, const musics::Biblioteca& bib, std::vector<musics::NotaSona>& out)
+    {
+        const auto clau = fontDe (r, PaperBaix);
+        std::string estil;
+        for (auto& b : musics::bandes (bib)) if (b.clau() == clau) estil = b.estil;
+        const bool swing = musics::esDominant (estil) && minuscules (estil).find ("funk") == std::string::npos;
+        const std::string vel = r.bpm >= 135.0 ? "Fast" : r.bpm >= 92.0 ? "Medium" : "Slow";
+        const musics::Music* tr = nullptr;
+        for (auto& m : bib.musics)
+            if (m.estil == "--" && m.part == "Transicio" && m.variant == vel && (m.instrument == "swing") == swing) tr = &m;
+        if (tr == nullptr || tr->patrons.empty()) return;
+        const int p0 = part < 0 ? 0 : part, p1 = part < 0 ? (int) r.parts.size() : std::min (part + 1, (int) r.parts.size());
+        // l'acord de cada compàs (de tot el que es toca) i on comença cada part
+        std::vector<musics::AcordCompas> acords;
+        std::vector<bool> esFinal;
+        for (int i = p0; i < p1; ++i)
         {
-            const double compas = musics::ticksCompas * segTick;
-            int k0 = 0;
-            for (int i = p0; i < p1; ++i)
+            const auto& pt = r.parts[(size_t) i];
+            for (int k = 0; k < std::max (1, pt.compassos); ++k)
             {
-                const auto& pt = r.parts[(size_t) i];
-                for (int k = 0; k < std::max (1, pt.compassos); ++k)
-                {
-                    int arrel = r.to; bool men = r.menor;
-                    if (! pt.graus.empty()) arrelDeGrau (pt.graus[(size_t) grauDeCompas ((int) pt.graus.size(), k)], r.to, arrel, men);
-                    const int b = 52 + ((arrel - 4) % 12 + 12) % 12;
-                    for (int iv : { 0, men ? 3 : 4, 7 }) nota (*m, b + iv, (k0 + k) * compas, (k0 + k + 1) * compas - 0.02, 0.06f, 0.4, 0.3, 0.0f);
-                }
-                k0 += std::max (1, pt.compassos);
+                int arrel = r.to; bool men = r.menor;
+                if (! pt.graus.empty()) arrelDeGrau (pt.graus[(size_t) grauDeCompas ((int) pt.graus.size(), k)], r.to, arrel, men);
+                acords.push_back ({ arrel, men });
+                esFinal.push_back (pt.nom == "Final");   // al final no se'n fa
             }
         }
-        float pic = 0.0f;
-        for (size_t i = 0; i < m->L.size(); ++i) pic = std::max ({ pic, std::abs (m->L[i]), std::abs (m->R[i]) });
-        if (pic > 0.95f) for (size_t i = 0; i < m->L.size(); ++i) { m->L[i] *= 0.95f / pic; m->R[i] *= 0.95f / pic; }
-        return m;
+        std::mt19937 at ((unsigned) std::hash<std::string> {} (clau + std::to_string (part)));
+        std::uniform_real_distribution<double> u (0.0, 1.0);
+        auto alEscala = [&] (int pc)
+        {
+            static const int maj[7] = { 0, 2, 4, 5, 7, 9, 11 }, men[7] = { 0, 2, 3, 5, 7, 8, 10 };
+            const int x = ((pc - r.to) % 12 + 12) % 12;
+            for (int k = 0; k < 7; ++k) if ((r.menor ? men[k] : maj[k]) == x) return true;
+            return false;
+        };
+        std::vector<musics::NotaSona> noves;
+        for (int k = 0; k + 1 < (int) acords.size(); ++k)
+        {
+            if (acords[(size_t) k].arrel % 12 == acords[(size_t) k + 1].arrel % 12) continue;
+            if (esFinal[(size_t) k] || esFinal[(size_t) k + 1]) continue;
+            const bool fiFrase = k % 4 == 3;
+            if (u (at) > (fiFrase ? 0.75 : 0.3)) continue;
+            const int pi = musics::triaPatro (*tr, at);
+            if (pi < 0) continue;
+            const auto& pt = tr->patrons[(size_t) pi];
+            const int L = std::min (pt.llargada, musics::ticksCompas / 2);
+            const int64_t fi = (int64_t) (k + 1) * musics::ticksCompas, ini = fi - L;
+            // la nota del baix que sonava abans (per quedar-se al mateix registre)
+            int ancora = -1;
+            for (auto& x : out) if (x.rol == musics::Rol::Baix && x.tick < ini && x.tick >= ini - musics::ticksCompas) ancora = x.nota;
+            if (ancora < 0) continue;   // el baix no tocava: no hi ha res a lligar
+            // es treu el que tocava el baix en aquest tros i s'escurça el que hi entrava
+            out.erase (std::remove_if (out.begin(), out.end(), [&] (const musics::NotaSona& x)
+                                       { return x.rol == musics::Rol::Baix && x.tick >= ini && x.tick < fi; }), out.end());
+            for (auto& x : out) if (x.rol == musics::Rol::Baix && x.tick < ini && x.tick + x.durada > ini) x.durada = (int) std::max<int64_t> (10, ini - x.tick);
+            // el camí: de l'arrel actual cap a mig to de l'arrel nova
+            const int R = ancora + ((acords[(size_t) k].arrel - ancora + 6) % 12 + 12) % 12 - 6;   // l'arrel actual, a prop
+            int T = R + ((acords[(size_t) k + 1].arrel - R) % 12 + 12) % 12;
+            if (T - R > 6) T -= 12;
+            const int aprop = T >= R ? T - 1 : T + 1;
+            std::vector<int> cami;
+            const int quantes = (int) std::count_if (pt.notes.begin(), pt.notes.end(), [&] (const musics::Nota& x) { return x.tick < L; });
+            for (int q = 0; q < quantes; ++q)
+            {
+                if (q == quantes - 1) { cami.push_back (aprop); break; }
+                // per l'escala, des de l'arrel en direcció a l'acord nou (sense passar-se)
+                int nota = q == 0 ? R : cami.back() + (T >= R ? 1 : -1);
+                while (! alEscala (nota) && nota != aprop) nota += (T >= R ? 1 : -1);
+                if ((T >= R && nota >= aprop) || (T < R && nota <= aprop)) nota = q % 2 == 0 ? R : R + 7;   // no hi cap: arrel i quinta
+                cami.push_back (nota);
+            }
+            int q = 0;
+            for (auto& x : pt.notes)
+            {
+                if (x.tick >= L || q >= (int) cami.size()) continue;
+                int nota = cami[(size_t) q++];
+                while (nota < 28) nota += 12;
+                while (nota > 64) nota -= 12;
+                noves.push_back ({ ini + x.tick, nota, std::clamp ((int) x.vel, 1, 127), std::min<int> (x.durada, (int) (fi - ini - x.tick)), musics::Rol::Baix });
+            }
+        }
+        out.insert (out.end(), noves.begin(), noves.end());
+    }
     }
 }

@@ -91,6 +91,7 @@ namespace mibase::musics
             if (len > n - i - 8) { ++i; continue; }
             const uint8_t* v = d + i + 8;
             if (tag == 1504 && nomSo.empty()) nomSo.assign ((const char*) v, len);
+            else if (tag == 1531 && m.veus.empty()) { m.veus.assign ((const char*) v, len); while (! m.veus.empty() && (m.veus.back() == '\0' || m.veus.back() == ' ')) m.veus.pop_back(); }
             else if (tag == 2502) m.patrons.emplace_back();
             else if (! m.patrons.empty())
             {
@@ -137,14 +138,126 @@ namespace mibase::musics
         return ! m.patrons.empty();
     }
 
+    // ---- 1.76: formes d'acord i transicions ----
+    bool llegeixVt (const uint8_t* d, size_t n, const std::string& nom, JocVeus& j)
+    {
+        // Blocs «Bvb» (4002: el tipus d'acord; el 1r és el major i el 2n el menor) amb posicions «Bvo»:
+        // 4502 prioritat, 4503 marge, 4504 quantes notes, 4505 intervals, 4507 nota greu mínima de l'arrel.
+        j = {};
+        j.nom = nom;
+        int bloc = 0;
+        Veu v;
+        int quantes = 0;
+        size_t i = 0;
+        while (i + 8 <= n)
+        {
+            if (d[i] != 0x79 || d[i + 3] != 0x79) { ++i; continue; }
+            const int tag = d[i + 1] | (d[i + 2] << 8);
+            const uint32_t len = u32 (d + i + 4);
+            if (len > n - i - 8) { ++i; continue; }
+            const uint8_t* x = d + i + 8;
+            if (tag == 4002) ++bloc;
+            else if (tag == 3504 && len >= 1) j.minima = x[0];
+            else if (tag == 4500) { v = {}; quantes = 0; }
+            else if (len >= 1 && tag == 4502) v.prioritat = x[0];
+            else if (len >= 1 && tag == 4503) v.marge = std::max<int> (1, x[0]);
+            else if (len >= 1 && tag == 4504) quantes = x[0];
+            else if (len >= 1 && tag == 4507) v.base = x[0];
+            else if (tag == 4505) { v.intervals.clear(); for (uint32_t k = 0; k < len && (int) k < quantes; ++k) v.intervals.push_back (x[k]); }
+            else if (tag == 4501 && (bloc == 1 || bloc == 2) && ! v.intervals.empty())
+                (bloc == 1 ? j.major : j.menor).push_back (v);
+            i += 8 + len;
+        }
+        return ! j.major.empty() && ! j.menor.empty();
+    }
+
+    std::vector<int> notesAcord (const Biblioteca& b, const std::string& nom, int arrel, bool menor)
+    {
+        const JocVeus* j = nullptr;
+        for (auto& x : b.veus) if (minuscules (x.nom) == minuscules (nom)) j = &x;
+        if (j == nullptr) for (auto& x : b.veus) if (minuscules (x.nom) == "default") j = &x;
+        if (j == nullptr) return {};
+        const Veu* millor = nullptr;
+        int nota = 0;
+        // una guitarra no baixa del Mi2 (encara que el joc ho permeti)
+        const int minima = minuscules (j->nom).find ("guitar") != std::string::npos ? std::max (j->minima, 40) : j->minima;
+        for (int passada = 0; passada < 2 && millor == nullptr; ++passada)   // la 2a, sense el marge (cap posició hi cabia)
+            for (auto& v : menor ? j->menor : j->major)
+            {
+                int n0 = v.base + modul (arrel - v.base, 12);   // l'arrel, a partir de la nota mínima
+                if (n0 < minima) n0 += 12;
+                if ((passada == 0 && (n0 >= v.base + v.marge || n0 < j->minima)) || n0 < minima) continue;
+                if (millor == nullptr || v.prioritat > millor->prioritat) { millor = &v; nota = n0; }
+            }
+        std::vector<int> r;
+        if (millor != nullptr) for (int iv : millor->intervals) r.push_back (std::clamp (nota + iv, 0, 127));
+        return r;
+    }
+
+    bool esTransicio (const std::string& nomFitxer, std::string& velocitat, bool& swing)
+    {
+        std::string n = nomFitxer;
+        if (auto s = n.find_last_of ("/\\"); s != std::string::npos) n = n.substr (s + 1);
+        const auto l = minuscules (n);
+        if (l.rfind ("-- bass ", 0) != 0 || l.find (" transitions") == std::string::npos) return false;
+        if (l.find ("6-8") != std::string::npos) return false;   // de moment, només 4/4
+        swing = l.find (".swing") != std::string::npos;
+        velocitat = n.substr (8, l.find (" transitions") - 8);   // «Medium», «Fast», «Slow Sync»...
+        return ! velocitat.empty();
+    }
+
+    bool importa (const std::string& nomFitxer, const std::string& carpeta, const uint8_t* d, size_t n, Biblioteca& b)
+    {
+        const auto l = minuscules (nomFitxer);
+        auto acaba = [&] (const char* e) { const std::string x (e); return l.size() > x.size() && l.compare (l.size() - x.size(), x.size(), x) == 0; };
+        if (acaba (".vt"))
+        {
+            JocVeus j;
+            if (! llegeixVt (d, n, nomFitxer.substr (0, nomFitxer.size() - 3), j)) return false;
+            b.veus.push_back (j);
+            return true;
+        }
+        if (acaba (".jsty"))
+        {
+            std::string vel;
+            bool sw = false;
+            if (! esTransicio (nomFitxer, vel, sw)) return false;
+            Music m;
+            m.estil = "--"; m.variant = vel; m.part = "Transicio"; m.instrument = sw ? "swing" : "recte"; m.rol = Rol::Baix;
+            if (! llegeixMsty (d, n, m, true)) return false;
+            b.musics.push_back (std::move (m));
+            return true;
+        }
+        if (! acaba (".msty")) return false;
+        Music m;
+        if (! llegeixNom (nomFitxer, m)) return false;
+        Rol rol;
+        const bool coneix = rolDeCarpeta (carpeta, rol);
+        if (coneix) m.rol = rol;
+        if (! llegeixMsty (d, n, m, coneix)) return false;
+        b.musics.push_back (std::move (m));
+        return true;
+    }
+
     // ---- format propi ----
     std::string desa (const Biblioteca& b)
     {
         std::ostringstream o;
-        o << "MIBASE-MUSICS 1\n";
+        o << "MIBASE-MUSICS 2\n";
+        for (auto& j : b.veus)
+        {
+            o << "V\t" << j.nom << '\t' << j.minima << '\n';
+            for (int t = 0; t < 2; ++t)
+                for (auto& v : (t == 0 ? j.major : j.menor))
+                {
+                    o << "J " << t << ' ' << v.prioritat << ' ' << v.base << ' ' << v.marge;
+                    for (int iv : v.intervals) o << ' ' << iv;
+                    o << '\n';
+                }
+        }
         for (auto& m : b.musics)
         {
-            o << "M\t" << (int) m.rol << '\t' << m.numero << '\t' << m.estil << '\t' << m.variant << '\t' << m.part << '\t' << m.instrument << '\n';
+            o << "M\t" << (int) m.rol << '\t' << m.numero << '\t' << m.estil << '\t' << m.variant << '\t' << m.part << '\t' << m.instrument << '\t' << m.veus << '\n';
             for (auto& p : m.patrons)
             {
                 o << "P " << p.llargada << ' ' << p.pes << ' ' << p.arrel << '\n';
@@ -165,7 +278,25 @@ namespace mibase::musics
         {
             if (! linia.empty() && linia.back() == '\r') linia.pop_back();
             if (linia.empty()) continue;
-            if (linia[0] == 'M')
+            if (linia[0] == 'V' && linia.size() > 2)
+            {
+                JocVeus j;
+                j.nom = linia.substr (2);
+                if (auto t = j.nom.find ('\t'); t != std::string::npos) { j.minima = std::atoi (j.nom.c_str() + t + 1); j.nom.resize (t); }
+                b.veus.push_back (j);
+            }
+            else if (linia[0] == 'J')
+            {
+                if (b.veus.empty()) return false;
+                std::istringstream l (linia.substr (1));
+                int t = 0;
+                Veu v;
+                l >> t >> v.prioritat >> v.base >> v.marge;
+                for (int iv; l >> iv;) v.intervals.push_back (iv);
+                if (v.intervals.empty()) continue;
+                (t == 0 ? b.veus.back().major : b.veus.back().menor).push_back (v);
+            }
+            else if (linia[0] == 'M')
             {
                 std::vector<std::string> c;
                 std::string tros;
@@ -176,6 +307,7 @@ namespace mibase::musics
                 m.rol = (Rol) std::clamp (std::atoi (c[1].c_str()), 0, (int) Rol::numRols - 1);
                 m.numero = std::atoi (c[2].c_str());
                 m.estil = c[3]; m.variant = c[4]; m.part = c[5]; m.instrument = c[6];
+                if (c.size() >= 8) m.veus = c[7];   // 1.76
                 b.musics.push_back (std::move (m));
             }
             else if (linia[0] == 'P')
@@ -225,6 +357,7 @@ namespace mibase::musics
         for (size_t i = 0; i < b.musics.size(); ++i)
         {
             const auto& x = b.musics[i];
+            if (x.estil == "--") continue;   // 1.76: les transicions no són cap banda
             auto& bd = m[x.estil + "|" + x.variant];
             bd.estil = x.estil;
             bd.variant = x.variant;
@@ -260,7 +393,8 @@ namespace mibase::musics
     }
 
     // ---- tocar ----
-    void adapta (const Nota& n, int arrelPatro, Rol rol, const AcordCompas& a, const Context& c, std::vector<int>& notes)
+    void adapta (const Nota& n, int arrelPatro, Rol rol, const AcordCompas& a, const Context& c, std::vector<int>& notes,
+                 const std::string& veus)
     {
         notes.clear();
         if (n.tipus == Tipus::Fixa || rol == Rol::Bateria || rol == Rol::Peca || rol == Rol::Redobles) { notes.push_back (n.nota); return; }
@@ -285,6 +419,11 @@ namespace mibase::musics
         {
             // el músic tria: el baix (o una melodia) fa l'arrel; un instrument d'acords hi fa l'acord sencer
             if (rol != Rol::Ritme) { notes.push_back (limita (base)); return; }
+            if (c.bib != nullptr)   // 1.76: les formes d'acord de Jammer (la guitarra sona com una guitarra)
+            {
+                notes = notesAcord (*c.bib, veus, arrel, menor);
+                if (! notes.empty()) return;
+            }
             const int b = 52 + modul (arrel - 4, 12);   // l'acord sencer, al mig del teclat (de Mi3 a Re#4)
             for (int iv : { 0, tercera, 7, 12 }) notes.push_back (limita (b + iv));
             return;
@@ -339,7 +478,7 @@ namespace mibase::musics
                 const int64_t t = inici + (x.tick - desDe);
                 if (t < ini) continue;
                 if (t >= fi) break;
-                adapta (x, pt.arrel, m.rol, acord (t), c, nn);
+                adapta (x, pt.arrel, m.rol, acord (t), c, nn, m.veus);
                 const int vel = std::clamp ((int) std::lround (x.vel * guany), 1, 127);
                 // la nota no passa del final del tros (si no és bateria, que sona sencera)
                 int dur = x.durada;

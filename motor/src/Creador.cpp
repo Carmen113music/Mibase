@@ -9,6 +9,8 @@
 
 namespace mibase::creador
 {
+    namespace detall { void sonaNotes (bateria::Mostra& m, const std::vector<musics::NotaSona>& notes, double segTick); }   // CreadorMusics.cpp
+
     namespace
     {
         // ---- Text: minúscules i sense accents (UTF-8), només lletres, xifres i espais ----
@@ -938,7 +940,8 @@ namespace mibase::creador
         return res;
     }
 
-    std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> baixDePart (const Proposta& r, size_t part)
+    std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> baixDePart (const Proposta& r, size_t part,
+                                                                                         const std::vector<lector::Graella>* batFora)
     {
         // 1.69: el baix no copia la línia de la cançó de referència (no té sentit amb els acords nous): toca la nota de
         // l'acord seguint la bateria d'aquesta part. Suau: rodona. Base: amb cada bombo. Intensa: corxeres.
@@ -947,7 +950,7 @@ namespace mibase::creador
         if (part >= r.parts.size()) return res;
         const auto& pt = r.parts[part];
         const int niv = nivellDe (r, part);
-        const auto bat = bateriaDePart (r, part);
+        const auto bat = batFora != nullptr ? *batFora : bateriaDePart (r, part);   // 1.76: o el bombo d'una banda
         for (int k = 0; k < pt.compassos; ++k)
         {
             std::array<int8_t, 16> n;
@@ -1011,18 +1014,42 @@ namespace mibase::creador
     std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs)
     {
         if (r.parts.empty() || fs <= 0.0 || r.bpm <= 0.0) return nullptr;
-        if (! r.banda.empty()) if (auto m = sonaBanda (r, part, fs)) return m;   // 1.75: els músics
         const int p0 = part < 0 ? 0 : part, p1 = part < 0 ? (int) r.parts.size() : std::min (part + 1, (int) r.parts.size());
         if (p0 >= p1) return nullptr;
+        // 1.75–1.76: els instruments que toquen els músics d'una banda (cadascun pot venir d'una banda diferent)
+        const auto notesB = notesDeBanda (r, part);
+        bool hiHaBat = false, hiHaBaix = false, hiHaAcords = false;
+        for (auto& x : notesB)
+        {
+            hiHaBat = hiHaBat || x.rol == musics::Rol::Bateria || x.rol == musics::Rol::Peca || x.rol == musics::Rol::Redobles;
+            hiHaBaix = hiHaBaix || x.rol == musics::Rol::Baix;
+            hiHaAcords = hiHaAcords || x.rol == musics::Rol::Ritme || x.rol == musics::Rol::Melodia;
+        }
         // una «fitxa» de mentida amb els compassos de la proposta, per fer sonar bateria i baix com l'Escolta
         cancons::Fitxa f;
         f.bpm = r.bpm;
         std::vector<std::pair<int, bool>> acordPerCompas;   // arrel, menor
+        int compasGlobal = 0;
         for (int i = p0; i < p1; ++i)
         {
             const auto& pt = r.parts[(size_t) i];
             const auto bat = bateriaDePart (r, (size_t) i);   // 1.60: el groove de la cançó, variat per la intensitat
-            const auto bx = baixDePart (r, (size_t) i);
+            std::vector<lector::Graella> bombos;
+            if (hiHaBat && ! hiHaBaix)
+            {
+                // 1.76: el baix de la biblioteca segueix el bombo de la bateria de la banda
+                bombos.assign ((size_t) std::max (1, pt.compassos), lector::Graella {});
+                for (auto& x : notesB)
+                {
+                    if (x.nota != 35 && x.nota != 36) continue;
+                    if (x.rol != musics::Rol::Bateria && x.rol != musics::Rol::Peca) continue;
+                    const int k = (int) (x.tick / musics::ticksCompas) - compasGlobal;
+                    if (k < 0 || k >= (int) bombos.size()) continue;
+                    const int st = std::clamp ((int) std::lround ((double) (x.tick % musics::ticksCompas) * 16.0 / musics::ticksCompas), 0, 15);
+                    bombos[(size_t) k][lector::Bombo][(size_t) st] = 100;
+                }
+            }
+            const auto bx = bombos.empty() ? baixDePart (r, (size_t) i) : baixDePart (r, (size_t) i, &bombos);
             for (int k = 0; k < pt.compassos; ++k)
             {
                 int arrel = r.to;
@@ -1043,25 +1070,29 @@ namespace mibase::creador
                 }
                 f.baix.push_back (cb);
             }
+            compasGlobal += std::max (1, pt.compassos);
         }
         const int n = (int) acordPerCompas.size();
         const double compas = 240.0 / r.bpm;
         for (int k = 0; k <= n; ++k) f.compassos.push_back (k * compas);
-        auto m = cancons::sonaPart (f, 0, n, fs, true, true);
+        std::shared_ptr<bateria::Mostra> m;
+        if (! hiHaBat || ! hiHaBaix) m = cancons::sonaPart (f, 0, n, fs, ! hiHaBat, ! hiHaBaix);
         if (m == nullptr)
         {
             m = std::make_shared<bateria::Mostra>();
             m->fs = fs;
-            m->L.assign ((size_t) std::ceil ((n * compas + 1.5) * fs), 0.0f);
+            m->L.assign ((size_t) std::ceil ((n * compas + 2.0) * fs), 0.0f);
             m->R = m->L;
         }
-        // els acords: un so suau, a la zona del mig
-        for (int k = 0; k < n; ++k)
-        {
-            const auto [arrel, men] = acordPerCompas[(size_t) k];
-            const int base = 52 + ((arrel - 4) % 12 + 12) % 12;   // arrel entre E3 i D#4
-            for (int iv : { 0, men ? 3 : 4, 7 }) notaPad (*m, base + iv, k * compas, (k + 1) * compas - 0.02, 0.07f);
-        }
+        // els acords: un so suau, a la zona del mig (si no els toca cap músic)
+        if (! hiHaAcords)
+            for (int k = 0; k < n; ++k)
+            {
+                const auto [arrel, men] = acordPerCompas[(size_t) k];
+                const int base = 52 + ((arrel - 4) % 12 + 12) % 12;   // arrel entre E3 i D#4
+                for (int iv : { 0, men ? 3 : 4, 7 }) notaPad (*m, base + iv, k * compas, (k + 1) * compas - 0.02, 0.07f);
+            }
+        detall::sonaNotes (*m, notesB, 60.0 / (r.bpm * musics::ticksTemps));
         float pic = 0.0f;
         for (size_t i = 0; i < m->L.size(); ++i) pic = std::max ({ pic, std::abs (m->L[i]), std::abs (m->R[i]) });
         if (pic > 0.95f) for (size_t i = 0; i < m->L.size(); ++i) { m->L[i] *= 0.95f / pic; m->R[i] *= 0.95f / pic; }

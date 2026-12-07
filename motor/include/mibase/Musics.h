@@ -47,13 +47,39 @@ namespace mibase::musics
         std::string estil, variant, part, instrument;
         int numero = 1;
         Rol rol = Rol::Ritme;
+        std::string veus;             // 1.76: com fa els acords sencers («Guitar (root+chord)», «keyboard (small)»...)
         std::vector<Patro> patrons;
+    };
+
+    /** 1.76: les formes d'acord de Jammer (.vt): per a un acord major i un de menor, unes quantes posicions reals. */
+    struct Veu
+    {
+        int prioritat = 1;            // més alta = més plena (la que es prefereix)
+        int base = 36, marge = 12;    // la nota greu (l'arrel) ha de caure entre base i base + marge
+        std::vector<int> intervals;   // des de l'arrel: 0 7 12 16 19 24 (el Mi major de guitarra)
+    };
+    struct JocVeus
+    {
+        std::string nom;                           // «Guitar (root+chord)»
+        int minima = 0;                            // la nota més greu de l'instrument (la guitarra: Mi2 = 40)
+        std::vector<Veu> major, menor;
     };
 
     struct Biblioteca
     {
         std::vector<Music> musics;
+        std::vector<JocVeus> veus;    // 1.76
     };
+
+    /** 1.76: llegeix un fitxer de formes d'acord (.vt). El nom és el del fitxer sense l'extensió. */
+    bool llegeixVt (const uint8_t* d, size_t n, const std::string& nom, JocVeus& v);
+    /** 1.76: les notes d'un acord amb les formes del joc «nom» (o el de per defecte). Buit si no n'hi ha. */
+    std::vector<int> notesAcord (const Biblioteca& b, const std::string& nom, int arrel, bool menor);
+    /** 1.76: les transicions del baix de Jammer («-- Bass Medium Transitions.swing.jsty»): el que diu el nom.
+        false si no és una transició. */
+    bool esTransicio (const std::string& nomFitxer, std::string& velocitat, bool& swing);
+    /** 1.76: llegeix un fitxer qualsevol de la carpeta de Jammer (.msty, .vt, transicions .jsty) i l'afegeix. */
+    bool importa (const std::string& nomFitxer, const std::string& carpeta, const uint8_t* d, size_t n, Biblioteca& b);
 
     /** «Rock.70's Rock 'n Roll.Groove 1.Guitar.01.msty» → estil, variant, part, instrument i número. false si no ho sembla. */
     bool llegeixNom (const std::string& nomFitxer, Music& m);
@@ -90,6 +116,7 @@ namespace mibase::musics
     {
         int to = 0; bool tonMenor = false;   // la tonalitat de la cançó (per triar les notes de l'escala)
         bool dominant = false;               // blues, funk, swing: la setena de l'acord major és la menor
+        const Biblioteca* bib = nullptr;     // 1.76: per a les formes d'acord
     };
     struct NotaSona
     {
@@ -99,7 +126,8 @@ namespace mibase::musics
     };
 
     /** Les notes reals d'una nota del patró sobre un acord (una, o diverses si és un acord sencer). */
-    void adapta (const Nota& n, int arrelPatro, Rol rol, const AcordCompas& a, const Context& c, std::vector<int>& notes);
+    void adapta (const Nota& n, int arrelPatro, Rol rol, const AcordCompas& a, const Context& c, std::vector<int>& notes,
+                 const std::string& veus = {});
     /** Tria un dels patrons del músic segons el pes. -1 si no en té cap amb notes. */
     int triaPatro (const Music& m, std::mt19937& atzar);
     /** Toca el patró «p» del músic de «ini» a «fi» (ticks), repetit des d'«origen». «acord» diu l'acord de cada tick.
