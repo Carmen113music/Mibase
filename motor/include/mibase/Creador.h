@@ -180,6 +180,19 @@ namespace mibase::creador
     bool tocaALaPart (const Proposta& r, int paper, const Part& pt);
     /** 1.81: el que ha entès el Creador, part per part: qui hi toca i com («Intro: pad greu · veu (aviat)»). */
     std::vector<std::string> entes (const Proposta& r, const Peticio& p);
+    /** 1.83: un instrument de «He entès» (es pot encendre o apagar a cada part). */
+    struct XipEntes
+    {
+        std::string clau;        // «bateria», «baix», «acords» (el músic d'acords de la banda), «pads», «piano», «guitarra arpegiada»...
+        std::string nom;         // el que es veu: «Bateria», «Piano elèctric», «Pad»
+        bool actiu = false;      // toca en aquesta part
+        bool clicable = true;    // la veu encara no
+    };
+    struct FilaEntes { std::string part; std::vector<XipEntes> xips; };
+    /** 1.83: «He entès» part per part, amb quins instruments hi toquen i quins s'hi poden posar. */
+    std::vector<FilaEntes> filesEntes (const Proposta& r, const Peticio& p);
+    /** 1.83: encén o apaga un instrument en una part (canvia la petició; després cal aplicaInstruments). */
+    void commutaEntes (Peticio& p, const Proposta& r, const std::string& part, const std::string& clau, bool encen);
     /** 1.76: la banda que toca un paper (buit = la biblioteca / el so suau dels acords; per a Acords 2, ningú). */
     std::string fontDe (const Proposta& r, int paper);
     /** 1.79: aquest instrument no toca («sense bateria»). */

@@ -82,6 +82,9 @@ namespace mibase::edicio
     int afegeixGravacio (Projecte& p, int pista, const std::string& fitxer, const std::string& nom, double durada,
                          double iniciFitxer, double cursor, double latencia);
     void esborraPista (Projecte& p, int pista);
+    /** 1.83: fa una còpia de la pista (clips, efectes, automatització...) just a sota, amb ids nous i «(còpia)» al nom.
+        Torna l'índex de la còpia (-1 si no es pot). */
+    int duplicaPista (Projecte& p, int pista);
     /** Color de pista menys fet servir (la paleta té «colorsPista» colors). */
     constexpr int colorsPista = 8;
     int colorLliure (const Projecte& p);

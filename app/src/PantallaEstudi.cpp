@@ -1177,7 +1177,13 @@ void PantallaEstudi::actualitzaBarres()
 
 void PantallaEstudi::scrollBarMoved (juce::ScrollBar* barra, double inici)
 {
-    if (barra == &barraH) { estat.iniciVista = juce::jmax (0.0, inici); seguiment.aturaPerMa(); }   // 1.80
+    if (barra == &barraH)
+    {
+        if (estat.transport != 0 && ! seguiment.pausat())   // 1.83: per al diagnòstic
+            historial.afegeix ("Seguiment del capçal aturat per la barra de desplaçament (de "_ca + juce::String (estat.iniciVista, 2) + " a " + juce::String (inici, 2) + " s)");
+        estat.iniciVista = juce::jmax (0.0, inici);
+        seguiment.aturaPerMa();   // 1.80
+    }
     else estat.desplY = juce::jmax (0, (int) inici);
     estat.avisa();
 }
@@ -1849,7 +1855,11 @@ void PantallaEstudi::tic()
     {
         estat.capcal = motor.getPosicio();
         const double visibles = pistes.getWidth() / estat.pxPerSegon;
+        const bool estavaPausat = seguiment.pausat();
         const double nou = seguiment.pas (estat.capcal, estat.iniciVista, visibles, dt, segonsPerCentrar());
+        if (! estavaPausat && seguiment.pausat() && seguiment.motiuPausa() == 1)   // 1.83: per al diagnòstic (el capçal se'n va)
+            historial.afegeix ("Seguiment del capçal aturat: la vista s'ha mogut sola "_ca + juce::String (seguiment.saltPausa(), 3)
+                               + " s (es veuen " + juce::String (visibles, 2) + " s, zoom " + juce::String (estat.pxPerSegon, 1) + " px/s)");
         if (nou != estat.iniciVista)
         {
             estat.iniciVista = nou;

@@ -3056,6 +3056,8 @@ void Capcaleres::paint (juce::Graphics& g)
 
 void Capcaleres::menu (int pista)
 {
+    // 1.83: amb més d'una pista triada (Ctrl/Maj), el menú fa la feina a totes
+    if (estat.pistaEsTriada (pista) && estat.indexsTriades().size() > 1) { menuDiverses(); return; }
     const auto& t = estat.projecte.pistes[(size_t) pista];
     juce::PopupMenu colors;
     for (int c = 0; c < ed::colorsPista; ++c)
@@ -3103,6 +3105,7 @@ void Capcaleres::menu (int pista)
         m.addItem (14, "Print: un àudio nou amb els efectes aplicats"_ca, ed::rangClips (t).second > ed::rangClips (t).first);
     }
     m.addSeparator();
+    if (! mibase::esAcords (t)) m.addItem (16, "Duplica la pista"_ca);   // 1.83
     m.addItem (2, "Esborra la pista");
     m.addSeparator();
     m.addItem (9, "Afegeix una pista…"_ca);   // 0.42: sense haver d'anar al final de la taula
@@ -3132,7 +3135,13 @@ void Capcaleres::menu (int pista)
         restaura();
         auto& tt = estat.projecte.pistes[(size_t) pista];
         juce::String evolucio;
-        if (r == 2)
+        if (r == 16)   // 1.83
+        {
+            evolucio = "Pista duplicada: «"_ca + dibuix::utf8 (tt.nom) + "»"_ca;
+            ed::duplicaPista (estat.projecte, pista);
+            estat.recalculaFiles();
+        }
+        else if (r == 2)
         {
             evolucio = "Pista esborrada: «"_ca + dibuix::utf8 (tt.nom) + "»"_ca;
             ed::esborraPista (estat.projecte, pista);
@@ -3199,6 +3208,59 @@ void Capcaleres::menu (int pista)
         }
         else if (EstatEstudi::aplicaEntrada (tt, r, 1000)) evolucio = "Pista «"_ca + dibuix::utf8 (tt.nom) + "»: entrada "_ca + EstatEstudi::textEntrada (tt);
         else if (r >= 20 && r < 40) { tt.color = r - 20; tt.rgb = 0; }
+        acabaCanvi (evolucio);
+    });
+}
+
+void Capcaleres::menuDiverses()
+{
+    // 1.83: el menú del botó dret quan hi ha diverses pistes triades: color, duplica, silencia, solo, esborra
+    std::vector<std::string> ids;
+    for (int i : estat.indexsTriades()) ids.push_back (estat.projecte.pistes[(size_t) i].id);
+    const int n = (int) ids.size();
+    juce::PopupMenu colors;
+    for (int c = 0; c < ed::colorsPista; ++c)
+        colors.addColouredItem (20 + c, EstatEstudi::nomColor (c), EstatEstudi::colorPista (c), true, false);
+    juce::PopupMenu m;
+    m.addSectionHeader (juce::String (n) + " pistes triades"_ca);
+    m.addSubMenu ("Color (a totes)"_ca, colors);
+    m.addItem (4, "Duplica-les"_ca);
+    m.addItem (5, "Silencia-les / treu el silenci"_ca);
+    m.addItem (6, "Solo a totes / treu el solo"_ca);
+    m.addSeparator();
+    m.addItem (2, "Esborra les "_ca + juce::String (n) + " pistes");
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [this, ids, n] (int r)
+    {
+        if (r == 0) return;
+        comencaCanvi();
+        restaura();
+        auto& p = estat.projecte;
+        auto index = [&] (const std::string& id) { return ed::pistaPerId (p, id); };
+        juce::String evolucio;
+        if (r == 2)
+        {
+            for (auto& id : ids) if (const int i = index (id); i >= 0) ed::esborraPista (p, i);
+            estat.pistesTriades.clear();
+            estat.capTriat();
+            evolucio = "Esborrades "_ca + juce::String (n) + " pistes";
+        }
+        else if (r == 4)
+        {
+            std::vector<std::string> copies;
+            for (auto& id : ids)
+                if (const int i = index (id); i >= 0)
+                    if (const int c = ed::duplicaPista (p, i); c >= 0) copies.push_back (p.pistes[(size_t) c].id);
+            evolucio = "Duplicades "_ca + juce::String ((int) copies.size()) + " pistes";
+        }
+        else if (r == 5 || r == 6)
+        {
+            bool totes = true;
+            for (auto& id : ids) if (const int i = index (id); i >= 0) totes = totes && (r == 5 ? p.pistes[(size_t) i].mut : p.pistes[(size_t) i].solo);
+            for (auto& id : ids) if (const int i = index (id); i >= 0) (r == 5 ? p.pistes[(size_t) i].mut : p.pistes[(size_t) i].solo) = ! totes;
+        }
+        else if (r >= 20 && r < 40)
+            for (auto& id : ids) if (const int i = index (id); i >= 0) { p.pistes[(size_t) i].color = r - 20; p.pistes[(size_t) i].rgb = 0; }
+        estat.recalculaFiles();
         acabaCanvi (evolucio);
     });
 }

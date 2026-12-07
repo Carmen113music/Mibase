@@ -137,7 +137,41 @@ public:
             g.setFont (dibuix::lletra (12.5f, true));
             g.drawText (juce::String (juce::roundToInt (proposta.bpm)) + " bpm", zTempoText, juce::Justification::centred);
         }
-        if (const auto linies = liniesEntes(); ! linies.isEmpty())
+        if (! proposta.parts.empty() && ! zonesXip.empty())
+        {
+            // 1.83: «He entès» per tocar: clica un instrument per posar-lo o treure'l d'aquella part
+            titol ("HE ENTÈS (CLICA PER POSAR O TREURE)"_ca, zTitolParts);
+            g.saveState();
+            g.reduceClipRegion (zParts);
+            g.setFont (dibuix::lletra (12.0f, true));
+            g.setColour (tema::text);
+            for (auto& [z, t] : etiquetesEntes) g.drawText (t, z, juce::Justification::centredLeft, false);
+            g.setFont (dibuix::lletra (11.5f));
+            for (size_t k = 0; k < zonesXip.size(); ++k)
+            {
+                const auto& x = zonesXip[k];
+                const auto zf = x.z.toFloat().reduced (0.5f);
+                const bool sobre = (int) k == sobreXip && x.clicable;
+                if (x.actiu)
+                {
+                    g.setColour (tema::accent.withAlpha (sobre ? 0.38f : 0.24f));
+                    g.fillRoundedRectangle (zf, 9.0f);
+                    g.setColour (tema::accent);
+                    g.drawRoundedRectangle (zf, 9.0f, 1.0f);
+                    g.setColour (x.clicable ? tema::text : tema::textMig);
+                }
+                else
+                {
+                    if (sobre) { g.setColour (tema::sobre); g.fillRoundedRectangle (zf, 9.0f); }
+                    g.setColour (tema::linia);
+                    g.drawRoundedRectangle (zf, 9.0f, 1.0f);
+                    g.setColour (tema::suau);
+                }
+                g.drawText (x.nom, x.z, juce::Justification::centred, false);
+            }
+            g.restoreState();
+        }
+        else if (const auto linies = liniesEntes(); ! linies.isEmpty())
         {
             // 1.81: el que ha entès (amb la proposta, qui toca a cada part de debò)
             titol ("HE ENTÈS"_ca, zTitolParts);
@@ -303,7 +337,19 @@ public:
         btProposa.setBounds (peu.withTrimmedTop (4));
         e.removeFromBottom (8);
         // per parts (si n'hi ha), tempo i el botó d'afegir etiqueta, de baix a dalt
-        if (const int nl = (int) liniesEntes().size(); nl > 0)   // 1.81: «He entès»
+        zonesXip.clear();
+        etiquetesEntes.clear();
+        if (! proposta.parts.empty())   // 1.83: «He entès» per tocar
+        {
+            const int cal = disposaEntes ({ e.getX(), 0, e.getWidth(), 100000 }, false);
+            zParts = e.removeFromBottom (juce::jmin (cal, (int) (e.getHeight() * 0.62)));
+            altEntes = cal;
+            despEntes = juce::jlimit (0, juce::jmax (0, cal - zParts.getHeight()), despEntes);
+            disposaEntes (zParts.withY (zParts.getY() - despEntes).withHeight (cal), true);
+            zTitolParts = e.removeFromBottom (18);
+            e.removeFromBottom (8);
+        }
+        else if (const int nl = (int) liniesEntes().size(); nl > 0)   // 1.81: «He entès»
         {
             zParts = e.removeFromBottom (juce::jmin (nl * 34, e.getHeight() / 2));
             zTitolParts = e.removeFromBottom (18);
@@ -343,7 +389,11 @@ public:
         // 1.80: «Músics i sons», un bloc a part: la banda (i el groove) a dalt; una targeta per instrument (qui toca i amb quin so)
         d.removeFromTop (10);
         const int nM = proposta.parts.empty() ? 4 : mibase::creador::numMusics (proposta);   // 1.81: tants músics com hi hagi
-        const int filesM = (nM + 3) / 4;
+        // 1.83: l'«Acords 2» només surt si toca (ara cada instrument té el seu músic amb nom)
+        auto amaga = [this] (int i) { return ! proposta.parts.empty() && i == mibase::creador::PaperAcords2 && mibase::creador::fontDe (proposta, i).empty(); };
+        int nV = 0;
+        for (int i = 0; i < nM; ++i) nV += amaga (i) ? 0 : 1;
+        const int filesM = (nV + 3) / 4;
         zMusics = d.removeFromTop (44 + 62 * filesM);
         zCarta.assign ((size_t) nM, {}); zFont.assign ((size_t) nM, {}); zSo.assign ((size_t) nM, {});
         {
@@ -359,9 +409,11 @@ public:
             m.removeFromTop (6);
             const int gap = 8, ample = (m.getWidth() - 3 * gap) / 4;
             juce::Rectangle<int> fila;
+            int pos = 0;
             for (int i = 0; i < nM; ++i)
             {
-                if (i % 4 == 0) { fila = m.removeFromTop (56); m.removeFromTop (6); }
+                if (amaga (i)) continue;
+                if (pos++ % 4 == 0) { fila = m.removeFromTop (56); m.removeFromTop (6); }
                 zCarta[(size_t) i] = fila.removeFromLeft (ample);
                 fila.removeFromLeft (gap);
                 auto c = zCarta[(size_t) i].reduced (10, 5).withTrimmedLeft (4);
@@ -450,6 +502,11 @@ public:
         for (auto& zi : zonesIntensitat) acord = acord || zi.z.contains (e.getPosition());
         if (acord || sobreAcord) repaint (zAcords);
         sobreAcord = acord;
+        int xs = -1;   // 1.83
+        if (zParts.contains (e.getPosition()))
+            for (size_t k = 0; k < zonesXip.size(); ++k) if (zonesXip[k].clicable && zonesXip[k].z.contains (e.getPosition())) xs = (int) k;
+        if (xs != sobreXip) { sobreXip = xs; repaint (zParts); }
+        acord = acord || xs >= 0;
         const int zona = zonaMusics (e.getPosition());   // 1.80
         const bool groove = zona >= 0;
         if (zona != sobreMusics) { sobreMusics = zona; repaint (zMusics); }
@@ -457,6 +514,13 @@ public:
     }
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override   // 1.81: més parts de les que hi caben
     {
+        if (zParts.contains (e.getPosition()) && altEntes > zParts.getHeight())   // 1.83
+        {
+            despEntes += w.deltaY < 0 ? 24 : -24;
+            resized();
+            repaint();
+            return;
+        }
         if (! zAcords.contains (e.getPosition()) || (int) filesAcords.size() <= filesQueHiCaben) return;
         despAcords += w.deltaY < 0 ? 1 : -1;
         resized();
@@ -473,6 +537,18 @@ public:
             arrossegat = false;
             if (fet) { refesFiles(); repaint(); return; }
         }
+        for (auto& x : zonesXip)   // 1.83: posa o treu un instrument d'una part
+            if (x.clicable && zParts.contains (e.getPosition()) && x.z.contains (e.getPosition()))
+            {
+                mibase::creador::commutaEntes (peticio, proposta, x.part, x.clau, ! x.actiu);
+                mibase::creador::aplicaInstruments (proposta, peticio);
+                const int s0 = sonant;
+                if (s0 != -2) atura();
+                resized();
+                repaint();
+                if (s0 != -2) escolta (s0);
+                return;
+            }
         if (const int zona = zonaMusics (e.getPosition()); zona >= 0)   // 1.80
         {
             if (zona == 0) menuBanda (-1, zBandaCap);
@@ -1333,6 +1409,35 @@ private:
         return -1;
     }
 
+    // 1.83: «He entès» per tocar
+    struct ZonaXip { juce::Rectangle<int> z; std::string part, clau; bool actiu = false, clicable = true; juce::String nom; };
+    std::vector<ZonaXip> zonesXip;
+    std::vector<std::pair<juce::Rectangle<int>, juce::String>> etiquetesEntes;
+    int despEntes = 0, altEntes = 0, sobreXip = -1;
+
+    /** Posa els xips de cada part a «area» (si desa) i torna l'alçada que cal. */
+    int disposaEntes (juce::Rectangle<int> area, bool desa)
+    {
+        const int altXip = 20, gap = 4, ampleNom = 66;
+        const auto lletraXip = dibuix::lletra (11.5f);
+        int y = area.getY();
+        for (auto& f : mibase::creador::filesEntes (proposta, peticio))
+        {
+            if (desa) etiquetesEntes.push_back ({ { area.getX(), y, ampleNom, altXip }, S (f.part) + ":" });
+            int x = area.getX() + ampleNom;
+            for (auto& xi : f.xips)
+            {
+                const auto nom = S (xi.nom);
+                const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (lletraXip, nom)) + 16;
+                if (x + w > area.getRight() && x > area.getX() + ampleNom) { x = area.getX() + ampleNom; y += altXip + gap; }
+                if (desa) zonesXip.push_back ({ { x, y, w, altXip }, f.part, xi.clau, xi.actiu, xi.clicable, nom });
+                x += w + gap;
+            }
+            y += altXip + 8;
+        }
+        return y - area.getY();
+    }
+
     juce::StringArray liniesEntes() const
     {
         juce::StringArray v;
@@ -1398,6 +1503,7 @@ private:
         for (int i = 0; i < (int) zCarta.size() && i < mibase::creador::numMusics (proposta); ++i)
         {
             const auto c = zCarta[(size_t) i];
+            if (c.isEmpty()) continue;   // 1.83: l'Acords 2 que no toca
             const bool calla = mibase::creador::calla (proposta, i) || (i == mibase::creador::PaperAcords2 && mibase::creador::fontDe (proposta, i).empty());
             g.setColour (tema::fons);
             g.fillRoundedRectangle (c.toFloat(), 8.0f);

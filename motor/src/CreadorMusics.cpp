@@ -237,7 +237,7 @@ namespace mibase::creador
         if (treu ("bateria") || (p.nomes && ! demana ({ "bateria" }))) callat (PaperBateria);
         if (treu ("baix") || (p.nomes && ! demana ({ "baix" }))) callat (PaperBaix);
         // 1.82: els instruments d'acords i els pads són músics amb el seu nom (aplicaPerParts); «només...»: l'Acords genèric calla
-        if (p.nomes) callat (PaperAcords);
+        if ((p.nomes && ! demana ({ "acords" })) || treu ("acords")) callat (PaperAcords);
         if (p.nomes) r.fonts[PaperAcords2] = "";
         aplicaPerParts (r, p);
     }
@@ -260,6 +260,8 @@ namespace mibase::creador
         // pista, que toca a les parts on s'ha demanat (si es demana per a tota la cançó, a totes). L'«Acords» de sempre
         // només toca a les parts on no s'ha demanat cap instrument d'acords.
         if (r.acords2PerFrase) { if (r.fonts[PaperAcords2] == "=") r.fonts[PaperAcords2].clear(); r.acords2PerFrase = false; }
+        std::vector<Extra> abans;   // 1.83: el so, la banda o el músic triats a mà es conserven si el músic hi continua
+        for (auto& e : r.extres) if (e.perFrase) abans.push_back (e);
         r.extres.erase (std::remove_if (r.extres.begin(), r.extres.end(), [] (const Extra& e) { return e.perFrase; }), r.extres.end());
         auto te = [] (const std::vector<std::string>& v, const char* x) { return std::find (v.begin(), v.end(), x) != v.end(); };
         auto extraPer = [&] (const std::string& demanat, int rol) -> Extra&
@@ -269,12 +271,14 @@ namespace mibase::creador
             e.nom = rol == 1 ? std::string ("Pad") : nomBonic (demanat);
             e.demanat = demanat;
             e.rol = rol;
+            for (auto& a : abans)
+                if (a.demanat == demanat && a.rol == rol) { e.so = a.so; e.font = a.font; e.music = a.music; }
             r.extres.push_back (e);
             return r.extres.back();
         };
         // per a tota la cançó
         std::vector<std::string> acordsGlobals;
-        for (auto& d : p.global.instruments) if (esAcords (d)) acordsGlobals.push_back (d);
+        for (auto& d : p.global.instruments) if (esAcords (d) && d != "acords") acordsGlobals.push_back (d);
         const bool padsGlobals = te (p.global.instruments, "pads");
         for (auto& d : acordsGlobals) extraPer (d, 0);   // a totes les parts (parts buit)
         if (padsGlobals)
@@ -295,13 +299,14 @@ namespace mibase::creador
             if (it == p.parts.end()) continue;
             const auto& pp = it->second;
             std::vector<std::string> acords;
-            for (auto& d : pp.instruments) if (esAcords (d) && std::find (acords.begin(), acords.end(), d) == acords.end()) acords.push_back (d);
+            for (auto& d : pp.instruments) if (esAcords (d) && d != "acords" && std::find (acords.begin(), acords.end(), d) == acords.end()) acords.push_back (d);
             if (te (pp.sense, "bateria") || (pp.nomes && ! te (pp.instruments, "bateria"))) pt.calla[PaperBateria] = true;
             if (te (pp.sense, "baix") || (pp.nomes && ! te (pp.instruments, "baix"))) pt.calla[PaperBaix] = true;
             bool senseAcords = false;
             for (auto& d : pp.sense) senseAcords = senseAcords || esAcords (d);
             // l'Acords genèric calla si la part diu quins instruments d'acords vol, o «només...», o «sense guitarra...»
             if (! acords.empty() || pp.nomes || senseAcords || te (pp.instruments, "pads")) pt.calla[PaperAcords] = true;
+            if (te (pp.instruments, "acords") && ! te (pp.sense, "acords")) pt.calla[PaperAcords] = false;   // 1.83: encès a mà
             for (auto& d : acords)
             {
                 auto& e = extraPer (d, 0);
@@ -319,6 +324,20 @@ namespace mibase::creador
                 if (auto c = pp.com.find ("pads"); c != pp.com.end() && c->second == "greu") e.greu = true;
             }
         }
+        // 1.83: el que es va demanar per a tota la cançó toca a totes les parts menys a les que l'han tret («He entès»)
+        auto globalA = [&] (const std::string& d, int rol)
+        {
+            auto& e = extraPer (d, rol);
+            for (auto& pt : r.parts)
+            {
+                const auto it = p.parts.find (pt.nom);
+                if (it != p.parts.end() && te (it->second.sense, d.c_str())) continue;
+                if (std::find (e.parts.begin(), e.parts.end(), pt.nom) == e.parts.end()) e.parts.push_back (pt.nom);
+            }
+            if (e.parts.empty()) e.parts.push_back ("-");   // no toca enlloc
+        };
+        for (auto& d : acordsGlobals) globalA (d, 0);
+        if (padsGlobals) globalA ("pads", 1);
         // un músic de la frase que toca a totes les parts: «a totes» (parts buit)
         for (auto& e : r.extres)
             if (e.perFrase && ! e.parts.empty())
@@ -356,6 +375,77 @@ namespace mibase::creador
                 for (auto& pr : atmos::presetsFabrica())
                     if (pr.categoria == (e.greu ? "Dark Atmospheres" : "Warm Pads"))
                     { e.so = { atmos::idInstrument, pr.estat + ";pnom=" + pr.nom, {}, "ATMOS \xC2\xB7 " + pr.nom }; break; }
+    }
+
+    std::vector<FilaEntes> filesEntes (const Proposta& r, const Peticio& p)
+    {
+        // 1.83: «He entès» per tocar: a cada part, els instruments de sempre (Bateria, Baix, Pad, Piano, Guitarra,
+        // Cordes), el músic d'acords de la banda (amb el nom del seu instrument) i els altres músics demanats
+        std::vector<FilaEntes> v;
+        auto te = [] (const std::vector<std::string>& w, const char* x) { return std::find (w.begin(), w.end(), x) != w.end(); };
+        const auto nomAcords = nomMusic (r, PaperAcords);
+        const bool hiHaAcords = ! fontDe (r, PaperAcords).empty();
+        auto extraDe = [&] (const std::string& d) -> int
+        { for (size_t k = 0; k < r.extres.size(); ++k) if (r.extres[k].demanat == d) return (int) k + numPapers; return -1; };
+        std::set<std::string> fetes;
+        for (auto& pt : r.parts)
+        {
+            if (! fetes.insert (pt.nom).second) continue;
+            FilaEntes f;
+            f.part = pt.nom;
+            auto afegeix = [&] (const std::string& clau, const std::string& nom, int music)
+            {
+                for (auto& x : f.xips) if (x.clau == clau || x.nom == nom) return;
+                XipEntes x;
+                x.clau = clau;
+                x.nom = nom;
+                x.actiu = music >= 0 && tocaALaPart (r, music, pt);
+                if (music == PaperBateria && x.actiu && ! pt.filtreBateria.empty())
+                    x.nom += pt.filtreBateria == "bombo" ? " (bombo)" : pt.filtreBateria == "caixa" ? " (caixa)" : " (bombo i caixa)";
+                f.xips.push_back (x);
+            };
+            afegeix ("bateria", "Bateria", PaperBateria);
+            afegeix ("baix", "Baix", PaperBaix);
+            // el músic d'acords de la banda; si es diu com un dels fixos, és aquell
+            const std::pair<const char*, const char*> fixos[] = { { "pads", "Pad" }, { "piano", "Piano" }, { "guitarra", "Guitarra" }, { "cordes", "Cordes" } };
+            if (hiHaAcords) afegeix ("acords", nomAcords, PaperAcords);
+            for (auto [clau, nom] : fixos) afegeix (clau, nom, extraDe (clau));
+            for (auto& e : r.extres)
+                if (! e.demanat.empty()) afegeix (e.demanat, e.nom, extraDe (e.demanat));
+            const auto it = p.parts.find (pt.nom);
+            const bool veu = te (p.global.instruments, "veus") || (it != p.parts.end() && te (it->second.instruments, "veus"));
+            if (veu) { XipEntes x; x.clau = "veus"; x.nom = "Veu (aviat)"; x.clicable = false; x.actiu = true; f.xips.push_back (x); }
+            v.push_back (f);
+        }
+        return v;
+    }
+
+    void commutaEntes (Peticio& p, const Proposta& r, const std::string& part, const std::string& clau, bool encen)
+    {
+        // 1.83: encendre o apagar un instrument en una part: es canvia la petició (com si s'hagués escrit a la frase)
+        auto treu = [] (std::vector<std::string>& w, const std::string& x) { w.erase (std::remove (w.begin(), w.end(), x), w.end()); };
+        auto posa = [] (std::vector<std::string>& w, const std::string& x) { if (std::find (w.begin(), w.end(), x) == w.end()) w.push_back (x); };
+        auto te = [] (const std::vector<std::string>& w, const std::string& x) { return std::find (w.begin(), w.end(), x) != w.end(); };
+        const bool fix = clau == "bateria" || clau == "baix" || clau == "acords";
+        if (encen && (te (p.global.sense, clau) || (p.nomes && fix && ! te (p.global.instruments, clau))))
+        {
+            // la frase el treia de tota la cançó: ara només de les altres parts
+            treu (p.global.sense, clau);
+            if (p.nomes) posa (p.global.instruments, clau);
+            for (auto& pt : r.parts) if (pt.nom != part) posa (p.parts[pt.nom].sense, clau);
+        }
+        auto& pp = p.parts[part];
+        if (encen)
+        {
+            treu (pp.sense, clau);
+            posa (pp.instruments, clau);
+            if (clau == "bateria") pp.com.erase ("peces");   // «només el bombo» fora: tota la bateria
+        }
+        else
+        {
+            treu (pp.instruments, clau);
+            posa (pp.sense, clau);
+        }
     }
 
     std::vector<std::string> entes (const Proposta& r, const Peticio& p)
@@ -430,6 +520,7 @@ namespace mibase::creador
             { "guitarra ac\xC3\xBAstica", { "acoustic guitar", "strum", "picking" }, { "electric", "pedal" } },
             { "guitarra el\xC3\xA8" "ctrica", { "electric guitar", "guitar" }, { "acoustic", "steel", "pedal" } },
             { "guitarres", { "guitar" }, { "pedal" } },
+            { "guitarra", { "guitar" }, { "pedal" } },   // 1.83: la «Guitarra» de «He entès»
             { "piano el\xC3\xA8" "ctric", { "electric piano", "rhodes", "piano" }, {} },
             { "piano", { "acoustic grand piano", "piano" }, { "electric" } },
             { "teclats", { "piano", "organ", "electric piano", "synth" }, {} },
