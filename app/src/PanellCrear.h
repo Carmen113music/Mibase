@@ -53,11 +53,12 @@ public:
         btDauGroove.onClick = [this]
         {
             if (proposta.groove.cadenat) return;
-            mibase::creador::dauGroove (proposta, bib, peticio, atzar);
+            if (! proposta.banda.empty()) mibase::creador::dauBanda (proposta, peticio, atzar);   // 1.75: una altra banda
+            else mibase::creador::dauGroove (proposta, bib, peticio, atzar);
             if (sonant != -2) { const int s0 = sonant; atura(); escolta (s0); }
             repaint();
         };
-        btCadGroove.setTooltip ("Cadenat del groove: el dau no el toca"_ca);
+        btCadGroove.setTooltip ("Cadenat del groove (o dels músics): el dau no el toca"_ca);
         btCadGroove.onClick = [this] { proposta.groove.cadenat = ! proposta.groove.cadenat; actualitzaCadenats(); };
 
         tempo.setSliderStyle (juce::Slider::LinearHorizontal);
@@ -73,6 +74,7 @@ public:
         };
         addAndMakeVisible (tempo);
         actualitzaCadenats();
+        carregaMusics();   // 1.75
     }
 
     void actualitza() { refesEtiquetes(); refesFiles(); repaint(); }
@@ -158,11 +160,13 @@ public:
             g.setFont (dibuix::lletra (17.0f, true));
             g.drawText (juce::String (seg / 60) + ":" + juce::String (seg % 60).paddedLeft ('0', 2), zDurada, juce::Justification::centredLeft);
             g.setFont (dibuix::lletra (13.0f, true));
-            g.drawText (proposta.groove.hiHa ? S (proposta.groove.origen) : juce::String ("-"), zGroove.withTrimmedRight (68), juce::Justification::centredLeft, true);
+            const auto musics = mibase::creador::descripcioBanda (proposta);   // 1.75
+            g.setColour (sobreGroove ? tema::accent : tema::text);
+            g.drawText (! musics.empty() ? S (musics) : proposta.groove.hiHa ? S (proposta.groove.origen) : juce::String ("-"), zGroove.withTrimmedRight (68), juce::Justification::centredLeft, true);
             g.setColour (tema::suau);
             g.setFont (dibuix::lletra (11.0f));
             g.drawText ("DURADA"_ca, zDurada.withY (zDurada.getY() - 16).withHeight (14), juce::Justification::centredLeft);
-            g.drawText ("GROOVE DE LA CANÇÓ"_ca, zGroove.withY (zGroove.getY() - 16).withHeight (14), juce::Justification::centredLeft);
+            g.drawText ("GROOVE DE LA CANÇÓ (CLIC PER TRIAR ELS MÚSICS)"_ca, zGroove.withY (zGroove.getY() - 16).withHeight (14), juce::Justification::centredLeft);
         }
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (11.0f));
@@ -388,7 +392,9 @@ public:
         for (auto& zi : zonesIntensitat) acord = acord || zi.z.contains (e.getPosition());
         if (acord || sobreAcord) repaint (zAcords);
         sobreAcord = acord;
-        setMouseCursor (acord || s >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        const bool groove = ! proposta.parts.empty() && zGroove.withTrimmedRight (68).contains (e.getPosition());   // 1.75
+        if (groove != sobreGroove) { sobreGroove = groove; repaint (zGroove); }
+        setMouseCursor (acord || s >= 0 || groove ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     }
     void mouseExit (const juce::MouseEvent&) override { if (blocSobre >= 0) { blocSobre = -1; repaint (zEstructura); } }
     void mouseUp (const juce::MouseEvent& e) override
@@ -400,6 +406,7 @@ public:
             arrossegat = false;
             if (fet) { refesFiles(); repaint(); return; }
         }
+        if (! proposta.parts.empty() && zGroove.withTrimmedRight (68).contains (e.getPosition())) { menuBanda(); return; }   // 1.75
         for (auto& za : zonesAcord)
             if (za.z.contains (e.getPosition())) { menuAcord (za.part, za.j); return; }
         for (auto& zi : zonesIntensitat)
@@ -450,6 +457,122 @@ private:
             if (it != peticio.estils.end()) peticio.estils.erase (it); else peticio.estils.push_back (e);
             actualitzaBotoEstil();
             refesEtiquetes();
+        });
+    }
+
+    // ---- 1.75: els músics (estils de Jammer importats) ----
+    static juce::File fitxerMusics() { return carpetaSongCreator().getChildFile ("musics.txt"); }
+
+    void carregaMusics()
+    {
+        if (mibase::musics::actual() != nullptr) return;
+        juce::Thread::launch ([]
+        {
+            const auto f = fitxerMusics();
+            if (! f.existsAsFile()) return;
+            auto b = std::make_shared<mibase::musics::Biblioteca>();
+            if (mibase::musics::llegeix (f.loadFileAsString().toStdString(), *b) && ! b->musics.empty()) mibase::musics::posaActual (b);
+        });
+    }
+
+    void menuBanda()
+    {
+        juce::PopupMenu m;
+        const auto bibM = mibase::musics::actual();
+        m.addItem (1, "Sense músics: el groove de les cançons de la biblioteca"_ca, true, proposta.banda.empty());
+        std::vector<std::string> claus;
+        if (bibM != nullptr)
+        {
+            m.addSeparator();
+            m.addSectionHeader ("Els que encaixen amb el que has demanat"_ca);
+            const auto adients = mibase::creador::bandesPer (peticio, proposta.bpm);
+            for (size_t k = 0; k < adients.size() && k < 8; ++k)
+            {
+                claus.push_back (adients[k].first.clau());
+                m.addItem ((int) claus.size() + 100, S (adients[k].first.nom()), true, adients[k].first.clau() == proposta.banda);
+            }
+            // totes, per estil
+            juce::PopupMenu totes;
+            std::map<std::string, juce::PopupMenu> perEstil;
+            for (auto& b : mibase::musics::bandes (*bibM))
+            {
+                if (b.tempsPerCompas != 4) continue;   // de moment el Creador fa cançons de 4/4
+                claus.push_back (b.clau());
+                perEstil[b.estil].addItem ((int) claus.size() + 100, S (b.variant.empty() ? b.estil : b.variant), true, b.clau() == proposta.banda);
+            }
+            for (auto& [e, sub] : perEstil) totes.addSubMenu (S (e), sub);
+            m.addSubMenu ("Totes les bandes"_ca, totes);
+        }
+        m.addSeparator();
+        m.addItem (2, bibM == nullptr ? "Importa músics de Jammer..."_ca : "Torna a importar músics de Jammer..."_ca);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (zGroove)),
+                         [this, claus, sp = juce::Component::SafePointer<PanellCrear> (this)] (int r)
+        {
+            if (sp == nullptr || r <= 0) return;
+            if (r == 2) { importaMusics(); return; }
+            if (r == 1) { proposta.banda.clear(); proposta.senseBanda = true; }
+            else if (r > 100 && r - 101 < (int) claus.size()) { proposta.banda = claus[(size_t) r - 101]; proposta.senseBanda = false; }
+            if (sonant != -2) { const int s0 = sonant; atura(); escolta (s0); }
+            repaint();
+        });
+    }
+
+    void importaMusics()
+    {
+        triaCarpeta = std::make_unique<juce::FileChooser> ("Tria la carpeta dels músics de Jammer (la que té Drum Beats, Bass Players, Rhythm Players...)"_ca,
+                                                           juce::File::getSpecialLocation (juce::File::userDocumentsDirectory));
+        triaCarpeta->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                                  [this, sp = juce::Component::SafePointer<PanellCrear> (this)] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr) return;
+            const auto carpeta = fc.getResult();
+            if (! carpeta.isDirectory()) return;
+            if (onMissatge) onMissatge ("Important els músics..."_ca);
+            juce::Thread::launch ([sp, carpeta]
+            {
+                auto b = std::make_shared<mibase::musics::Biblioteca>();
+                int fitxers = 0, fallats = 0;
+                for (const auto& e : juce::RangedDirectoryIterator (carpeta, true, "*.msty", juce::File::findFiles))
+                {
+                    const auto f = e.getFile();
+                    ++fitxers;
+                    mibase::musics::Music m;
+                    if (! mibase::musics::llegeixNom (f.getFileName().toStdString(), m)) { ++fallats; continue; }
+                    mibase::musics::Rol rol;
+                    const bool coneix = mibase::musics::rolDeCarpeta (f.getParentDirectory().getFileName().toStdString(), rol);
+                    if (coneix) m.rol = rol;
+                    juce::MemoryBlock dades;
+                    if (! f.loadFileAsData (dades) || ! mibase::musics::llegeixMsty ((const uint8_t*) dades.getData(), dades.getSize(), m, coneix)) { ++fallats; continue; }
+                    b->musics.push_back (std::move (m));
+                }
+                bool desat = false;
+                if (! b->musics.empty())
+                {
+                    fitxerMusics().getParentDirectory().createDirectory();
+                    desat = fitxerMusics().replaceWithText (mibase::musics::desa (*b));
+                    mibase::musics::posaActual (b);
+                }
+                const auto bandes = mibase::musics::bandes (*b);
+                juce::MessageManager::callAsync ([sp, fitxers, fallats, desat, n = b->musics.size(), nb = bandes.size()]
+                {
+                    if (sp == nullptr) return;
+                    juce::String t;
+                    if (n == 0) t = fitxers == 0 ? "No hi ha cap fitxer .msty en aquesta carpeta"_ca : "No s'ha pogut llegir cap músic"_ca;
+                    else
+                    {
+                        t = "Importats "_ca + juce::String ((int) n) + " músics de "_ca + juce::String ((int) nb) + " bandes"_ca;
+                        if (fallats > 0) t += " (" + juce::String (fallats) + " fitxers no s'han fet servir)"_ca;
+                        if (! desat) t += ". No s'han pogut desar!"_ca;
+                        if (! sp->proposta.parts.empty() && sp->proposta.banda.empty() && ! sp->proposta.groove.cadenat)
+                        {
+                            sp->proposta.senseBanda = false;
+                            mibase::creador::dauBanda (sp->proposta, sp->peticio, sp->atzar);
+                        }
+                    }
+                    if (sp->onMissatge) sp->onMissatge (t);
+                    sp->repaint();
+                });
+            });
         });
     }
 
@@ -843,5 +966,7 @@ private:
     Boto btCadEstructura { "", dibuix::Icona::CadenatObert, Boto::Estil::Subtil };
     juce::Rectangle<int> zonaEsq, zonaDreta, zTitolFrase, zTitolEstil, zTitolEtiquetes, zEtiquetes, zTitolTempo, zTempoText, zTitolParts, zParts;
     juce::Rectangle<int> zDurada, zGroove;   // 1.60
+    std::unique_ptr<juce::FileChooser> triaCarpeta;   // 1.75
+    bool sobreGroove = false;                          // 1.75
     juce::Rectangle<int> zTon, zTempoProp, zTitolEstructura, zEstructura, zTitolAcords, zAcords, zAvis;
 };

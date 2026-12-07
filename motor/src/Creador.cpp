@@ -681,6 +681,7 @@ namespace mibase::creador
         reescriuAcords (r);
         // 1.60: un sol groove per a tota la cançó (amb cadenat, es queda) i la intensitat de cada part
         if (! r.groove.cadenat || ! r.groove.hiHa) dauGroove (r, b, p, atzar);
+        if (! r.groove.cadenat) dauBanda (r, p, atzar);   // 1.75: els músics (amb cadenat, es queden)
         return r;
     }
 
@@ -1010,6 +1011,7 @@ namespace mibase::creador
     std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs)
     {
         if (r.parts.empty() || fs <= 0.0 || r.bpm <= 0.0) return nullptr;
+        if (! r.banda.empty()) if (auto m = sonaBanda (r, part, fs)) return m;   // 1.75: els músics
         const int p0 = part < 0 ? 0 : part, p1 = part < 0 ? (int) r.parts.size() : std::min (part + 1, (int) r.parts.size());
         if (p0 >= p1) return nullptr;
         // una «fitxa» de mentida amb els compassos de la proposta, per fer sonar bateria i baix com l'Escolta

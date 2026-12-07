@@ -13,6 +13,8 @@ add_library(mibase_motor STATIC
     src/LectorEstructura.cpp
     src/LectorVeu.cpp
     src/Creador.cpp
+    src/CreadorMusics.cpp
+    src/Musics.cpp
     src/BibliotecaCancons.cpp
     src/EscoltaPart.cpp
     src/XarxaBateria.cpp

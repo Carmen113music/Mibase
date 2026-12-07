@@ -7,6 +7,7 @@
 
 #include "mibase/BibliotecaCancons.h"
 #include "mibase/Bateria.h"
+#include "mibase/Musics.h"
 #include <array>
 #include <memory>
 
@@ -74,6 +75,8 @@ namespace mibase::creador
         std::vector<Part> parts;
         bool cadenatTempo = false, cadenatTon = false, cadenatEstructura = false;
         Ritme groove;                            // 1.60: el groove de tota la cançó (té el seu cadenat)
+        std::string banda;                       // 1.75: la banda de músics («estil|variant»); buit = el groove de la biblioteca
+        bool senseBanda = false;                 // 1.75: en Roger ha triat no fer servir cap banda
         int cancons = 0;                         // cançons que hi han contribuït
         std::string avis;                        // si n'hi ha massa poques, etc.
     };
@@ -112,6 +115,20 @@ namespace mibase::creador
     std::string acordDeGrau (const std::string& grau, int to, bool tonMenor);
     /** Els noms de les parts que es poden afegir a l'estructura. */
     const std::vector<std::string>& nomsDeParts();
+
+    // ---- 1.75: els músics (estils de Jammer importats) ----
+    /** Les bandes de 4/4 que encaixen amb la petició i el tempo, amb el seu pes (la més adient, primer). */
+    std::vector<std::pair<musics::Banda, double>> bandesPer (const Peticio& p, double bpm);
+    /** Una altra banda (si n'hi ha d'importades i no s'ha triat «sense banda»). Respecta el cadenat del groove. */
+    void dauBanda (Proposta& r, const Peticio& p, std::mt19937& atzar);
+    /** «Músics: Rock · 70's Rock 'n Roll (bateria, baix, guitarra)». Buit si no n'hi ha. */
+    std::string descripcioBanda (const Proposta& r);
+    /** Les notes que toquen els músics de la banda a la part (o a tota la cançó, amb -1), en ticks de 120 per temps
+        des de l'inici del que es toca: la part de Jammer que hi va (Intro, Groove 1, Groove 2, Ending...), els redobles
+        al final de cada frase de 4 compassos i les notes adaptades als acords de cada compàs. */
+    std::vector<musics::NotaSona> notesDeBanda (const Proposta& r, int part);
+    /** El so de la banda (nullptr si la proposta no en té). */
+    std::shared_ptr<bateria::Mostra> sonaBanda (const Proposta& r, int part, double fs);
 
     /** 1.57: la proposta sonant (bateria, baix i acords), estèreo a «fs». «part» = -1: tota la cançó; si no, només aquesta. */
     std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs);
