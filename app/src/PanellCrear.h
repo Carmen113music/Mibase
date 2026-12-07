@@ -9,6 +9,7 @@
 
 #include <mibase/Creador.h>
 #include "Instruments.h"   // 1.77: els sons triats sonen amb els instruments de debò
+#include "CreadorPistes.h"   // 1.79
 
 class PanellCrear : public juce::Component, private juce::Timer
 {
@@ -16,6 +17,8 @@ public:
     std::function<void (const juce::String&)> onMissatge;
     // 1.57: fa sonar un so pel servei d'àudio (nullptr atura)
     std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> onEscolta;
+    // 1.79: «Passa a pistes» (ho fa l'estudi, si hi ha un projecte obert); retorna el que s'ha fet
+    std::function<juce::String (const mibase::creador::Proposta&)> onPassaAPistes;
     ~PanellCrear() override { atura(); }
 
     explicit PanellCrear (Biblioteca& b) : bib (b), atzar (std::random_device {}())
@@ -26,7 +29,7 @@ public:
         frase.setTextToShowWhenEmpty ("Descriu la cançó: «una cançó rollo indie español, força canyera, que soni a himne d'estadi, però amb una intro íntima de piano i veus»"_ca, tema::suau);
         frase.onReturnKey = [this] { interpreta(); };
         addAndMakeVisible (frase);
-        for (auto* bt : { &btInterpreta, &btEstil, &btAfegeixEtiqueta, &btProposa, &btDauTon, &btCadTon, &btCadTempo, &btDauEstructura, &btCadEstructura, &btEscolta, &btDauGroove, &btCadGroove, &btSons })
+        for (auto* bt : { &btInterpreta, &btEstil, &btAfegeixEtiqueta, &btProposa, &btDauTon, &btCadTon, &btCadTempo, &btDauEstructura, &btCadEstructura, &btEscolta, &btDauGroove, &btCadGroove, &btSons, &btPistes })
         {
             bt->setMidaText (12.5f);
             addAndMakeVisible (bt);
@@ -50,6 +53,14 @@ public:
         btCadEstructura.onClick = [this] { proposta.cadenatEstructura = ! proposta.cadenatEstructura; actualitzaCadenats(); };
         btEscolta.setTooltip ("Escolta la proposta: bateria, baix i acords"_ca);
         btEscolta.onClick = [this] { escolta (-1); };
+        btPistes.setTooltip ("Crea les pistes al projecte obert (bateria, baix, acords, la pista d'Acords i les parts), a partir d'on és el capçal, amb els sons triats. Es pot desfer amb Ctrl+Z."_ca);
+        btPistes.onClick = [this]   // 1.79
+        {
+            if (proposta.parts.empty()) return;
+            atura();
+            const auto t = onPassaAPistes ? onPassaAPistes (proposta) : juce::String ("Obre un projecte per passar-hi la proposta"_ca);
+            if (onMissatge) onMissatge (t);
+        };
         btDauGroove.setTooltip ("Un altre groove (d'entre les cançons que encaixen amb el que has demanat)"_ca);
         btDauGroove.onClick = [this]
         {
@@ -340,6 +351,9 @@ public:
         tEstr.removeFromRight (10);
         btEscolta.setBounds (tEstr.removeFromRight (btEscolta.ampladaIdeal()).withSizeKeepingCentre (btEscolta.ampladaIdeal(), 24));
         btEscolta.setVisible (! proposta.parts.empty());
+        tEstr.removeFromRight (8);
+        btPistes.setBounds (tEstr.removeFromRight (btPistes.ampladaIdeal()).withSizeKeepingCentre (btPistes.ampladaIdeal(), 24));   // 1.79
+        btPistes.setVisible (! proposta.parts.empty());
         zTitolEstructura = tEstr;
         d.removeFromTop (6);
         zEstructura = d.removeFromTop (56);
@@ -475,20 +489,9 @@ private:
         return [sons] (int paper) -> mibase::creador::InstrumentPaper
         {
             if (paper < 0 || paper >= mibase::creador::numPapers || sons[(size_t) paper].buit()) return {};
-            const auto& so = sons[(size_t) paper];
-            mibase::Pista t;
-            t.tipus = "midi";
-            t.instrument = so.instrument;
-            t.estatInstrument = so.estat;
+            const auto t = creadorpistes::plantilla (sons[(size_t) paper], paper, false);   // 1.79: la mateixa que tindrà la pista
             std::vector<int> notes;
-            if (so.instrument == mibase::instrumentKit)
-            {
-                t.canals = 2;
-                const auto k = kits::kit (so.kit);
-                t.files = k && k->nom != mibase::bateria::kitIntern ? mibase::bateria::filesDeKit (*k, {}) : mibase::bateria::filesInternes();
-                t.kit = k ? k->nom : std::string (mibase::bateria::kitIntern);
-                for (auto& f : t.files) notes.push_back (f.nota);
-            }
+            for (auto& f : t.files) notes.push_back (f.nota);
             auto ins = Instruments::perExportar (44100.0, 256, juce::File()) (t);
             return { ins, notes };
         };
@@ -704,6 +707,7 @@ private:
                 if (segon) afegeix (sub, "Cap (un sol instrument d'acords)"_ca, paper, "", "", f.empty() || f == "-");
                 else afegeix (sub, paper == mibase::creador::PaperAcords ? "Acords suaus (sense músic)"_ca : "De la biblioteca (el groove de les teves cançons)"_ca,
                               paper, "-", "", f == "-" || (f.empty() && proposta.banda.empty()));
+                if (! segon) afegeix (sub, "Cap (aquest instrument no toca)"_ca, paper, "x", "", f == "x");   // 1.79
                 if (! proposta.banda.empty())
                     itemBanda (sub, "Com la banda de dalt ("_ca + nomBanda (proposta.banda) + ")", paper, segon ? "=" : "", (segon ? f == "=" : (f.empty() || f == "=")), proposta.banda);
                 if (! acords (paper) && proposta.groove.hiHa)
@@ -711,7 +715,7 @@ private:
                 sub.addSeparator();
                 llistaBandes (sub, paper, f.empty() || f == "-" || f == "=" ? std::string() : f);
                 const auto font = mibase::creador::fontDe (proposta, paper);
-                juce::String txt = font.empty() ? (segon ? "cap"_ca : paper == mibase::creador::PaperAcords ? "suaus"_ca : "biblioteca"_ca) : nomBanda (font);
+                juce::String txt = mibase::creador::calla (proposta, paper) ? "cap"_ca : font.empty() ? (segon ? "cap"_ca : paper == mibase::creador::PaperAcords ? "suaus"_ca : "biblioteca"_ca) : nomBanda (font);
                 if (const auto mu = mibase::creador::musicDe (proposta, paper); ! mu.empty() && ! font.empty()) txt += " (" + S (mu) + ")";
                 m.addSubMenu (juce::String (noms[paper]) + ": " + txt, sub);
             }
@@ -737,6 +741,7 @@ private:
             {
                 proposta.fonts[(size_t) a.paper] = a.clau;
                 proposta.musicsBanda[(size_t) a.paper] = a.music;
+                proposta.callaPerFrase[(size_t) a.paper] = false;   // 1.79: ho ha triat en Roger
             }
             if (sonant != -2) { const int s0 = sonant; atura(); escolta (s0); }
             repaint();
@@ -1186,6 +1191,7 @@ private:
     int generacio = 0;
     Boto btEscolta { "Escolta"_ca, dibuix::Icona::Play, Boto::Estil::Secundari };
     Boto btSons { "Sons", dibuix::Icona::Piano, Boto::Estil::Subtil };          // 1.77
+    Boto btPistes { "Passa a pistes", dibuix::Icona::Pistes, Boto::Estil::Subtil };   // 1.79
     Boto btDauGroove { "", dibuix::Icona::Dau, Boto::Estil::Subtil };          // 1.60
     Boto btCadGroove { "", dibuix::Icona::CadenatObert, Boto::Estil::Subtil };
     Boto btInterpreta { "Interpreta", std::nullopt, Boto::Estil::Secundari };

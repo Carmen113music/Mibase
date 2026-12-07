@@ -1837,6 +1837,7 @@ class FinestraSongCreator::Contingut : public juce::Component, private juce::Tim
 public:
     // 1.49: per fer sonar l'«Escolta» (el servei d'àudio; nullptr atura)
     std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta;
+    void posaPassaAPistes (std::function<juce::String (const mibase::creador::Proposta&)> f) { crear.onPassaAPistes = std::move (f); }   // 1.79
 
     Contingut()
     {
@@ -3722,13 +3723,15 @@ private:
 
 // =====================================================================================================================
 FinestraSongCreator::FinestraSongCreator (Pestanya inicial, std::function<void()> enTancar,
-                                          std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta)
+                                          std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta,
+                                          std::function<juce::String (const mibase::creador::Proposta&)> passaAPistes)
     : juce::DocumentWindow ("Song Creator", tema::fons, juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton),
       tancar (std::move (enTancar))
 {
     setUsingNativeTitleBar (true);
     contingut = new Contingut();
     contingut->escolta = std::move (escolta);
+    contingut->posaPassaAPistes (std::move (passaAPistes));   // 1.79
     setContentOwned (contingut, true);
     setResizable (true, false);
     setResizeLimits (1000, 600, 4000, 3000);

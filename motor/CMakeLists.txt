@@ -14,6 +14,7 @@ add_library(mibase_motor STATIC
     src/LectorVeu.cpp
     src/Creador.cpp
     src/CreadorMusics.cpp
+    src/CreadorPistes.cpp
     src/Musics.cpp
     src/BibliotecaCancons.cpp
     src/EscoltaPart.cpp

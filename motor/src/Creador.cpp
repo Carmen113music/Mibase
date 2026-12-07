@@ -70,7 +70,8 @@ namespace mibase::creador
         {
             static const std::vector<std::vector<std::string>> g = {
                 { "canyera", "canyer", "canyero", "canera", "canero", "potent", "potente", "contundent", "contundente", "energica", "energic", "energetica", "enganxosa", "tralla", "rabiosa", "rabios" },
-                { "intima", "intim", "intimo", "intimista", "tranquila", "tranquil", "tranquilo", "suau", "suave", "delicada", "delicat", "calmada" },
+                { "intima", "intim", "intimo", "intimista", "tranquila", "tranquil", "tranquilo", "suau", "suave", "delicada", "delicat", "calmada",
+                  "relaxada", "relaxat", "relajada", "relajado", "relaxed", "chill", "calma", "serena", "sere", "serena" },
                 { "himne", "himno", "anthem" },
                 { "estadi", "estadio", "stadium", "multitudinaria" },
                 { "corejable", "corejar", "coreable", "coreables", "singalong" },
@@ -121,7 +122,8 @@ namespace mibase::creador
                 { { "guitarra", "electrica" }, "guitarra el\xC3\xA8" "ctrica" }, { { "guitarres" }, "guitarres" }, { { "guitarra" }, "guitarres" }, { { "guitarras" }, "guitarres" },
                 { { "sinte" }, "sintes" }, { { "sintes" }, "sintes" }, { { "sintetitzador" }, "sintes" }, { { "synth" }, "sintes" }, { { "sintetizador" }, "sintes" },
                 { { "bateria" }, "bateria" }, { { "drums" }, "bateria" }, { { "baix" }, "baix" }, { { "bajo" }, "baix" },
-                { { "cordes" }, "cordes" }, { { "cuerdas" }, "cordes" }, { { "strings" }, "cordes" } };
+                { { "cordes" }, "cordes" }, { { "cuerdas" }, "cordes" }, { { "strings" }, "cordes" },
+                { { "pads" }, "pads" }, { { "pad" }, "pads" }, { { "atmosferes" }, "pads" }, { { "atmosfera" }, "pads" }, { { "colchones" }, "pads" } };   // 1.79
             return v;
         }
 
@@ -317,14 +319,42 @@ namespace mibase::creador
             }
         }
 
+        // 1.79: el que no va amb cap part és per a tota la cançó: «sense bateria», «només amb pads», «íntima»
+        {
+            bool sense = false;
+            for (size_t i = 0; i < w.size(); ++i)
+            {
+                if (partDeParaula[i] >= 0) continue;
+                if (i > 0 && tall[i]) sense = false;
+                const auto& x = w[i];
+                if (x == "sense" || x == "sin" || x == "without" || x == "cap") { sense = true; continue; }
+                if (x == "amb" || x == "con" || x == "with") { sense = false; continue; }
+                if (x == "nomes" || x == "solament" || x == "unicament" || x == "solo" || x == "only" || x == "sols") { p.nomes = true; sense = false; continue; }
+                const double v = intensitatDeParaula (x);
+                if (v != 0.0) p.global.intensitat = v;
+                for (auto& ins : instruments())
+                    if (coincideix (w, i, ins.e))
+                    {
+                        auto& dest = sense ? p.global.sense : p.global.instruments;
+                        if (! te (dest, ins.nom)) dest.push_back (ins.nom);
+                        break;
+                    }
+                if (x != "i" && x != "y" && x != "ni" && x != "and" && x != "amb" && x != "con" && x != "la" && x != "el" && x != "de")
+                    if (std::none_of (instruments().begin(), instruments().end(), [&] (auto& ins) { return ins.e.size() == 1 && ins.e[0] == x; })) sense = false;
+            }
+            if (p.global.instruments.empty()) p.nomes = false;
+        }
+
         // Tempo
         for (size_t i = 0; i < w.size(); ++i)
         {
             if (partDeParaula[i] >= 0) continue;
             const auto& x = w[i];
-            if (x == "rapida" || x == "rapid" || x == "rapido" || x == "accelerada" || x == "fast" || x == "frenetica") p.tempo = 0.85;
-            else if (x == "lenta" || x == "lent" || x == "lento" || x == "pausada" || x == "slow") p.tempo = 0.15;
+            if (x == "rapida" || x == "rapid" || x == "rapido" || x == "accelerada" || x == "fast" || x == "frenetica") { p.tempo = 0.85; p.tempoDemanat = true; }
+            else if (x == "lenta" || x == "lent" || x == "lento" || x == "pausada" || x == "slow") { p.tempo = 0.1; p.tempoDemanat = true; }
         }
+        // 1.79: una cançó íntima o relaxada, sense dir el tempo: lenta
+        if (! p.tempoDemanat && p.global.intensitat < -0.3) { p.tempo = 0.15; p.tempoDemanat = true; }
         return p;
     }
 
@@ -386,6 +416,12 @@ namespace mibase::creador
         r.bpmMax = std::round (quantil (0.9));
         if (r.bpmMax < r.bpmMin + 4) { r.bpmMin -= 4; r.bpmMax += 4; }
         r.bpm = std::round (r.bpmMin + (r.bpmMax - r.bpmMin) * std::clamp (p.tempo, 0.0, 1.0));
+        // 1.79: una cançó lenta en una biblioteca de cançons ràpides: a mig temps (o, si queda massa lenta, a 76)
+        if (p.tempoDemanat && p.tempo <= 0.2 && r.bpm > 100.0)
+        {
+            r.bpm = r.bpm / 2.0 >= 64.0 ? std::round (r.bpm / 2.0) : 76.0;
+            r.bpmMin = std::min (r.bpmMin, r.bpm);
+        }
     }
 
     void dauTonalitat (Proposta& r, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar)
@@ -420,7 +456,7 @@ namespace mibase::creador
         {
             Part pt;
             pt.nom = nom;
-            pt.compassos = arrodoneix (c);
+            pt.compassos = std::min (arrodoneix (c), maximCompassos (nom));   // 1.79: una intro de 68 compassos, no
             for (auto& a : abans) if (a.cadenat && a.nom == nom) { pt.graus = a.graus; pt.cadenat = true; break; }
             r.parts.push_back (pt);
         }
@@ -684,6 +720,7 @@ namespace mibase::creador
         // 1.60: un sol groove per a tota la cançó (amb cadenat, es queda) i la intensitat de cada part
         if (! r.groove.cadenat || ! r.groove.hiHa) dauGroove (r, b, p, atzar);
         if (! r.groove.cadenat) dauBanda (r, p, atzar);   // 1.75: els músics (amb cadenat, es queden)
+        aplicaInstruments (r, p);   // 1.79
         return r;
     }
 
@@ -766,10 +803,22 @@ namespace mibase::creador
     {
         if (auto it = p.parts.find (nom); it != p.parts.end() && std::abs (it->second.intensitat) > 0.01)
             return std::clamp ((int) std::lround (1.5 + 1.5 * it->second.intensitat), 0, 3);
-        if (nom == "Intro" || nom == "Interludi") return 0;
-        if (nom == "Tornada") return ultimaTornada ? 3 : 2;
-        if (nom == "Pont" || nom == "Solo" || nom == "Final") return 2;
-        return 1;
+        int n = 1;
+        if (nom == "Intro" || nom == "Interludi") n = 0;
+        else if (nom == "Tornada") n = ultimaTornada ? 3 : 2;
+        else if (nom == "Pont" || nom == "Solo" || nom == "Final") n = 2;
+        // 1.79: tota la cançó íntima (o canyera): un nivell menys (o més)
+        if (p.global.intensitat < -0.3) n = std::max (0, n - (n >= 2 ? 2 : 1));
+        else if (p.global.intensitat > 0.3) n = std::min (3, n + 1);
+        return n;
+    }
+
+    int maximCompassos (const std::string& nom)
+    {
+        if (nom == "Intro" || nom == "Final") return 8;
+        if (nom == "Pont") return 12;
+        if (nom == "C" || nom == "Interludi" || nom == "Solo") return 16;
+        return 24;
     }
 
     double duradaSegons (const Proposta& r)
@@ -1077,77 +1126,162 @@ namespace mibase::creador
         }
     }
 
+    namespace
+    {
+        // 1.79: el que toca cada instrument d'una proposta (per escoltar-la i per passar-la a pistes)
+        struct Muntatge
+        {
+            cancons::Fitxa f;
+            std::vector<std::pair<int, bool>> acordPerCompas;   // arrel, menor
+            std::vector<musics::NotaSona> notesB;
+            bool hiHaBat = false, hiHaBaix = false, hiHaAcords = false;
+            int n = 0;
+        };
+
+        int paperDeNota (const musics::NotaSona& x)
+        {
+            if (x.grup >= 0 && x.grup < numPapers) return x.grup;   // 1.78
+            return x.rol == musics::Rol::Baix ? 1 : (x.rol == musics::Rol::Ritme || x.rol == musics::Rol::Melodia) ? 2 : 0;
+        }
+
+        Muntatge munta (const Proposta& r, int part)
+        {
+            Muntatge mu;
+            const int p0 = part < 0 ? 0 : part, p1 = part < 0 ? (int) r.parts.size() : std::min (part + 1, (int) r.parts.size());
+            auto& f = mu.f;
+            auto& acordPerCompas = mu.acordPerCompas;
+            // 1.75–1.76: els instruments que toquen els músics d'una banda (cadascun pot venir d'una banda diferent)
+            mu.notesB = notesDeBanda (r, part);
+            const auto& notesB = mu.notesB;
+            bool& hiHaBat = mu.hiHaBat; bool& hiHaBaix = mu.hiHaBaix; bool& hiHaAcords = mu.hiHaAcords;
+            for (auto& x : notesB)
+            {
+                hiHaBat = hiHaBat || x.rol == musics::Rol::Bateria || x.rol == musics::Rol::Peca || x.rol == musics::Rol::Redobles;
+                hiHaBaix = hiHaBaix || x.rol == musics::Rol::Baix;
+                hiHaAcords = hiHaAcords || x.grup == PaperAcords || (x.grup < 0 && (x.rol == musics::Rol::Ritme || x.rol == musics::Rol::Melodia));   // 1.78: els acords 2 no compten
+            }
+            // una «fitxa» de mentida amb els compassos de la proposta, per fer sonar bateria i baix com l'Escolta
+            f.bpm = r.bpm;
+            int compasGlobal = 0;
+            for (int i = p0; i < p1; ++i)
+            {
+                const auto& pt = r.parts[(size_t) i];
+                const auto bat = bateriaDePart (r, (size_t) i);   // 1.60: el groove de la cançó, variat per la intensitat
+                std::vector<lector::Graella> bombos;
+                if (hiHaBat && ! hiHaBaix)
+                {
+                    // 1.76: el baix de la biblioteca segueix el bombo de la bateria de la banda
+                    bombos.assign ((size_t) std::max (1, pt.compassos), lector::Graella {});
+                    for (auto& x : notesB)
+                    {
+                        if (x.nota != 35 && x.nota != 36) continue;
+                        if (x.rol != musics::Rol::Bateria && x.rol != musics::Rol::Peca) continue;
+                        const int k = (int) (x.tick / musics::ticksCompas) - compasGlobal;
+                        if (k < 0 || k >= (int) bombos.size()) continue;
+                        const int st = std::clamp ((int) std::lround ((double) (x.tick % musics::ticksCompas) * 16.0 / musics::ticksCompas), 0, 15);
+                        bombos[(size_t) k][lector::Bombo][(size_t) st] = 100;
+                    }
+                }
+                const auto bx = bombos.empty() ? baixDePart (r, (size_t) i) : baixDePart (r, (size_t) i, &bombos);
+                for (int k = 0; k < pt.compassos; ++k)
+                {
+                    int arrel = r.to;
+                    bool men = r.menor;
+                    if (! pt.graus.empty()) arrelDeGrau (pt.graus[(size_t) grauDeCompas ((int) pt.graus.size(), k)], r.to, arrel, men);
+                    acordPerCompas.push_back ({ arrel, men });
+                    f.bateria.push_back (k < (int) bat.size() ? bat[(size_t) k] : lector::Graella {});
+                    lector::CompasBaix cb;
+                    if (k < (int) bx.size())
+                    {
+                        const int base = 28 + ((arrel - 4) % 12 + 12) % 12;   // l'arrel entre E1 i D#2
+                        for (int s = 0; s < 16; ++s)
+                            if (bx[(size_t) k].first[(size_t) s] != -128)
+                            {
+                                cb.nota[(size_t) s] = (int8_t) std::clamp (base + bx[(size_t) k].first[(size_t) s], 24, 60);
+                                cb.atac[(size_t) s] = bx[(size_t) k].second[(size_t) s];
+                            }
+                    }
+                    f.baix.push_back (cb);
+                }
+                compasGlobal += std::max (1, pt.compassos);
+            }
+            const int n = mu.n = (int) acordPerCompas.size();
+            const double compas = 240.0 / r.bpm;
+            for (int k = 0; k <= n; ++k) f.compassos.push_back (k * compas);
+            return mu;
+        }
+
+        // Les notes d'un instrument: les de la banda o, si no en toca cap, les de la biblioteca (Acords 2: només de banda)
+        std::vector<musics::NotaSona> notesDe (const Proposta& r, const Muntatge& mu, int p)
+        {
+            std::vector<musics::NotaSona> nn;
+            if (calla (r, p)) return nn;   // 1.79: no toca
+            bool deBanda = false;
+            for (auto& x : mu.notesB) if (paperDeNota (x) == p) { nn.push_back (x); deBanda = true; }
+            if (p == PaperAcords2 && ! deBanda) return nn;   // ningú no toca els acords 2
+            if (deBanda) {}
+            else if (p == 0)
+            {
+                for (int k = 0; k < mu.n; ++k)
+                    for (int c = 0; c < lector::numCarrils; ++c)
+                        for (int st = 0; st < 16; ++st)
+                            if (const int v = mu.f.bateria[(size_t) k][(size_t) c][(size_t) st]; v > 0)
+                                nn.push_back ({ (int64_t) k * musics::ticksCompas + st * (musics::ticksCompas / 16), lector::notaGM[c], std::clamp (v, 1, 127), 30, musics::Rol::Bateria });
+            }
+            else if (p == 1)
+            {
+                // el baix per setzenes: cada atac s'allarga mentre la nota no canvia ni es torna a tocar
+                const int total = mu.n * 16;
+                auto nota = [&] (int g) { return (int) mu.f.baix[(size_t) (g / 16)].nota[(size_t) (g % 16)]; };
+                auto atac = [&] (int g) { return mu.f.baix[(size_t) (g / 16)].atac[(size_t) (g % 16)] != 0; };
+                for (int g = 0; g < total; ++g)
+                {
+                    if (nota (g) < 0 || ! atac (g)) continue;
+                    int fi = g + 1;
+                    while (fi < total && ! atac (fi) && nota (fi) == nota (g)) ++fi;
+                    nn.push_back ({ (int64_t) g * (musics::ticksCompas / 16), nota (g), 95, (fi - g) * (musics::ticksCompas / 16) - 4, musics::Rol::Baix });
+                }
+            }
+            else
+                for (int k = 0; k < mu.n; ++k)
+                {
+                    const auto [arrel, men] = mu.acordPerCompas[(size_t) k];
+                    const int base = 52 + ((arrel - 4) % 12 + 12) % 12;
+                    for (int iv : { 0, men ? 3 : 4, 7 })
+                        nn.push_back ({ (int64_t) k * musics::ticksCompas, base + iv, 72, musics::ticksCompas - 10, musics::Rol::Ritme });
+                }
+            return nn;
+        }
+    }
+
+    std::array<std::vector<musics::NotaSona>, 4> notesPerPaper (const Proposta& r, int part)
+    {
+        std::array<std::vector<musics::NotaSona>, 4> res;
+        if (r.parts.empty()) return res;
+        const auto mu = munta (r, part);
+        for (int p = 0; p < numPapers; ++p)
+        {
+            res[(size_t) p] = notesDe (r, mu, p);
+            for (auto& x : res[(size_t) p]) x.grup = p;
+        }
+        return res;
+    }
+
     std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs, const CreaInstrument& crea)
     {
         if (r.parts.empty() || fs <= 0.0 || r.bpm <= 0.0) return nullptr;
         const int p0 = part < 0 ? 0 : part, p1 = part < 0 ? (int) r.parts.size() : std::min (part + 1, (int) r.parts.size());
         if (p0 >= p1) return nullptr;
-        // 1.75–1.76: els instruments que toquen els músics d'una banda (cadascun pot venir d'una banda diferent)
-        const auto notesB = notesDeBanda (r, part);
-        bool hiHaBat = false, hiHaBaix = false, hiHaAcords = false;
-        for (auto& x : notesB)
-        {
-            hiHaBat = hiHaBat || x.rol == musics::Rol::Bateria || x.rol == musics::Rol::Peca || x.rol == musics::Rol::Redobles;
-            hiHaBaix = hiHaBaix || x.rol == musics::Rol::Baix;
-            hiHaAcords = hiHaAcords || x.grup == PaperAcords || (x.grup < 0 && (x.rol == musics::Rol::Ritme || x.rol == musics::Rol::Melodia));   // 1.78: els acords 2 no compten
-        }
-        // una «fitxa» de mentida amb els compassos de la proposta, per fer sonar bateria i baix com l'Escolta
-        cancons::Fitxa f;
-        f.bpm = r.bpm;
-        std::vector<std::pair<int, bool>> acordPerCompas;   // arrel, menor
-        int compasGlobal = 0;
-        for (int i = p0; i < p1; ++i)
-        {
-            const auto& pt = r.parts[(size_t) i];
-            const auto bat = bateriaDePart (r, (size_t) i);   // 1.60: el groove de la cançó, variat per la intensitat
-            std::vector<lector::Graella> bombos;
-            if (hiHaBat && ! hiHaBaix)
-            {
-                // 1.76: el baix de la biblioteca segueix el bombo de la bateria de la banda
-                bombos.assign ((size_t) std::max (1, pt.compassos), lector::Graella {});
-                for (auto& x : notesB)
-                {
-                    if (x.nota != 35 && x.nota != 36) continue;
-                    if (x.rol != musics::Rol::Bateria && x.rol != musics::Rol::Peca) continue;
-                    const int k = (int) (x.tick / musics::ticksCompas) - compasGlobal;
-                    if (k < 0 || k >= (int) bombos.size()) continue;
-                    const int st = std::clamp ((int) std::lround ((double) (x.tick % musics::ticksCompas) * 16.0 / musics::ticksCompas), 0, 15);
-                    bombos[(size_t) k][lector::Bombo][(size_t) st] = 100;
-                }
-            }
-            const auto bx = bombos.empty() ? baixDePart (r, (size_t) i) : baixDePart (r, (size_t) i, &bombos);
-            for (int k = 0; k < pt.compassos; ++k)
-            {
-                int arrel = r.to;
-                bool men = r.menor;
-                if (! pt.graus.empty()) arrelDeGrau (pt.graus[(size_t) grauDeCompas ((int) pt.graus.size(), k)], r.to, arrel, men);
-                acordPerCompas.push_back ({ arrel, men });
-                f.bateria.push_back (k < (int) bat.size() ? bat[(size_t) k] : lector::Graella {});
-                lector::CompasBaix cb;
-                if (k < (int) bx.size())
-                {
-                    const int base = 28 + ((arrel - 4) % 12 + 12) % 12;   // l'arrel entre E1 i D#2
-                    for (int s = 0; s < 16; ++s)
-                        if (bx[(size_t) k].first[(size_t) s] != -128)
-                        {
-                            cb.nota[(size_t) s] = (int8_t) std::clamp (base + bx[(size_t) k].first[(size_t) s], 24, 60);
-                            cb.atac[(size_t) s] = bx[(size_t) k].second[(size_t) s];
-                        }
-                }
-                f.baix.push_back (cb);
-            }
-            compasGlobal += std::max (1, pt.compassos);
-        }
-        const int n = (int) acordPerCompas.size();
+        auto mu = munta (r, part);
+        const auto& notesB = mu.notesB;
+        const bool hiHaBat = mu.hiHaBat, hiHaBaix = mu.hiHaBaix, hiHaAcords = mu.hiHaAcords;
+        auto& f = mu.f;
+        const auto& acordPerCompas = mu.acordPerCompas;
+        const int n = mu.n;
         const double compas = 240.0 / r.bpm;
-        for (int k = 0; k <= n; ++k) f.compassos.push_back (k * compas);
 
         // 1.77: els instruments amb un so triat sonen amb el seu instrument (les notes, de la banda o de la biblioteca)
-        auto paperDe = [] (const musics::NotaSona& x)
-        {
-            if (x.grup >= 0 && x.grup < numPapers) return x.grup;   // 1.78
-            return x.rol == musics::Rol::Baix ? 1 : (x.rol == musics::Rol::Ritme || x.rol == musics::Rol::Melodia) ? 2 : 0;
-        };
+        auto paperDe = [] (const musics::NotaSona& x) { return paperDeNota (x); };
         bool fet[numPapers] = { false, false, false, false };
         std::vector<std::pair<InstrumentPaper, std::vector<musics::NotaSona>>> ambInstrument;
         if (crea)
@@ -1156,41 +1290,9 @@ namespace mibase::creador
                 if (r.sons[(size_t) p].buit()) continue;
                 auto ip = crea (p);
                 if (ip.instrument == nullptr) continue;
-                std::vector<musics::NotaSona> nn;
-                bool deBanda = false;
-                for (auto& x : notesB) if (paperDe (x) == p) { nn.push_back (x); deBanda = true; }
-                if (p == PaperAcords2 && ! deBanda) continue;   // ningú no toca els acords 2
-                if (deBanda) {}
-                else if (p == 0)
-                {
-                    for (int k = 0; k < n; ++k)
-                        for (int c = 0; c < lector::numCarrils; ++c)
-                            for (int st = 0; st < 16; ++st)
-                                if (const int v = f.bateria[(size_t) k][(size_t) c][(size_t) st]; v > 0)
-                                    nn.push_back ({ (int64_t) k * musics::ticksCompas + st * (musics::ticksCompas / 16), lector::notaGM[c], std::clamp (v, 1, 127), 30, musics::Rol::Bateria });
-                }
-                else if (p == 1)
-                {
-                    // el baix per setzenes: cada atac s'allarga mentre la nota no canvia ni es torna a tocar
-                    const int total = n * 16;
-                    auto nota = [&] (int g) { return (int) f.baix[(size_t) (g / 16)].nota[(size_t) (g % 16)]; };
-                    auto atac = [&] (int g) { return f.baix[(size_t) (g / 16)].atac[(size_t) (g % 16)] != 0; };
-                    for (int g = 0; g < total; ++g)
-                    {
-                        if (nota (g) < 0 || ! atac (g)) continue;
-                        int fi = g + 1;
-                        while (fi < total && ! atac (fi) && nota (fi) == nota (g)) ++fi;
-                        nn.push_back ({ (int64_t) g * (musics::ticksCompas / 16), nota (g), 95, (fi - g) * (musics::ticksCompas / 16) - 4, musics::Rol::Baix });
-                    }
-                }
-                else
-                    for (int k = 0; k < n; ++k)
-                    {
-                        const auto [arrel, men] = acordPerCompas[(size_t) k];
-                        const int base = 52 + ((arrel - 4) % 12 + 12) % 12;
-                        for (int iv : { 0, men ? 3 : 4, 7 })
-                            nn.push_back ({ (int64_t) k * musics::ticksCompas, base + iv, 72, musics::ticksCompas - 10, musics::Rol::Ritme });
-                    }
+                if (calla (r, p)) continue;   // 1.79: no toca
+                std::vector<musics::NotaSona> nn = notesDe (r, mu, p);
+                if (p == PaperAcords2 && nn.empty()) continue;
                 if (p == 0)   // les notes que el kit no té, a la més semblant
                 {
                     for (auto& x : nn) x.nota = notaDeKit (x.nota, ip.notesKit);
@@ -1199,7 +1301,7 @@ namespace mibase::creador
                 fet[p] = true;
                 ambInstrument.push_back ({ std::move (ip), std::move (nn) });
             }
-        const bool batBib = ! hiHaBat && ! fet[0], baixBib = ! hiHaBaix && ! fet[1];
+        const bool batBib = ! hiHaBat && ! fet[0] && ! calla (r, PaperBateria), baixBib = ! hiHaBaix && ! fet[1] && ! calla (r, PaperBaix);
         std::shared_ptr<bateria::Mostra> m;
         if (batBib || baixBib) m = cancons::sonaPart (f, 0, n, fs, batBib, baixBib);
         if (m == nullptr)
@@ -1210,7 +1312,7 @@ namespace mibase::creador
             m->R = m->L;
         }
         // els acords: un so suau, a la zona del mig (si no els toca cap músic)
-        if (! hiHaAcords && ! fet[2])
+        if (! hiHaAcords && ! fet[2] && ! calla (r, PaperAcords))
             for (int k = 0; k < n; ++k)
             {
                 const auto [arrel, men] = acordPerCompas[(size_t) k];

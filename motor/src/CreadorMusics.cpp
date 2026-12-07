@@ -3,6 +3,7 @@
 // i en fa el so per escoltar la proposta.
 
 #include "mibase/Creador.h"
+#include "mibase/Atmos.h"
 
 #include <algorithm>
 #include <cctype>
@@ -135,9 +136,57 @@ namespace mibase::creador
     {
         if (paper < 0 || paper >= numPapers) return {};
         const auto& f = r.fonts[(size_t) paper];
-        if (f == "-") return {};
+        if (f == "-" || f == "x") return {};
         if (paper == PaperAcords2) return f == "=" ? r.banda : f;   // 1.78: buit = cap segon instrument d'acords
         return f.empty() || f == "=" ? r.banda : f;
+    }
+
+    bool calla (const Proposta& r, int paper)
+    {
+        return paper >= 0 && paper < numPapers && r.fonts[(size_t) paper] == "x";
+    }
+
+    void aplicaInstruments (Proposta& r, const Peticio& p)
+    {
+        const auto& ins = p.global.instruments;
+        const auto& sense = p.global.sense;
+        auto demana = [&] (std::initializer_list<const char*> l) { for (auto* x : l) if (std::find (ins.begin(), ins.end(), x) != ins.end()) return true; return false; };
+        auto treu = [&] (const char* x) { return std::find (sense.begin(), sense.end(), x) != sense.end(); };
+        // el que havia fet callar una frase d'abans torna a tocar (el que en Roger ha triat al menú, no)
+        for (int k = 0; k < numPapers; ++k)
+            if (r.callaPerFrase[(size_t) k]) { if (r.fonts[(size_t) k] == "x") r.fonts[(size_t) k].clear(); r.callaPerFrase[(size_t) k] = false; }
+        auto callat = [&] (int k) { r.fonts[(size_t) k] = "x"; r.callaPerFrase[(size_t) k] = true; };
+        const bool acordsDemanats = demana ({ "piano", "teclats", "guitarres", "guitarra ac\xC3\xBAstica", "guitarra el\xC3\xA8" "ctrica", "sintes", "cordes", "pads" });
+        if (treu ("bateria") || (p.nomes && ! demana ({ "bateria" }))) callat (PaperBateria);
+        if (treu ("baix") || (p.nomes && ! demana ({ "baix" }))) callat (PaperBaix);
+        if (p.nomes && ! acordsDemanats) callat (PaperAcords);
+        if (p.nomes) r.fonts[PaperAcords2] = "";
+        // pads: el so suau dels acords (i, si no n'hi ha cap de triat, un pad de l'ATMOS)
+        if (demana ({ "pads" }))
+        {
+            r.fonts[PaperAcords] = "-";
+            if (r.sons[PaperAcords].buit())
+                for (auto& pr : atmos::presetsFabrica())
+                    if (pr.categoria == "Warm Pads") { r.sons[PaperAcords] = { atmos::idInstrument, pr.estat + ";pnom=" + pr.nom, {}, "ATMOS \xC2\xB7 " + pr.nom }; break; }
+        }
+        // un instrument d'acords concret: el músic de la banda que el toca (si n'hi ha)
+        const auto clau = fontDe (r, PaperAcords);
+        if (! clau.empty() && ! demana ({ "pads" }))
+        {
+            auto busca = [&] (std::initializer_list<const char*> paraules)
+            {
+                for (auto& m : musicsAcords (clau))
+                    for (auto* w : paraules) if (minuscules (m).find (w) != std::string::npos) return m;
+                return std::string();
+            };
+            std::string m;
+            if (demana ({ "piano" })) m = busca ({ "piano" });
+            if (m.empty() && demana ({ "teclats" })) m = busca ({ "piano", "organ", "electric piano", "keys" });
+            if (m.empty() && demana ({ "guitarres", "guitarra ac\xC3\xBAstica", "guitarra el\xC3\xA8" "ctrica" })) m = busca ({ "guitar" });
+            if (m.empty() && demana ({ "cordes" })) m = busca ({ "string" });
+            if (m.empty() && demana ({ "sintes" })) m = busca ({ "synth" });
+            if (! m.empty()) r.musicsBanda[PaperAcords] = m;
+        }
     }
 
     std::vector<std::string> musicsAcords (const std::string& clau)
@@ -227,14 +276,15 @@ namespace mibase::creador
     {
         const auto bib = musics::actual();
         const std::string f[4] = { fontDe (r, PaperBateria), fontDe (r, PaperBaix), fontDe (r, PaperAcords), fontDe (r, PaperAcords2) };
-        if (f[0].empty() && f[1].empty() && f[2].empty() && f[3].empty()) return {};
+        const bool algunCalla = calla (r, PaperBateria) || calla (r, PaperBaix) || calla (r, PaperAcords);
+        if (f[0].empty() && f[1].empty() && f[2].empty() && f[3].empty() && ! algunCalla) return {};
         auto nomDe = [&] (const std::string& clau) -> std::string
         {
             if (bib != nullptr) for (auto& b : musics::bandes (*bib)) if (b.clau() == clau) return b.nom();
             return clau;
         };
         const auto m2 = minuscules (musicDe (r, PaperAcords)), m3 = minuscules (musicDe (r, PaperAcords2));
-        if (f[0] == f[1] && f[1] == f[2] && (f[3].empty() || f[3] == f[0]) && bib != nullptr)
+        if (! algunCalla && f[0] == f[1] && f[1] == f[2] && (f[3].empty() || f[3] == f[0]) && bib != nullptr)
         {
             for (auto& b : musics::bandes (*bib))
             {
@@ -248,9 +298,14 @@ namespace mibase::creador
             }
         }
         // 1.76: barrejats: d'on ve cada instrument
-        std::string t = "Bateria: " + (f[0].empty() ? std::string ("biblioteca") : nomDe (f[0]))
-                      + " \xC2\xB7 Baix: " + (f[1].empty() ? std::string ("biblioteca") : nomDe (f[1]))
-                      + " \xC2\xB7 Acords: " + (f[2].empty() ? std::string ("suaus") : nomDe (f[2]) + (m2.empty() ? "" : " (" + m2 + ")"));
+        auto text = [&] (int paper, const char* buit) -> std::string
+        {
+            if (calla (r, paper)) return "cap";
+            if (f[paper].empty()) return buit;
+            return nomDe (f[paper]) + (paper == PaperAcords && ! m2.empty() ? " (" + m2 + ")" : std::string());
+        };
+        std::string t = "Bateria: " + text (PaperBateria, "biblioteca") + " \xC2\xB7 Baix: " + text (PaperBaix, "biblioteca")
+                      + " \xC2\xB7 Acords: " + text (PaperAcords, "suaus");
         if (! f[3].empty() && ! m3.empty()) t += " \xC2\xB7 Acords 2: " + nomDe (f[3]) + " (" + m3 + ")";
         return t;
     }

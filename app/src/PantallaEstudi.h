@@ -36,6 +36,8 @@
 /** L'estudi: barra d'eines, columna de l'esquerra (taula de treball / de mescles i fader de la pista triada),
     pistes i clips, i el panell de la dreta. Totes les seccions tenen l'amplada ajustable.
     Fa sonar el projecte i grava a la pista que té el botó de gravar encès (amb el motor de l'estudi). */
+namespace mibase::creador { struct Proposta; }   // 1.79
+
 class PantallaEstudi : public juce::Component,
                        public juce::DragAndDropContainer,
                        private juce::Timer,
@@ -45,6 +47,9 @@ class PantallaEstudi : public juce::Component,
 public:
     /** 1.33: la Font d'inspiració des del menú Song Creator (si ja és oberta, només es porta al davant). */
     void obreFontDesDeMenu() { if (finestraFont != nullptr) finestraFont->toFront (true); else obreFont(); }
+    /** 1.79: «Passa a pistes» del Creador: les pistes noves al projecte, des del capçal (o des del principi i amb el
+        tempo de la proposta, si el projecte és buit). Es desfà amb Ctrl+Z. Retorna què s'ha fet. */
+    juce::String passaDelCreador (const mibase::creador::Proposta& r);
     PantallaEstudi (const juce::File& fitxer, const mibase::Projecte& projecte, juce::PropertiesFile& ajustos,
                     Historial& historial, ServeiAudio& servei, Precarrega* precarrega = nullptr);
     ~PantallaEstudi() override;

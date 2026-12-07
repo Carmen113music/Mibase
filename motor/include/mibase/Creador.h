@@ -9,6 +9,7 @@
 #include "mibase/Bateria.h"
 #include "mibase/Musics.h"
 #include "mibase/Instrument.h"
+#include "mibase/Projecte.h"
 #include <functional>
 #include <array>
 #include <memory>
@@ -34,6 +35,9 @@ namespace mibase::creador
         std::vector<std::pair<std::string, double>> etiquetes;   // etiqueta → -1 (que no ho sigui) .. +1 (molt)
         std::map<std::string, PeticioPart> parts;        // «Intro» → ...
         double tempo = 0.5;                              // 0 = el més lent de l'estil .. 1 = el més ràpid
+        PeticioPart global;                              // 1.79: el que es demana per a tota la cançó («sense bateria», «íntima»)
+        bool nomes = false;                              // 1.79: «només amb pads»: la resta d'instruments no toca
+        bool tempoDemanat = false;                       // 1.79: la frase diu lenta/ràpida (o relaxada...)
     };
 
     /** Treu de la frase els estils, les etiquetes (amb sinònims en català, castellà i anglès) i el que es demana per part. */
@@ -90,9 +94,11 @@ namespace mibase::creador
         std::string banda;                       // 1.75: la banda de músics («estil|variant»); buit = el groove de la biblioteca
         bool senseBanda = false;                 // 1.75: en Roger ha triat no fer servir cap banda
         /** 1.76: d'on ve cada instrument (bateria, baix, acords): "" = de la banda de dalt; "-" = de la biblioteca
-            (el groove après de les teves cançons; per als acords, el so suau); o la clau d'una altra banda. */
+            (el groove après de les teves cançons; per als acords, el so suau); o la clau d'una altra banda.
+            1.79: "x" = aquest instrument no toca. */
         std::array<std::string, 4> fonts;        // 1.78: i Acords 2 ("" = cap; "=" = la banda de dalt; o una altra banda)
         std::array<SoPaper, 4> sons;             // 1.77: el so de cada instrument (bateria, baix, acords; 1.78: acords 2)
+        std::array<bool, 4> callaPerFrase {};     // 1.79: el «no toca» l'ha posat la frase (la propera frase el pot treure)
         std::array<std::string, 4> musicsBanda;  // 1.78: quin músic de la banda («Acoustic Grand Piano»); buit = el que triï Mibase
         int cancons = 0;                         // cançons que hi han contribuït
         std::string avis;                        // si n'hi ha massa poques, etc.
@@ -138,6 +144,12 @@ namespace mibase::creador
     enum Paper { PaperBateria = 0, PaperBaix = 1, PaperAcords = 2, PaperAcords2 = 3, numPapers = 4 };
     /** 1.76: la banda que toca un paper (buit = la biblioteca / el so suau dels acords; per a Acords 2, ningú). */
     std::string fontDe (const Proposta& r, int paper);
+    /** 1.79: aquest instrument no toca («sense bateria»). */
+    bool calla (const Proposta& r, int paper);
+    /** 1.79: el que diu la frase per a tota la cançó, aplicat a la proposta: qui no toca, els pads, el músic d'acords. */
+    void aplicaInstruments (Proposta& r, const Peticio& p);
+    /** 1.79: la llargada màxima raonable d'una part («Intro» 8, «Estrofa» 24...). */
+    int maximCompassos (const std::string& nomPart);
     /** 1.78: els músics d'acords d'una banda (guitarres, pianos, orgues...), el més adient primer. */
     std::vector<std::string> musicsAcords (const std::string& clauBanda);
     /** 1.78: el músic que toca un paper d'acords (el triat o el que tria Mibase). Buit si cap. */
@@ -165,9 +177,20 @@ namespace mibase::creador
     /** 1.77: una nota de bateria General MIDI que el kit no té → la més semblant que sí que té (-1 si cap). */
     int notaDeKit (int gm, const std::vector<int>& disponibles);
 
+    /** 1.79: «Passa a pistes». Afegeix al projecte una pista per a cada instrument que toca (bateria, baix, acords,
+        acords 2) amb un clip MIDI de tota la cançó, els acords a la pista d'Acords i les parts a la regla, a partir del
+        compàs intern «compas0». «plantilles»: la pista de cada instrument (instrument, preset, kit) tal com s'ha de
+        crear; les notes de bateria que el kit no té van a la més semblant. Si «posaTempo», el projecte agafa el tempo,
+        el compàs de 4/4 i la tonalitat de la proposta. No desa ni avisa: ho fa qui la crida (amb el Desfés). */
+    struct ResultatPistes { int pistes = 0, acords = 0, parts = 0, compassos = 0; };
+    ResultatPistes passaAPistes (Projecte& p, const Proposta& r, double compas0, const std::array<Pista, 4>& plantilles, bool posaTempo);
+
     /** 1.57: la proposta sonant (bateria, baix i acords), estèreo a «fs». «part» = -1: tota la cançó; si no, només aquesta.
         1.77: amb «crea», els instruments que tenen so triat sonen amb el seu instrument de debò. */
     std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs, const CreaInstrument& crea = {});
+    /** 1.79: les notes que toca cada instrument (bateria, baix, acords, acords 2) a la part (o a tota la cançó, amb -1):
+        les de la banda o les de la biblioteca; buit si no toca. Ticks de 120 per temps; «grup» = l'instrument. */
+    std::array<std::vector<musics::NotaSona>, 4> notesPerPaper (const Proposta& r, int part);
     /** 1.77: fa sonar unes notes (ticks de 120 per temps) amb un instrument, fora del fil d'àudio, i les suma a «m». */
     void sonaAmbInstrument (bateria::Mostra& m, Instrument& ins, const std::vector<musics::NotaSona>& notes, double segTick, float guany);
 }

@@ -250,7 +250,13 @@ private:
         songCreator = std::make_unique<FinestraSongCreator> (p, [sp = juce::Component::SafePointer<ComponentPrincipal> (this)]
         {
             if (sp != nullptr) sp->songCreator = nullptr;
-        }, [this] (std::shared_ptr<const mibase::bateria::Mostra> m) { servei.escoltaSo (std::move (m)); });
+        }, [this] (std::shared_ptr<const mibase::bateria::Mostra> m) { servei.escoltaSo (std::move (m)); },
+        [this] (const mibase::creador::Proposta& r) -> juce::String   // 1.79: «Passa a pistes»
+        {
+            if (estudi == nullptr) return "Obre o crea un projecte i torna a prémer «Passa a pistes»"_ca;
+            mostra (Capcalera::Pantalla::Estudi);
+            return estudi->passaDelCreador (r);
+        });
     }
 
     void menuFitxer (juce::Component& on)

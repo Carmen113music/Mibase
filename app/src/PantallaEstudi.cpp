@@ -12,6 +12,7 @@
 #include "Inserts.h"
 #include "EditorEnLinia.h"
 #include "PanellsMaster.h"
+#include "CreadorPistes.h"   // 1.79
 
 using namespace mibase;
 namespace ed = mibase::edicio;
@@ -4558,6 +4559,35 @@ void PantallaEstudi::treuAcords (const mibase::Clip& c0, const juce::String& nom
 
 //==============================================================================
 // 0.97: Font d'inspiració (una finestra a part, com els sintes). F8 (abans F9) o el botó l'obren i la tanquen.
+juce::String PantallaEstudi::passaDelCreador (const mibase::creador::Proposta& r)
+{
+    // 1.79: «Passa a pistes» del Creador
+    auto& p = estat.projecte;
+    bool buit = true;
+    for (auto& t : p.pistes) if (t.tipus != "acords" && ! t.clips.empty()) { buit = false; break; }
+    const double c0 = buit ? 1.0 : juce::jmax (1.0, std::floor (mibase::edicio::compasDeSegons (p, estat.capcal) + 1e-9));
+    std::array<mibase::Pista, 4> pl;
+    for (int i = 0; i < mibase::creador::numPapers; ++i) pl[(size_t) i] = creadorpistes::plantilla (r.sons[(size_t) i], i, true);
+    estat.desfes.abans (p);
+    const auto res = mibase::creador::passaAPistes (p, r, c0, pl, buit);
+    if (res.pistes == 0 && res.acords == 0)
+    {
+        estat.desfes.desfes (p);
+        return "La proposta no té res per passar a pistes"_ca;
+    }
+    juce::String t = "Creador: "_ca + juce::String (res.pistes) + (res.pistes == 1 ? " pista"_ca : " pistes"_ca) + ", "
+                   + juce::String (res.acords) + " acords i "_ca + juce::String (res.parts) + " parts des del compàs "_ca
+                   + juce::String (mibase::edicio::numCompas ((int) c0));
+    if (buit) t += " (tempo "_ca + juce::String (juce::roundToInt (r.bpm)) + " bpm)";
+    else if (std::abs (p.tempo - r.bpm) > 0.5)
+        t += ". El projecte va a "_ca + juce::String (juce::roundToInt (p.tempo)) + " bpm (la proposta era a "_ca + juce::String (juce::roundToInt (r.bpm)) + ")";
+    estat.recalculaFiles();
+    estat.canviat (t);
+    estat.info = t;
+    estat.avisa();
+    return t;
+}
+
 void PantallaEstudi::obreFont()
 {
     if (finestraFont != nullptr)
