@@ -28,6 +28,8 @@ namespace mibase::creador
         std::vector<std::string> instruments;    // «piano», «veus», «guitarra acústica»...
         std::vector<std::string> sense;          // «bateria» (sense bateria)
         bool nomes = false;                      // 1.80: «una intro només amb pads»
+        std::vector<std::string> entren;         // 1.81: «a l'estrofa entra la bateria»: abans no hi toca
+        std::map<std::string, std::string> com;  // 1.81: com toca cada instrument: «bateria» → «suau»; «pads» → «greu»
     };
 
     struct Peticio
@@ -76,6 +78,8 @@ namespace mibase::creador
         std::array<bool, 4> calla {};            // 1.80: en aquesta part no toca (bateria, baix, acords, acords 2)
         bool pads = false;                       // 1.80: en aquesta part els acords són un pad
         std::string musicAcords;                 // 1.80: el que s'ha demanat per als acords d'aquesta part («guitarra arpegiada»)
+        std::string musicAcords2;                // 1.81: el segon instrument d'acords demanat per a aquesta part («piano»)
+        std::array<int, 4> intensitatPaper { -1, -1, -1, -1 };   // 1.81: la d'un instrument («la bateria suau»); -1 = la de la part
     };
 
     /** 1.77: el so triat per a un instrument de la proposta (el que tindrà la pista quan es creï). Buit = so de prova. */
@@ -86,6 +90,20 @@ namespace mibase::creador
         std::string kit;          // el kit de bateria
         std::string nom;          // per ensenyar-lo: «SUB & BASS · Analog Bass»
         bool buit() const { return instrument.empty(); }
+    };
+
+    /** 1.81: un músic més enllà dels quatre de sempre (una tercera guitarra, un pad...), amb la seva pista. */
+    struct Extra
+    {
+        std::string nom;          // «Piano», «Pad»
+        std::string demanat;      // el que es va demanar («piano», «guitarra arpegiada»): per triar el músic de la banda
+        int rol = 0;              // 0 = acords (un músic de banda); 1 = pad (acords llargs, sense banda)
+        std::string font = "=";   // "=" = la banda de dalt; o la clau d'una altra banda
+        std::string music;        // el músic de Jammer triat a mà (buit = el que s'assembla a «demanat»)
+        SoPaper so;
+        std::vector<std::string> parts;   // on toca (buit = a totes)
+        bool greu = false;        // el pad, una octava avall
+        bool perFrase = true;     // l'ha posat la frase (una frase nova el treu)
     };
 
     struct Proposta
@@ -103,7 +121,8 @@ namespace mibase::creador
         std::array<std::string, 4> fonts;        // 1.78: i Acords 2 ("" = cap; "=" = la banda de dalt; o una altra banda)
         std::array<SoPaper, 4> sons;             // 1.77: el so de cada instrument (bateria, baix, acords; 1.78: acords 2)
         std::array<bool, 4> callaPerFrase {};
-        bool acords2PerFrase = false;            // 1.80: l'Acords 2 l'ha encès la frase («una intro amb pads i guitarra»)     // 1.79: el «no toca» l'ha posat la frase (la propera frase el pot treure)
+        bool acords2PerFrase = false;
+        std::vector<Extra> extres;               // 1.81: més músics (cada un, la seva pista)            // 1.80: l'Acords 2 l'ha encès la frase («una intro amb pads i guitarra»)     // 1.79: el «no toca» l'ha posat la frase (la propera frase el pot treure)
         std::array<std::string, 4> musicsBanda;  // 1.78: quin músic de la banda («Acoustic Grand Piano»); buit = el que triï Mibase
         int cancons = 0;                         // cançons que hi han contribuït
         std::string avis;                        // si n'hi ha massa poques, etc.
@@ -147,6 +166,17 @@ namespace mibase::creador
 
     // ---- 1.75: els músics (estils de Jammer importats) ----
     enum Paper { PaperBateria = 0, PaperBaix = 1, PaperAcords = 2, PaperAcords2 = 3, numPapers = 4 };
+    /** 1.81: quants músics té la proposta (els quatre de sempre i els extres: el músic «p» >= 4 és extres[p - 4]). */
+    int numMusics (const Proposta& r);
+    /** 1.81: el so d'un músic qualsevol. */
+    const SoPaper& soDe (const Proposta& r, int paper);
+    SoPaper& soDe (Proposta& r, int paper);
+    /** 1.81: el nom d'un músic («Bateria», «Acords 2», «Piano»...). */
+    std::string nomMusic (const Proposta& r, int paper);
+    /** 1.81: si un músic toca en una part (no l'han fet callar). */
+    bool tocaALaPart (const Proposta& r, int paper, const Part& pt);
+    /** 1.81: el que ha entès el Creador, part per part: qui hi toca i com («Intro: pad greu · veu (aviat)»). */
+    std::vector<std::string> entes (const Proposta& r, const Peticio& p);
     /** 1.76: la banda que toca un paper (buit = la biblioteca / el so suau dels acords; per a Acords 2, ningú). */
     std::string fontDe (const Proposta& r, int paper);
     /** 1.79: aquest instrument no toca («sense bateria»). */
@@ -197,14 +227,14 @@ namespace mibase::creador
         crear; les notes de bateria que el kit no té van a la més semblant. Si «posaTempo», el projecte agafa el tempo,
         el compàs de 4/4 i la tonalitat de la proposta. No desa ni avisa: ho fa qui la crida (amb el Desfés). */
     struct ResultatPistes { int pistes = 0, acords = 0, parts = 0, compassos = 0; };
-    ResultatPistes passaAPistes (Projecte& p, const Proposta& r, double compas0, const std::array<Pista, 4>& plantilles, bool posaTempo);
+    ResultatPistes passaAPistes (Projecte& p, const Proposta& r, double compas0, const std::vector<Pista>& plantilles, bool posaTempo);
 
     /** 1.57: la proposta sonant (bateria, baix i acords), estèreo a «fs». «part» = -1: tota la cançó; si no, només aquesta.
         1.77: amb «crea», els instruments que tenen so triat sonen amb el seu instrument de debò. */
     std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs, const CreaInstrument& crea = {});
     /** 1.79: les notes que toca cada instrument (bateria, baix, acords, acords 2) a la part (o a tota la cançó, amb -1):
         les de la banda o les de la biblioteca; buit si no toca. Ticks de 120 per temps; «grup» = l'instrument. */
-    std::array<std::vector<musics::NotaSona>, 4> notesPerPaper (const Proposta& r, int part);
+    std::vector<std::vector<musics::NotaSona>> notesPerPaper (const Proposta& r, int part);
     /** 1.77: fa sonar unes notes (ticks de 120 per temps) amb un instrument, fora del fil d'àudio, i les suma a «m». */
     void sonaAmbInstrument (bateria::Mostra& m, Instrument& ins, const std::vector<musics::NotaSona>& notes, double segTick, float guany);
 }

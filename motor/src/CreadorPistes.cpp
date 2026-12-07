@@ -9,7 +9,7 @@
 
 namespace mibase::creador
 {
-    ResultatPistes passaAPistes (Projecte& p, const Proposta& r, double compas0, const std::array<Pista, 4>& plantilles, bool posaTempo)
+    ResultatPistes passaAPistes (Projecte& p, const Proposta& r, double compas0, const std::vector<Pista>& plantilles, bool posaTempo)
     {
         ResultatPistes res;
         if (r.parts.empty()) return res;
@@ -27,15 +27,14 @@ namespace mibase::creador
         // els ticks del Creador (120 per temps) als del projecte (960 per negra)
         const long long factor = ticksPerNegra / musics::ticksTemps;
         const auto notes = notesPerPaper (r, -1);
-        static const char* noms[4] = { "Bateria", "Baix", "Acords", "Acords 2" };
-        for (int paper = 0; paper < numPapers; ++paper)
+        for (int paper = 0; paper < (int) notes.size(); ++paper)   // 1.81: tants músics com hi hagi
         {
             const auto& nn = notes[(size_t) paper];
             if (nn.empty()) continue;
-            const auto& pl = plantilles[(size_t) paper];
+            const Pista pl = paper < (int) plantilles.size() ? plantilles[(size_t) paper] : Pista {};
             std::vector<int> kit;
             for (auto& f : pl.files) kit.push_back (f.nota);
-            auto& t = edicio::afegeixPista (p, noms[paper], "midi");
+            auto& t = edicio::afegeixPista (p, nomMusic (r, paper), "midi");
             const auto id = t.id, nom = t.nom;
             const int color = t.color;
             t = pl;                          // l'instrument, el preset, el kit...

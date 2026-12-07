@@ -57,7 +57,7 @@ namespace
             std::mt19937 at (3);
             creador::dauGroove (r, cb, pt, at);
             r.fonts[creador::PaperBateria] = "Rock|P";   // la bateria de la banda; el baix i els acords, de la biblioteca
-            std::array<Pista, 4> pl;
+            std::vector<Pista> pl (4);
             pl[0].instrument = instrumentKit; pl[0].kit = "Intern";
             for (int n : { 36, 38, 42 }) { FilaBateria f; f.nota = n; pl[0].files.push_back (f); }
             pl[1].instrument = "sinte:subbass";

@@ -132,8 +132,45 @@ namespace mibase::creador
         }
     }
 
+    int numMusics (const Proposta& r) { return numPapers + (int) r.extres.size(); }
+
+    const SoPaper& soDe (const Proposta& r, int paper)
+    {
+        static const SoPaper buit;
+        if (paper >= numPapers && paper < numMusics (r)) return r.extres[(size_t) (paper - numPapers)].so;
+        if (paper < 0 || paper >= numPapers) return buit;
+        return r.sons[(size_t) paper];
+    }
+    SoPaper& soDe (Proposta& r, int paper)
+    {
+        if (paper >= numPapers && paper < numMusics (r)) return r.extres[(size_t) (paper - numPapers)].so;
+        return r.sons[(size_t) std::clamp (paper, 0, numPapers - 1)];
+    }
+
+    std::string nomMusic (const Proposta& r, int paper)
+    {
+        static const char* noms[4] = { "Bateria", "Baix", "Acords", "Acords 2" };
+        if (paper >= 0 && paper < numPapers) return noms[paper];
+        if (paper < numMusics (r)) return r.extres[(size_t) (paper - numPapers)].nom;
+        return {};
+    }
+
+    bool tocaALaPart (const Proposta& r, int paper, const Part& pt)
+    {
+        if (paper >= 0 && paper < numPapers) return ! pt.calla[(size_t) paper];
+        if (paper >= numMusics (r)) return false;
+        const auto& v = r.extres[(size_t) (paper - numPapers)].parts;
+        return v.empty() || std::find (v.begin(), v.end(), pt.nom) != v.end();
+    }
+
     std::string fontDe (const Proposta& r, int paper)
     {
+        if (paper >= numPapers && paper < numMusics (r))   // 1.81: els extres
+        {
+            const auto& ex = r.extres[(size_t) (paper - numPapers)];
+            if (ex.rol == 1 || ex.font == "-" || ex.font == "x") return {};
+            return ex.font.empty() || ex.font == "=" ? r.banda : ex.font;
+        }
         if (paper < 0 || paper >= numPapers) return {};
         const auto& f = r.fonts[(size_t) paper];
         if (f == "-" || f == "x") return {};
@@ -181,38 +218,180 @@ namespace mibase::creador
         aplicaPerParts (r, p);
     }
 
+    namespace
+    {
+        bool esAcords (const std::string& d) { return d != "bateria" && d != "baix" && d != "veus" && d != "pads" && d != "sinte lead"; }
+        std::string nomBonic (const std::string& d)
+        {
+            if (d.empty()) return d;
+            std::string n = d;
+            n[0] = (char) std::toupper ((unsigned char) n[0]);
+            return n;
+        }
+    }
+
     void aplicaPerParts (Proposta& r, const Peticio& p)
     {
-        // 1.80: el que es demana per a una part: qui no hi toca, si és un pad, i quin músic d'acords
+        // 1.80–1.81: el que es demana per a cada part. El 1r instrument d'acords d'una part va a «Acords», el 2n a
+        // «Acords 2» i la resta, a músics de més (un per instrument); els pads, a un músic «Pad» propi.
         if (r.acords2PerFrase) { if (r.fonts[PaperAcords2] == "=") r.fonts[PaperAcords2].clear(); r.acords2PerFrase = false; }
+        r.extres.erase (std::remove_if (r.extres.begin(), r.extres.end(), [] (const Extra& e) { return e.perFrase; }), r.extres.end());
+        auto te = [] (const std::vector<std::string>& v, const char* x) { return std::find (v.begin(), v.end(), x) != v.end(); };
+        bool algunSegon = false;
+        Extra* pad = nullptr;
+        auto extraPer = [&] (const std::string& demanat) -> Extra&
+        {
+            for (auto& e : r.extres) if (e.perFrase && e.rol == 0 && e.demanat == demanat) return e;
+            Extra e;
+            e.nom = nomBonic (demanat);
+            e.demanat = demanat;
+            r.extres.push_back (e);
+            pad = nullptr;   // el vector pot haver canviat de lloc
+            return r.extres.back();
+        };
         for (auto& pt : r.parts)
         {
             pt.calla = {};
             pt.pads = false;
             pt.musicAcords.clear();
+            pt.musicAcords2.clear();
+            pt.intensitatPaper = { -1, -1, -1, -1 };
+            pt.calla[PaperAcords2] = true;   // l'Acords 2 de la frase només toca on se'l demana
             const auto it = p.parts.find (pt.nom);
             if (it == p.parts.end()) continue;
             const auto& pp = it->second;
-            auto te = [] (const std::vector<std::string>& v, const char* x) { return std::find (v.begin(), v.end(), x) != v.end(); };
-            bool acords = false;
-            for (auto& d : pp.instruments) acords = acords || (d != "bateria" && d != "baix" && d != "veus");
+            std::vector<std::string> acords;
+            for (auto& d : pp.instruments) if (esAcords (d) && std::find (acords.begin(), acords.end(), d) == acords.end()) acords.push_back (d);
             if (te (pp.sense, "bateria") || (pp.nomes && ! te (pp.instruments, "bateria"))) pt.calla[PaperBateria] = true;
             if (te (pp.sense, "baix") || (pp.nomes && ! te (pp.instruments, "baix"))) pt.calla[PaperBaix] = true;
-            if (pp.nomes && ! acords) pt.calla[PaperAcords] = pt.calla[PaperAcords2] = true;
-            pt.pads = te (pp.instruments, "pads");
-            for (auto& d : pp.instruments) if (d != "bateria" && d != "baix" && d != "veus" && d != "pads") { pt.musicAcords = d; break; }
-            // «només amb pads i una guitarra»: el pad i, a sobre, la guitarra (Acords 2 en aquesta part, si cal)
-            if (pp.nomes && ! pt.pads) pt.calla[PaperAcords2] = true;
+            bool senseAcords = false;
+            for (auto& d : pp.sense) senseAcords = senseAcords || esAcords (d);
+            if ((pp.nomes && acords.empty()) || (senseAcords && acords.empty())) pt.calla[PaperAcords] = true;
+            if (! acords.empty()) pt.musicAcords = acords[0];
+            if (acords.size() >= 2) { pt.musicAcords2 = acords[1]; pt.calla[PaperAcords2] = false; algunSegon = true; }
+            for (size_t k = 2; k < acords.size(); ++k) extraPer (acords[k]).parts.push_back (pt.nom);
+            // com toca cada instrument: «la bateria suau»
+            for (auto [ins, paper] : { std::pair<const char*, int> { "bateria", PaperBateria }, { "baix", PaperBaix } })
+                if (auto c = pp.com.find (ins); c != pp.com.end())
+                    pt.intensitatPaper[(size_t) paper] = c->second == "suau" ? 0 : c->second == "forta" ? 3 : -1;
+            if (te (pp.instruments, "pads"))
+            {
+                bool hiEs = false;
+                for (auto& e : r.extres) if (e.perFrase && e.rol == 1) { e.parts.push_back (pt.nom); hiEs = true; if (auto c = pp.com.find ("pads"); c != pp.com.end() && c->second == "greu") e.greu = true; }
+                if (! hiEs)
+                {
+                    Extra e;
+                    e.nom = "Pad";
+                    e.demanat = "pads";
+                    e.rol = 1;
+                    e.parts = { pt.nom };
+                    if (auto c = pp.com.find ("pads"); c != pp.com.end() && c->second == "greu") e.greu = true;
+                    r.extres.push_back (e);
+                }
+                if (pp.nomes && acords.empty()) pt.calla[PaperAcords] = true;   // «només pads»: el pad sol
+            }
         }
-        // «un pad i una guitarra» en una part: la guitarra hi va com a Acords 2 (només en aquesta part)
-        bool padIMusic = false;
-        for (auto& pt : r.parts) padIMusic = padIMusic || (pt.pads && ! pt.musicAcords.empty());
-        if (padIMusic && fontDe (r, PaperAcords2).empty() && ! fontDe (r, PaperAcords).empty())
+        (void) pad;
+        if (algunSegon && fontDe (r, PaperAcords2).empty() && ! fontDe (r, PaperAcords).empty())
         {
             r.fonts[PaperAcords2] = "=";
             r.acords2PerFrase = true;
-            for (auto& pt : r.parts) if (! (pt.pads && ! pt.musicAcords.empty())) pt.calla[PaperAcords2] = true;
         }
+        if (! algunSegon) for (auto& pt : r.parts) pt.calla[PaperAcords2] = false;   // sense Acords 2 de la frase: com sempre
+        // 1.81: si la banda no té el músic que es demana, se'l manlleva d'una altra banda (la més adient que el tingui)
+        auto bandaAmb = [&] (const std::string& demanat) -> std::string
+        {
+            if (! r.banda.empty() && ! musicSemblant (musicsAcords (r.banda), demanat).empty()) return {};
+            for (auto& [b, w] : bandesPer (p, r.bpm, PaperAcords))
+                if (! musicSemblant (musicsAcords (b.clau()), demanat).empty()) return b.clau();
+            return {};
+        };
+        if (r.acords2PerFrase)
+        {
+            std::string demanat;
+            for (auto& pt : r.parts) if (! pt.musicAcords2.empty()) { demanat = pt.musicAcords2; break; }
+            if (const auto altra = bandaAmb (demanat); ! altra.empty()) r.fonts[PaperAcords2] = altra;
+        }
+        for (auto& e : r.extres)
+            if (e.perFrase && e.rol == 0)
+                if (const auto altra = bandaAmb (e.demanat); ! altra.empty()) e.font = altra;
+        // «entra la bateria a l'estrofa»: abans no hi toca
+        for (size_t i = 0; i < r.parts.size(); ++i)
+        {
+            const auto it = p.parts.find (r.parts[i].nom);
+            if (it == p.parts.end()) continue;
+            bool primera = true;
+            for (size_t k = 0; k < i; ++k) if (r.parts[k].nom == r.parts[i].nom) primera = false;
+            if (! primera) continue;
+            for (auto& d : it->second.entren)
+                for (size_t k = 0; k < i; ++k)
+                {
+                    if (d == "bateria") r.parts[k].calla[PaperBateria] = true;
+                    else if (d == "baix") r.parts[k].calla[PaperBaix] = true;
+                    else if (esAcords (d) && r.parts[k].musicAcords.empty()) r.parts[k].calla[PaperAcords] = true;
+                }
+        }
+        // el so del pad, si no n'hi ha cap: un de l'ATMOS (fosc si és greu)
+        for (auto& e : r.extres)
+            if (e.perFrase && e.rol == 1 && e.so.buit())
+                for (auto& pr : atmos::presetsFabrica())
+                    if (pr.categoria == (e.greu ? "Dark Atmospheres" : "Warm Pads"))
+                    { e.so = { atmos::idInstrument, pr.estat + ";pnom=" + pr.nom, {}, "ATMOS \xC2\xB7 " + pr.nom }; break; }
+    }
+
+    std::vector<std::string> entes (const Proposta& r, const Peticio& p)
+    {
+        std::vector<std::string> res;
+        if (p.global.intensitat < -0.3 || ! p.global.sense.empty() || p.nomes)
+        {
+            std::string t = "Tota la can\xC3\xA7\xC3\xB3:";
+            if (p.global.intensitat < -0.3) t += " \xC3\xADntima i lenta;";
+            for (auto& s : p.global.sense) t += " sense " + s + ";";
+            if (p.nomes) { t += " nom\xC3\xA9s"; for (auto& i : p.global.instruments) t += " " + i; t += ";"; }
+            res.push_back (t);
+        }
+        std::set<std::string> vistes;
+        for (auto& pt : r.parts)
+        {
+            if (! vistes.insert (pt.nom).second) continue;
+            std::string t = pt.nom + ":";
+            int quants = 0;
+            auto afegeix = [&] (const std::string& x) { t += (quants++ ? " \xC2\xB7 " : " ") + x; };
+            for (int paper = 0; paper < numMusics (r); ++paper)
+            {
+                if (! tocaALaPart (r, paper, pt) || calla (r, paper)) continue;
+                const auto font = fontDe (r, paper);
+                if (paper == PaperAcords2 && font.empty()) continue;
+                std::string x;
+                if (paper == PaperBateria || paper == PaperBaix)
+                {
+                    x = paper == PaperBateria ? "bateria" : "baix";
+                    const int ip = pt.intensitatPaper[(size_t) paper];
+                    if (ip == 0) x += " suau"; else if (ip == 3) x += " forta";
+                }
+                else if (paper >= numPapers && r.extres[(size_t) (paper - numPapers)].rol == 1)
+                    x = std::string ("pad") + (r.extres[(size_t) (paper - numPapers)].greu ? " greu" : "");
+                else
+                {
+                    const auto demanat = paper == PaperAcords ? pt.musicAcords : paper == PaperAcords2 ? pt.musicAcords2 : r.extres[(size_t) (paper - numPapers)].demanat;
+                    if (font.empty()) x = "acords suaus";
+                    else
+                    {
+                        auto m = demanat.empty() ? musicDe (r, paper) : musicSemblant (musicsAcords (font), demanat);
+                        if (m.empty()) m = musicDe (r, paper);
+                        x = demanat.empty() ? (m.empty() ? std::string ("acords") : minuscules (m)) : demanat + (m.empty() ? std::string (" (la banda no en t\xC3\xA9)") : " (" + minuscules (m) + ")");
+                    }
+                }
+                afegeix (x);
+            }
+            // el que encara no fa
+            if (auto it = p.parts.find (pt.nom); it != p.parts.end())
+                for (auto& d : it->second.instruments)
+                    if (d == "veus" || d == "sinte lead") afegeix (d == "veus" ? "veu (aviat)" : "sinte lead (aviat)");
+            if (quants == 0) afegeix ("ning\xC3\xBA");
+            res.push_back (t);
+        }
+        return res;
     }
 
     std::string musicSemblant (const std::vector<std::string>& musics, const std::string& demanat)
@@ -280,10 +459,16 @@ namespace mibase::creador
 
     std::string musicDe (const Proposta& r, int paper)
     {
-        if (paper != PaperAcords && paper != PaperAcords2) return {};
+        if (paper != PaperAcords && paper != PaperAcords2 && paper < numPapers) return {};
         const auto clau = fontDe (r, paper);
         const auto llista = musicsAcords (clau);
         if (llista.empty()) return {};
+        if (paper >= numPapers)   // 1.81: un extra: el triat a mà o el que s'assembla al que es va demanar
+        {
+            const auto& ex = r.extres[(size_t) (paper - numPapers)];
+            if (! ex.music.empty() && std::find (llista.begin(), llista.end(), ex.music) != llista.end()) return ex.music;
+            return musicSemblant (llista, ex.demanat);
+        }
         const auto& triat = r.musicsBanda[(size_t) paper];
         if (! triat.empty() && std::find (llista.begin(), llista.end(), triat) != llista.end()) return triat;
         if (paper == PaperAcords) return llista.front();
@@ -439,29 +624,33 @@ namespace mibase::creador
                 const int k = (int) std::clamp<int64_t> ((tick - base) / musics::ticksCompas, 0, n - 1);
                 return acords[(size_t) k];
             };
-            int niv = std::clamp (pt.intensitat, 0, 3);
+            int nivPart = std::clamp (pt.intensitat, 0, 3);
             if (pt.nom == "Tornada")
             {
                 int quantes = 0, ultima = -1;
                 for (size_t i = 0; i < r.parts.size(); ++i) if (r.parts[i].nom == "Tornada") { ++quantes; ultima = (int) i; }
-                if (quantes >= 2 && ip == ultima) niv = std::min (3, niv + 1);
+                if (quantes >= 2 && ip == ultima) nivPart = std::min (3, nivPart + 1);
             }
-            const float guany = niv == 0 ? 0.78f : niv == 3 ? 1.1f : 1.0f;
+
             const bool final = pt.nom == "Final", intro = pt.nom == "Intro", interludi = pt.nom == "Interludi";
             const bool hiHaSeguent = ip + 1 < (int) r.parts.size();
 
-            for (int paper = 0; paper < numPapers; ++paper)
+            for (int paper = 0; paper < numMusics (r); ++paper)
             {
                 if (! papers.count (paper)) continue;   // 1.76: aquest instrument ve d'un altre lloc
                 const auto rol = paper == PaperBateria ? rolBat : paper == PaperBaix ? musics::Rol::Baix : musics::Rol::Ritme;
+                // 1.81: la intensitat d'aquest instrument («la bateria suau») o la de la part
+                const int niv = paper < numPapers && pt.intensitatPaper[(size_t) paper] >= 0 ? std::clamp (pt.intensitatPaper[(size_t) paper], 0, 3) : nivPart;
+                const float guany = niv == 0 ? 0.78f : niv == 3 ? 1.1f : 1.0f;
                 // 1.78: el músic d'acords triat (Acords 2 només toca amb el seu: no se'n busca un altre)
                 auto music = rol == musics::Rol::Ritme ? musicDe (r, paper) : std::string();
                 if (rol == musics::Rol::Ritme && music.empty()) continue;
-                if (pt.calla[(size_t) paper]) continue;   // 1.80: en aquesta part no toca
-                if (paper == PaperAcords && pt.pads) continue;   // 1.80: en aquesta part, els acords són un pad
+                if (! tocaALaPart (r, paper, pt)) continue;   // 1.80: en aquesta part no toca
                 // 1.80: el músic que s'ha demanat per a aquesta part («una intro amb una guitarra arpegiada»)
-                if ((paper == PaperAcords || paper == PaperAcords2) && ! pt.musicAcords.empty())
+                if (paper == PaperAcords && ! pt.musicAcords.empty())
                     if (const auto m = musicSemblant (musicsAcords (clau), pt.musicAcords); ! m.empty()) music = m;
+                if (paper == PaperAcords2 && ! pt.musicAcords2.empty())   // 1.81: el 2n instrument d'acords de la part
+                    if (const auto m = musicSemblant (musicsAcords (clau), pt.musicAcords2); ! m.empty()) music = m;
                 const size_t abans = out.size();
                 auto partDeMusic = [&] (const std::vector<std::string>& c) -> std::string
                 {
@@ -571,7 +760,7 @@ namespace mibase::creador
         if (bib == nullptr) return out;
         // 1.76: cada instrument pot venir d'una banda diferent: s'agrupen per banda
         std::map<std::string, std::set<int>> perBanda;
-        for (int paper = 0; paper < numPapers; ++paper)
+        for (int paper = 0; paper < numMusics (r); ++paper)
             if (const auto clau = fontDe (r, paper); ! clau.empty()) perBanda[clau].insert (paper);
         for (auto& [clau, papers] : perBanda) tocaBanda (r, part, clau, papers, bib, out);
         if (! fontDe (r, PaperBaix).empty()) detall::transicions (r, part, *bib, out);

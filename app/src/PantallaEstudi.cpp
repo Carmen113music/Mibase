@@ -4567,8 +4567,9 @@ juce::String PantallaEstudi::passaDelCreador (const mibase::creador::Proposta& r
     bool buit = true;
     for (auto& t : p.pistes) if (t.tipus != "acords" && ! t.clips.empty()) { buit = false; break; }
     const double c0 = buit ? 1.0 : juce::jmax (1.0, std::floor (mibase::edicio::compasDeSegons (p, estat.capcal) + 1e-9));
-    std::array<mibase::Pista, 4> pl;
-    for (int i = 0; i < mibase::creador::numPapers; ++i) pl[(size_t) i] = creadorpistes::plantilla (r.sons[(size_t) i], i, true);
+    std::vector<mibase::Pista> pl;   // 1.81: una per músic
+    for (int i = 0; i < mibase::creador::numMusics (r); ++i)
+        pl.push_back (creadorpistes::plantilla (mibase::creador::soDe (r, i), juce::jmin (i, (int) mibase::creador::PaperAcords), true));
     estat.desfes.abans (p);
     const auto res = mibase::creador::passaAPistes (p, r, c0, pl, buit);
     if (res.pistes == 0 && res.acords == 0)

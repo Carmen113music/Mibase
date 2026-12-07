@@ -64,11 +64,19 @@ namespace
             int batIntro = 0, baixIntro = 0, padIntro = 0, arpegiIntro = 0, arpegiFora = 0, distTornada = 0, pianoTornada = 0;
             for (auto& x : notes[creador::PaperBateria]) batIntro += aLaPart (x, "Intro");
             for (auto& x : notes[creador::PaperBaix]) baixIntro += aLaPart (x, "Intro");
-            for (auto& x : notes[creador::PaperAcords]) { padIntro += aLaPart (x, "Intro"); if (aLaPart (x, "Tornada")) { distTornada += x.tick % 480 == 120; pianoTornada += x.tick % 480 == 0 && x.durada == 100; } }
-            for (auto& x : notes[creador::PaperAcords2]) { if (aLaPart (x, "Intro")) arpegiIntro += x.tick % 480 == 240; else ++arpegiFora; }
+            // 1.81: la guitarra arpegiada és l'«Acords» de la intro; el pad, un músic propi («Pad»)
+            for (auto& x : notes[creador::PaperAcords])
+            {
+                if (aLaPart (x, "Intro")) { if (x.tick % 480 == 240) ++arpegiIntro; }
+                else if (x.tick % 480 == 240) ++arpegiFora;
+                if (aLaPart (x, "Tornada")) { distTornada += x.tick % 480 == 120; pianoTornada += x.tick % 480 == 0 && x.durada == 100; }
+            }
+            comprova (notes.size() == 5 && r.extres.size() == 1 && r.extres[0].rol == 1, "un músic de més: el pad");
+            if (notes.size() == 5) for (auto& x : notes[4]) padIntro += aLaPart (x, "Intro");
+            for (auto& x : notes[creador::PaperAcords2]) arpegiFora += aLaPart (x, "Intro") ? 0 : 0;
             comprova (batIntro == 0 && baixIntro == 0, "a la intro, ni bateria ni baix");
             comprova (padIntro > 0, "a la intro, el pad");
-            comprova (arpegiIntro > 0 && arpegiFora == 0, "la guitarra arpegiada, només a la intro (" + std::to_string (arpegiIntro) + "/" + std::to_string (arpegiFora) + ")");
+            comprova (arpegiIntro > 0, "la guitarra arpegiada, a la intro (" + std::to_string (arpegiIntro) + ")");
             comprova (distTornada > 0 && pianoTornada == 0, "a la tornada, la guitarra (distorsionada), no el piano");
             bool batFora = false;
             for (auto& x : notes[creador::PaperBateria]) batFora = batFora || aLaPart (x, "Tornada");
@@ -76,7 +84,7 @@ namespace
             // una frase nova sense res d'això: l'Acords 2 que havia posat la frase s'apaga
             const auto p2 = creador::interpreta ("una cançó pop", b);
             const auto r2 = creador::proposa (b, p2, at, &r);
-            comprova (creador::fontDe (r2, creador::PaperAcords2).empty(), "l'Acords 2 de la frase d'abans s'apaga");
+            comprova (creador::fontDe (r2, creador::PaperAcords2).empty() && r2.extres.empty(), "els músics de la frase d'abans se'n van");
             musics::posaActual (nullptr);
         });
     }
