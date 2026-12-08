@@ -804,6 +804,7 @@ namespace mibase::creador
         if (! r.groove.cadenat) dauBanda (r, p, atzar);   // 1.75: els músics (amb cadenat, es queden)
         allargaMinim (r);           // 1.80: com a mínim 2:30 (les parts repetides porten els seus acords)
         retallaMaxim (r);           // 1.82: i com a màxim 4:30
+        omplBaixosApresos (r, b, p);   // 1.86
         aplicaInstruments (r, p);   // 1.79
         return r;
     }
@@ -1151,6 +1152,89 @@ namespace mibase::creador
         return res;
     }
 
+    void omplBaixosApresos (Proposta& r, const cancons::Biblioteca& b, const Peticio& p)
+    {
+        // 1.86: de cada cançó, els compassos de baix amb notes i el seu acord: la línia en semitons sobre l'arrel. Els
+        // iguals (de cançons diferents) sumen pes. Es queden els 80 més típics.
+        r.baixosApresos.clear();
+        const auto w = pesos (b, p);
+        std::map<std::string, Proposta::BaixApres> totes;
+        for (size_t k = 0; k < b.cancons.size(); ++k)
+        {
+            const auto& f = b.cancons[k];
+            if (w[k] <= 0.0 || f.baix.empty() || f.acords.empty()) continue;
+            for (int m = 0; m < (int) f.baix.size(); ++m)
+            {
+                const auto& cb = f.baix[(size_t) m];
+                int arrel = -1; bool menor = false;
+                for (auto& a : f.acords)
+                    if (m + 0.01 >= a.compas && m + 0.01 < a.compas + a.durada) { arrel = a.arrel; menor = a.menor; break; }
+                int greu = 127, atacs = 0;
+                for (int st = 0; st < 16; ++st) if (cb.nota[(size_t) st] >= 0) { greu = std::min (greu, (int) cb.nota[(size_t) st]); atacs += cb.atac[(size_t) st] != 0; }
+                if (arrel < 0 || greu == 127 || atacs == 0) continue;
+                const int base = greu - (((greu - arrel) % 12) + 12) % 12;
+                Proposta::BaixApres x;
+                x.nota.fill (-128);
+                std::string clau;
+                for (int st = 0; st < 16; ++st)
+                {
+                    if (cb.nota[(size_t) st] >= 0) { x.nota[(size_t) st] = (int8_t) std::clamp (cb.nota[(size_t) st] - base, -24, 36); x.atac[(size_t) st] = cb.atac[(size_t) st]; }
+                    clau += std::to_string (x.nota[(size_t) st]) + (x.atac[(size_t) st] ? "!" : ",");
+                }
+                x.menor = menor;
+                auto& e = totes[clau + (menor ? "m" : "M")];
+                if (e.pes <= 0.0) { e = x; e.origen = f.meta.titol; }
+                e.pes += w[k];
+            }
+        }
+        for (auto& [c, x] : totes) r.baixosApresos.push_back (x);
+        std::stable_sort (r.baixosApresos.begin(), r.baixosApresos.end(), [] (const auto& a, const auto& b2) { return a.pes > b2.pes; });
+        if (r.baixosApresos.size() > 80) r.baixosApresos.resize (80);
+    }
+
+    std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> baixApresDePart (const Proposta& r, size_t part)
+    {
+        // 1.86: per a cada frase de 4 compassos, una línia apresa (segons la intensitat: suau, poques notes; intensa,
+        // moltes), adaptada a l'acord de cada compàs: la tercera, menor o major; la setena, la de l'acord.
+        std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> res;
+        if (part >= r.parts.size() || r.baixosApresos.empty()) return res;
+        const auto& pt = r.parts[part];
+        const int niv = nivellDe (r, part);
+        const int variant = pt.variant.count (PaperBaix) ? pt.variant.at (PaperBaix) : 0;
+        auto atacs = [] (const Proposta::BaixApres& x) { int n = 0; for (auto a : x.atac) n += a != 0; return n; };
+        const int mn = niv == 0 ? 1 : niv == 1 ? 2 : niv == 2 ? 4 : 6, mx = niv == 0 ? 2 : niv == 1 ? 6 : niv == 2 ? 10 : 16;
+        std::vector<const Proposta::BaixApres*> c;
+        std::vector<double> pw;
+        for (auto& x : r.baixosApresos) if (atacs (x) >= mn && atacs (x) <= mx) { c.push_back (&x); pw.push_back (x.pes); }
+        if (c.empty()) for (auto& x : r.baixosApresos) { c.push_back (&x); pw.push_back (x.pes); }
+        for (int k = 0; k < pt.compassos; ++k)
+        {
+            std::mt19937 at ((unsigned) (std::hash<std::string> {} (pt.nom) ^ (unsigned) (k / 4) * 7919u ^ (unsigned) variant * 104729u));
+            const auto& x = *c[std::discrete_distribution<size_t> (pw.begin(), pw.end()) (at)];
+            bool men = r.menor;
+            int arrel = r.to;
+            if (! pt.graus.empty()) arrelDeGrau (pt.graus[(size_t) grauDeCompas ((int) pt.graus.size(), k)], r.to, arrel, men);
+            std::array<int8_t, 16> n;
+            for (int st = 0; st < 16; ++st)
+            {
+                int o = x.nota[(size_t) st];
+                if (o != -128)
+                {
+                    const int i = ((o % 12) + 12) % 12, oct = o - i;
+                    int j = i;
+                    if (i == 3 || i == 4) j = men ? 3 : 4;
+                    else if (i == 10 || i == 11) j = men ? 10 : (i == 11 && ! x.menor ? 11 : 10);
+                    else if (i == 1) j = 0;
+                    else if (i == 6) j = 7;
+                    o = oct + j;
+                }
+                n[(size_t) st] = (int8_t) o;
+            }
+            res.push_back ({ n, x.atac });
+        }
+        return res;
+    }
+
     namespace
     {
         void notaPad (bateria::Mostra& m, int nota, double t0, double t1, float guany)
@@ -1317,7 +1401,8 @@ namespace mibase::creador
                         bombos[(size_t) k][lector::Bombo][(size_t) st] = 100;
                     }
                 }
-                const auto bx = bombos.empty() ? baixDePart (ambIntensitat (PaperBaix), (size_t) i) : baixDePart (ambIntensitat (PaperBaix), (size_t) i, &bombos);
+                auto bx = bombos.empty() ? baixDePart (ambIntensitat (PaperBaix), (size_t) i) : baixDePart (ambIntensitat (PaperBaix), (size_t) i, &bombos);
+                if (baixApres (r) && ! r.baixosApresos.empty()) bx = baixApresDePart (ambIntensitat (PaperBaix), (size_t) i);   // 1.86
                 for (int k = 0; k < pt.compassos; ++k)
                 {
                     int arrel = r.to;

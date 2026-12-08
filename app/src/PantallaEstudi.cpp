@@ -4570,22 +4570,29 @@ void PantallaEstudi::treuAcords (const mibase::Clip& c0, const juce::String& nom
 
 //==============================================================================
 // 0.97: Font d'inspiració (una finestra a part, com els sintes). F8 (abans F9) o el botó l'obren i la tanquen.
+void PantallaEstudi::netejaTaulell()
+{
+    // 1.86: com un projecte nou (es queden el nom, el tempo, els busos i el màster). Ctrl+Z ho torna.
+    auto& p = estat.projecte;
+    estat.desfes.abans (p);
+    const int n = mibase::edicio::netejaTaulell (p);
+    estat.pistesTriades.clear();
+    estat.capTriat();
+    estat.iniciVista = 0.0;
+    const auto t = "Taulell net: fora "_ca + juce::String (n) + (n == 1 ? " pista"_ca : " pistes"_ca) + ", els acords i l'estructura (Ctrl+Z ho torna)"_ca;
+    estat.recalculaFiles();
+    estat.canviat (t);
+    estat.info = t;
+    estat.avisa();
+}
+
 juce::String PantallaEstudi::passaDelCreador (const mibase::creador::Proposta& r)
 {
     // 1.79: «Passa a pistes» del Creador
     auto& p = estat.projecte;
     estat.desfes.abans (p);
-    // 1.85: es comença de zero: fora les pistes que hi havia (no els busos), els acords i les parts. Ctrl+Z ho torna.
-    int velles = 0;
-    for (int i = (int) p.pistes.size() - 1; i >= 0; --i)
-    {
-        auto& t = p.pistes[(size_t) i];
-        if (mibase::esAcords (t)) { t.clips.clear(); continue; }
-        if (mibase::esBus (t)) continue;
-        mibase::edicio::esborraPista (p, i);
-        ++velles;
-    }
-    p.parts.clear();
+    // 1.85: es comença de zero; 1.86: també l'estructura, el bucle i els marcadors. Ctrl+Z ho torna.
+    const int velles = mibase::edicio::netejaTaulell (p);
     estat.pistesTriades.clear();
     estat.capTriat();
     const bool buit = true;

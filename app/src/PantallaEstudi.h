@@ -50,6 +50,7 @@ public:
     /** 1.79: «Passa a pistes» del Creador: les pistes noves al projecte, des del capçal (o des del principi i amb el
         tempo de la proposta, si el projecte és buit). Es desfà amb Ctrl+Z. Retorna què s'ha fet. */
     juce::String passaDelCreador (const mibase::creador::Proposta& r);
+    void netejaTaulell();   // 1.86: Fitxer > Neteja el taulell de treball
     PantallaEstudi (const juce::File& fitxer, const mibase::Projecte& projecte, juce::PropertiesFile& ajustos,
                     Historial& historial, ServeiAudio& servei, Precarrega* precarrega = nullptr);
     ~PantallaEstudi() override;

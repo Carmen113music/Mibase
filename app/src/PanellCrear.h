@@ -892,8 +892,11 @@ private:
                 const auto& f = proposta.fonts[(size_t) paper];
                 const bool segon = paper == mibase::creador::PaperAcords2;
                 if (segon) afegeix (sub, "Cap (un sol instrument d'acords)"_ca, paper, "", "", f.empty() || f == "-");
-                else afegeix (sub, paper == mibase::creador::PaperAcords ? "Acords suaus (sense músic)"_ca : "De la biblioteca (el groove de les teves cançons)"_ca,
-                              paper, "-", "", f == "-" || (f.empty() && proposta.banda.empty()));
+                else afegeix (sub, paper == mibase::creador::PaperAcords ? "Acords suaus (sense músic)"_ca
+                                   : paper == mibase::creador::PaperBaix ? "De la biblioteca: seguint el bombo"_ca : "De la biblioteca (el groove de les teves cançons)"_ca,
+                              paper, "-", "", (f == "-" && ! mibase::creador::baixApres (proposta)) || (f.empty() && proposta.banda.empty()));
+                if (paper == mibase::creador::PaperBaix)   // 1.86
+                    afegeix (sub, "De la biblioteca: les línies de baix apreses de les teves cançons"_ca, paper, "-", "apres", mibase::creador::baixApres (proposta));
                 if (! segon) afegeix (sub, "Cap (aquest instrument no toca)"_ca, paper, "x", "", f == "x");   // 1.79
                 if (! proposta.banda.empty())
                     itemBanda (sub, "Com la banda de dalt ("_ca + nomBanda (proposta.banda) + ")", paper, segon ? "=" : "", (segon ? f == "=" : (f.empty() || f == "=")), proposta.banda);
@@ -902,7 +905,8 @@ private:
                 sub.addSeparator();
                 llistaBandes (sub, paper, f.empty() || f == "-" || f == "=" ? std::string() : f);
                 const auto font = mibase::creador::fontDe (proposta, paper);
-                juce::String txt = mibase::creador::calla (proposta, paper) ? "cap"_ca : font.empty() ? (segon ? "cap"_ca : paper == mibase::creador::PaperAcords ? "suaus"_ca : "biblioteca"_ca) : nomBanda (font);
+                juce::String txt = mibase::creador::calla (proposta, paper) ? "cap"_ca : font.empty() ? (segon ? "cap"_ca : paper == mibase::creador::PaperAcords ? "suaus"_ca
+                                   : paper == mibase::creador::PaperBaix && mibase::creador::baixApres (proposta) ? "línies apreses"_ca : "biblioteca"_ca) : nomBanda (font);
                 if (const auto mu = mibase::creador::musicDe (proposta, paper); ! mu.empty() && ! font.empty()) txt += " (" + S (mu) + ")";
                 if (nomesPaper >= 0) m = sub;
                 else m.addSubMenu (S (mibase::creador::nomMusic (proposta, paper)) + ": " + txt, sub);
@@ -932,6 +936,8 @@ private:
             m = {};
             const bool acordsP = nomesPaper >= mibase::creador::PaperAcords;
             afegeix (m, acordsP ? "Acords suaus (sense músic)"_ca : "De la biblioteca (el groove de les teves cançons)"_ca, nomesPaper, "-", "", ! mibase::creador::calla (proposta, nomesPaper));
+            if (nomesPaper == mibase::creador::PaperBaix)   // 1.86
+                afegeix (m, "De la biblioteca: les línies de baix apreses de les teves cançons"_ca, nomesPaper, "-", "apres", mibase::creador::baixApres (proposta));
             afegeix (m, "Cap (aquest instrument no toca)"_ca, nomesPaper, "x", "", mibase::creador::calla (proposta, nomesPaper));
             m.addSeparator();
             m.addItem (2, "Importa músics de Jammer..."_ca);
@@ -1367,6 +1373,7 @@ private:
                 if (cap) { m.addSeparator(); m.addSectionHeader ("Els músics d'aquesta part"_ca); cap = false; }
                 juce::PopupMenu sub;
                 const bool banda = ! cr::fontDe (proposta, paper).empty();
+                const bool apres = paper == cr::PaperBaix && cr::baixApres (proposta);   // 1.86: les línies apreses també canvien de patró
                 const auto music = banda ? S (cr::musicALaPart (proposta, paper, proposta.parts[i])) : juce::String();
                 if (banda)
                 {
@@ -1375,6 +1382,11 @@ private:
                     sub.addSeparator();
                     sub.addItem (1002 + paper * 10, "Un altre músic (totes les "_ca + nomPart + ")");
                     sub.addItem (1003 + paper * 10, "Un altre músic a tota la cançó"_ca);
+                }
+                else if (apres)
+                {
+                    sub.addItem (1000 + paper * 10, "Una altra línia apresa (totes les "_ca + nomPart + ")");
+                    sub.addItem (1001 + paper * 10, "Una altra línia apresa a tota la cançó"_ca);
                 }
                 else
                     sub.addItem (1004 + paper * 10, "Un altre groove de la biblioteca (tota la cançó)"_ca, ! proposta.groove.cadenat);
@@ -1576,6 +1588,7 @@ private:
         {
             if (paper == mibase::creador::PaperAcords2) return "cap"_ca;
             if (paper == mibase::creador::PaperAcords) return "acords suaus"_ca;
+            if (paper == mibase::creador::PaperBaix && mibase::creador::baixApres (proposta)) return "línies apreses"_ca;   // 1.86
             return proposta.groove.hiHa ? "les teves cançons ("_ca + S (proposta.groove.origen) + ")" : "les teves cançons"_ca;
         }
         const auto m = mibase::creador::musicDe (proposta, paper);

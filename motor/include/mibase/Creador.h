@@ -126,6 +126,10 @@ namespace mibase::creador
         std::array<bool, 4> callaPerFrase {};
         bool acords2PerFrase = false;
         std::vector<Extra> extres;               // 1.81: més músics (cada un, la seva pista)            // 1.80: l'Acords 2 l'ha encès la frase («una intro amb pads i guitarra»)     // 1.79: el «no toca» l'ha posat la frase (la propera frase el pot treure)
+        /** 1.86: les línies de baix apreses de les cançons (un compàs cadascuna, en semitons sobre l'arrel del seu acord;
+            -128 = silenci). Les toca el baix quan és «De la biblioteca: línies apreses» (musicsBanda[Baix] == "apres"). */
+        struct BaixApres { std::array<int8_t, 16> nota {}; std::array<uint8_t, 16> atac {}; bool menor = false; double pes = 0.0; std::string origen; };
+        std::vector<BaixApres> baixosApresos;
         std::array<std::string, 4> musicsBanda;  // 1.78: quin músic de la banda («Acoustic Grand Piano»); buit = el que triï Mibase
         int cancons = 0;                         // cançons que hi han contribuït
         std::string avis;                        // si n'hi ha massa poques, etc.
@@ -221,6 +225,12 @@ namespace mibase::creador
     constexpr double duradaMaxima = 270.0;
     /** 1.82: si la proposta dura més de 4:30, treu repeticions (o escurça les parts més llargues). */
     void retallaMaxim (Proposta& r);
+    /** 1.86: recull les línies de baix de les cançons que encaixen amb la petició (les revisades compten el doble). */
+    void omplBaixosApresos (Proposta& r, const cancons::Biblioteca& b, const Peticio& p);
+    /** 1.86: el baix toca les línies apreses (no el de seguir el bombo). */
+    inline bool baixApres (const Proposta& r) { return r.fonts[1] == "-" && r.musicsBanda[1] == "apres"; }
+    /** 1.86: la línia apresa d'una part, compàs a compàs, adaptada a l'acord de cada compàs (semitons sobre l'arrel). */
+    std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> baixApresDePart (const Proposta& r, size_t part);
     /** 1.79: la llargada màxima raonable d'una part («Intro» 8, «Estrofa» 24...). */
     int maximCompassos (const std::string& nomPart);
     /** 1.78: els músics d'acords d'una banda (guitarres, pianos, orgues...), el més adient primer. */

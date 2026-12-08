@@ -269,6 +269,7 @@ namespace
 #include "proves_182.inc"
 #include "proves_183.inc"
 #include "proves_185.inc"
+#include "proves_186.inc"
 #include "proves_155.inc"
 
 int main()
@@ -2551,6 +2552,7 @@ int main()
     proves182();
     proves183();
     proves185();
+    proves186();
     proves155();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);

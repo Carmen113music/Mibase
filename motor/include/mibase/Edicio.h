@@ -85,6 +85,10 @@ namespace mibase::edicio
     /** 1.83: fa una còpia de la pista (clips, efectes, automatització...) just a sota, amb ids nous i «(còpia)» al nom.
         Torna l'índex de la còpia (-1 si no es pot). */
     int duplicaPista (Projecte& p, int pista);
+    /** 1.86: deixa la taula de treball com nova: fora les pistes (no els busos), els acords, les parts i l'estructura, el
+        bucle, els marcadors, les banderoles i els canvis de tonalitat. Es queden el nom, el tempo, el compàs, els busos i el
+        màster. Torna quantes pistes s'han tret. */
+    int netejaTaulell (Projecte& p);
     /** Color de pista menys fet servir (la paleta té «colorsPista» colors). */
     constexpr int colorsPista = 8;
     int colorLliure (const Projecte& p);

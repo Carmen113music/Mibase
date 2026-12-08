@@ -269,6 +269,7 @@ private:
         m.addItem (3, "Projecte nou…"_ca);
         m.addItem (4, "Obre un projecte…"_ca);
         m.addItem (5, "Tanca el projecte", hiHaProjecte);
+        m.addItem (12, "Neteja el taulell de treball (el deixa com nou)"_ca, hiHaProjecte);   // 1.86
         m.addSeparator();
         m.addItem (6, "Importa àudio…   (Ctrl+I)"_ca, hiHaProjecte);
         m.addItem (7, "Exporta el projecte (carpeta per a un altre ordinador)…"_ca, hiHaProjecte);
@@ -298,6 +299,7 @@ private:
                 case 6: if (estudi) { mostra (Capcalera::Pantalla::Estudi); estudi->importaDeMenu(); } break;
                 case 7: if (estudi) estudi->exportaProjecte(); break;
                 case 8: if (estudi) estudi->exportaMescla(); break;
+                case 12: if (estudi) { mostra (Capcalera::Pantalla::Estudi); estudi->netejaTaulell(); } break;
                 case 9: juce::JUCEApplication::getInstance()->systemRequestedQuit(); break;
                 case 10: obrePreferencies(); break;
                 case 11:

@@ -677,6 +677,29 @@ namespace mibase::edicio
         }
     }
 
+    int netejaTaulell (Projecte& p)
+    {
+        int n = 0;
+        for (int i = (int) p.pistes.size() - 1; i >= 0; --i)
+        {
+            auto& t = p.pistes[(size_t) i];
+            if (esAcords (t)) { t.clips.clear(); continue; }
+            if (esBus (t)) continue;
+            esborraPista (p, i);
+            ++n;
+        }
+        p.parts.clear();
+        p.estructures.clear();
+        p.estructuraActiva.clear();
+        p.bucle = {};
+        p.marcadors = { -1.0, -1.0, -1.0, -1.0 };
+        p.iniciCanco = p.fiCanco = -1.0;
+        p.canvisTonalitat.clear();
+        p.tonalitatAuto = true;
+        p.tePreferida = false;
+        return n;
+    }
+
     int duplicaPista (Projecte& p, int pista)
     {
         if (pista < 0 || pista >= (int) p.pistes.size() || esAcords (p.pistes[(size_t) pista])) return -1;
