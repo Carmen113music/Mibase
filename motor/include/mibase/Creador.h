@@ -78,6 +78,8 @@ namespace mibase::creador
         std::array<bool, 4> calla {};            // 1.80: en aquesta part no toca (bateria, baix, acords, acords 2)
         bool pads = false;                       // 1.80: en aquesta part els acords són un pad
         std::string musicAcords;                 // 1.80: el que s'ha demanat per als acords d'aquesta part («guitarra arpegiada»)
+        std::map<int, int> variant;              // 1.85: «un altre patró» d'aquest músic (per paper) en aquesta part
+        std::map<int, std::string> musicPart;    // 1.85: «un altre músic» (per paper) en aquesta part
         std::string filtreBateria;               // 1.82: «només el bombo»: «bombo» o «bombo caixa» (buit = tota la bateria)
         std::string musicAcords2;                // 1.81: el segon instrument d'acords demanat per a aquesta part («piano»)
         std::array<int, 4> intensitatPaper { -1, -1, -1, -1 };   // 1.81: la d'un instrument («la bateria suau»); -1 = la de la part
@@ -189,6 +191,13 @@ namespace mibase::creador
         bool clicable = true;    // la veu encara no
     };
     struct FilaEntes { std::string part; std::vector<XipEntes> xips; };
+    /** 1.85: un altre patró del músic «paper» a la part «part» (i a les altres parts amb el mateix nom); part -1 = a tota la cançó. */
+    void unAltrePatro (Proposta& r, int part, int paper);
+    /** 1.85: un altre músic de la banda per a «paper» (del mateix rol) a la part (i les del mateix nom) o a tota la cançó (-1).
+        Torna el nom del músic nou, o buit si la banda no en té cap altre. */
+    std::string unAltreMusic (Proposta& r, int part, int paper);
+    /** 1.85: el músic que toca «paper» a la part (amb «un altre músic» si n'hi ha). */
+    std::string musicALaPart (const Proposta& r, int paper, const Part& pt);
     /** 1.83: «He entès» part per part, amb quins instruments hi toquen i quins s'hi poden posar. */
     std::vector<FilaEntes> filesEntes (const Proposta& r, const Peticio& p);
     /** 1.83: encén o apaga un instrument en una part (canvia la petició; després cal aplicaInstruments). */

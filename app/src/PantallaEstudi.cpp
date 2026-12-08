@@ -4574,13 +4574,25 @@ juce::String PantallaEstudi::passaDelCreador (const mibase::creador::Proposta& r
 {
     // 1.79: «Passa a pistes» del Creador
     auto& p = estat.projecte;
-    bool buit = true;
-    for (auto& t : p.pistes) if (t.tipus != "acords" && ! t.clips.empty()) { buit = false; break; }
-    const double c0 = buit ? 1.0 : juce::jmax (1.0, std::floor (mibase::edicio::compasDeSegons (p, estat.capcal) + 1e-9));
+    estat.desfes.abans (p);
+    // 1.85: es comença de zero: fora les pistes que hi havia (no els busos), els acords i les parts. Ctrl+Z ho torna.
+    int velles = 0;
+    for (int i = (int) p.pistes.size() - 1; i >= 0; --i)
+    {
+        auto& t = p.pistes[(size_t) i];
+        if (mibase::esAcords (t)) { t.clips.clear(); continue; }
+        if (mibase::esBus (t)) continue;
+        mibase::edicio::esborraPista (p, i);
+        ++velles;
+    }
+    p.parts.clear();
+    estat.pistesTriades.clear();
+    estat.capTriat();
+    const bool buit = true;
+    const double c0 = 1.0;
     std::vector<mibase::Pista> pl;   // 1.81: una per músic
     for (int i = 0; i < mibase::creador::numMusics (r); ++i)
         pl.push_back (creadorpistes::plantilla (mibase::creador::soDe (r, i), juce::jmin (i, (int) mibase::creador::PaperAcords), true));
-    estat.desfes.abans (p);
     const auto res = mibase::creador::passaAPistes (p, r, c0, pl, buit);
     if (res.pistes == 0 && res.acords == 0)
     {
@@ -4590,9 +4602,8 @@ juce::String PantallaEstudi::passaDelCreador (const mibase::creador::Proposta& r
     juce::String t = "Creador: "_ca + juce::String (res.pistes) + (res.pistes == 1 ? " pista"_ca : " pistes"_ca) + ", "
                    + juce::String (res.acords) + " acords i "_ca + juce::String (res.parts) + " parts des del compàs "_ca
                    + juce::String (mibase::edicio::numCompas ((int) c0));
-    if (buit) t += " (tempo "_ca + juce::String (juce::roundToInt (r.bpm)) + " bpm)";
-    else if (std::abs (p.tempo - r.bpm) > 0.5)
-        t += ". El projecte va a "_ca + juce::String (juce::roundToInt (p.tempo)) + " bpm (la proposta era a "_ca + juce::String (juce::roundToInt (r.bpm)) + ")";
+    t += " (tempo "_ca + juce::String (juce::roundToInt (r.bpm)) + " bpm)";
+    if (velles > 0) t += ". Fora les "_ca + juce::String (velles) + " pistes d'abans (Ctrl+Z les torna)";
     estat.recalculaFiles();
     estat.canviat (t);
     estat.info = t;

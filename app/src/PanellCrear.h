@@ -56,7 +56,7 @@ public:
         btCadEstructura.onClick = [this] { proposta.cadenatEstructura = ! proposta.cadenatEstructura; actualitzaCadenats(); };
         btEscolta.setTooltip ("Escolta la proposta: bateria, baix i acords"_ca);
         btEscolta.onClick = [this] { escolta (-1); };
-        btPistes.setTooltip ("Crea les pistes al projecte obert (bateria, baix, acords, la pista d'Acords i les parts), a partir d'on és el capçal, amb els sons triats. Es pot desfer amb Ctrl+Z."_ca);
+        btPistes.setTooltip ("Buida el projecte obert (les pistes i els acords d'abans) i hi crea les pistes de la proposta des del compàs 1, amb els sons triats. Es pot desfer amb Ctrl+Z."_ca);
         btPistes.onClick = [this]   // 1.79
         {
             if (proposta.parts.empty()) return;
@@ -1354,10 +1354,68 @@ private:
         m.addItem (5, "Duplica-la"_ca);
         m.addSeparator();
         m.addItem (6, "Treu-la"_ca, proposta.parts.size() > 1);
+        // 1.85: retocs dels músics que toquen en aquesta part
+        {
+            namespace cr = mibase::creador;
+            bool cap = true;
+            const auto nomPart = S (proposta.parts[i].nom);
+            for (int paper = 0; paper < cr::numMusics (proposta); ++paper)
+            {
+                if (cr::calla (proposta, paper) || ! cr::tocaALaPart (proposta, paper, proposta.parts[i])) continue;
+                if (paper == cr::PaperAcords2 && cr::fontDe (proposta, paper).empty()) continue;   // l'Acords 2 que no toca
+                if (paper >= cr::numPapers && proposta.extres[(size_t) (paper - cr::numPapers)].rol == 1) continue;   // el pad no té patrons
+                if (cap) { m.addSeparator(); m.addSectionHeader ("Els músics d'aquesta part"_ca); cap = false; }
+                juce::PopupMenu sub;
+                const bool banda = ! cr::fontDe (proposta, paper).empty();
+                const auto music = banda ? S (cr::musicALaPart (proposta, paper, proposta.parts[i])) : juce::String();
+                if (banda)
+                {
+                    sub.addItem (1000 + paper * 10, "Un altre patró (totes les "_ca + nomPart + ")");
+                    sub.addItem (1001 + paper * 10, "Un altre patró a tota la cançó"_ca);
+                    sub.addSeparator();
+                    sub.addItem (1002 + paper * 10, "Un altre músic (totes les "_ca + nomPart + ")");
+                    sub.addItem (1003 + paper * 10, "Un altre músic a tota la cançó"_ca);
+                }
+                else
+                    sub.addItem (1004 + paper * 10, "Un altre groove de la biblioteca (tota la cançó)"_ca, ! proposta.groove.cadenat);
+                m.addSubMenu (S (cr::nomMusic (proposta, paper)) + (music.isNotEmpty() ? " (" + music + ")" : juce::String()), sub);
+            }
+        }
         m.showMenuAsync (juce::PopupMenu::Options(), [this, i, sp = juce::Component::SafePointer<PanellCrear> (this)] (int r)
         {
             if (sp == nullptr || r == 0 || i >= proposta.parts.size()) return;
             if (r == 7) { escolta ((int) i); return; }
+            if (r >= 1000)   // 1.85: un altre patró o un altre músic
+            {
+                namespace cr = mibase::creador;
+                const int paper = (r - 1000) / 10, accio = (r - 1000) % 10;
+                if (paper >= cr::numMusics (proposta)) return;
+                const int s0 = sonant;
+                atura();
+                const auto nom = S (cr::nomMusic (proposta, paper));
+                juce::String msg;
+                if (accio == 0 || accio == 1)
+                {
+                    cr::unAltrePatro (proposta, accio == 0 ? (int) i : -1, paper);
+                    msg = nom + ": un altre patró"_ca + (accio == 0 ? " a les "_ca + S (proposta.parts[i].nom) : " a tota la cançó"_ca);
+                }
+                else if (accio == 2 || accio == 3)
+                {
+                    const auto nou = cr::unAltreMusic (proposta, accio == 2 ? (int) i : -1, paper);
+                    msg = nou.empty() ? nom + ": la banda no té cap altre músic per a aquest instrument"_ca
+                                      : nom + ": ara toca "_ca + S (nou) + (accio == 2 ? " a les "_ca + S (proposta.parts[i].nom) : " a tota la cançó"_ca);
+                }
+                else if (accio == 4)
+                {
+                    cr::dauGroove (proposta, bib, peticio, atzar);
+                    msg = "Un altre groove de la biblioteca"_ca;
+                }
+                if (onMissatge) onMissatge (msg);
+                resized();
+                repaint();
+                if (s0 != -2) escolta (s0);
+                return;
+            }
             atura();
             auto& ps = proposta.parts;
             const auto& nn = mibase::creador::nomsDeParts();
