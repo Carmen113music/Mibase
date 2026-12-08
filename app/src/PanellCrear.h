@@ -50,6 +50,7 @@ public:
             omplAcordsBuits();
             mibase::creador::allargaMinim (proposta);   // 1.80
             mibase::creador::aplicaPerParts (proposta, peticio);
+            posaSonsRecordats();
             refesFiles();
         };
         btCadEstructura.onClick = [this] { proposta.cadenatEstructura = ! proposta.cadenatEstructura; actualitzaCadenats(); };
@@ -542,6 +543,7 @@ public:
             {
                 mibase::creador::commutaEntes (peticio, proposta, x.part, x.clau, ! x.actiu);
                 mibase::creador::aplicaInstruments (proposta, peticio);
+                posaSonsRecordats();
                 const int s0 = sonant;
                 if (s0 != -2) atura();
                 resized();
@@ -648,8 +650,47 @@ private:
         fitxerSons().replaceWithText (juce::JSON::toString (juce::var (v)));
     }
 
+    // 1.84: el so de cada músic amb nom (Piano, Cordes, Guitarra arpegiada...) es recorda d'una cançó a l'altra
+    std::map<std::string, mibase::creador::SoPaper> sonsMusics;
+    static juce::File fitxerSonsMusics() { return carpetaSongCreator().getChildFile ("sons-musics.json"); }
+    void desaSonsMusics()
+    {
+        auto* arrel = new juce::DynamicObject();
+        for (auto& [nom, so] : sonsMusics)
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("instrument", S (so.instrument));
+            o->setProperty ("estat", S (so.estat));
+            o->setProperty ("kit", S (so.kit));
+            o->setProperty ("nom", S (so.nom));
+            arrel->setProperty (S (nom), juce::var (o));
+        }
+        carpetaSongCreator().createDirectory();
+        fitxerSonsMusics().replaceWithText (juce::JSON::toString (juce::var (arrel)));
+    }
+    void carregaSonsMusics()
+    {
+        const auto v = juce::JSON::parse (fitxerSonsMusics());
+        if (auto* o = v.getDynamicObject())
+            for (auto& pr : o->getProperties())
+            {
+                mibase::creador::SoPaper so;
+                so.instrument = pr.value["instrument"].toString().toStdString();
+                so.estat = pr.value["estat"].toString().toStdString();
+                so.kit = pr.value["kit"].toString().toStdString();
+                so.nom = pr.value["nom"].toString().toStdString();
+                sonsMusics[pr.name.toString().toStdString()] = so;
+            }
+    }
+    void posaSonsRecordats()
+    {
+        for (auto& e : proposta.extres)
+            if (const auto it = sonsMusics.find (e.nom); it != sonsMusics.end()) e.so = it->second;
+    }
+
     void carregaSons()
     {
+        carregaSonsMusics();
         const auto v = juce::JSON::parse (fitxerSons());
         if (! v.isArray()) return;
         for (int i = 0; i < mibase::creador::numPapers && i < v.size(); ++i)
@@ -701,7 +742,8 @@ private:
         };
         
         juce::PopupMenu m;
-        const int baseGM = 100000, baseSf2 = 200000;
+        // 1.84: lloc per a tants músics com calgui (abans només 4: el piano, les cordes... no podien triar GM ni SoundFont)
+        const int baseGM = 1000000, baseSf2 = 10000000;
         const auto gmActual = [&] (int paper) { return mibase::gm::programa (mibase::creador::soDe (proposta, paper).instrument); };
         for (int p = 0; p < mibase::creador::numMusics (proposta); ++p)
         {
@@ -742,7 +784,7 @@ private:
             int paper = -1;
             mibase::creador::SoPaper so;
             if (r > 0 && r <= (int) accions->size()) { paper = (*accions)[(size_t) r - 1].paper; so = (*accions)[(size_t) r - 1].so; }
-            else if (r >= baseGM && r < baseGM + 4000)
+            else if (r >= baseGM && r < baseSf2)
             {
                 paper = (r - baseGM) / 1000;
                 const int prog = (r - baseGM) % 1000;
@@ -750,7 +792,7 @@ private:
                 so.instrument = mibase::gm::instrument (prog);
                 so.nom = std::string ("GM \xc2\xb7 ") + mibase::gm::nomPrograma (prog);
             }
-            else if (r >= baseSf2 && r < baseSf2 + 40000)
+            else if (r >= baseSf2)
             {
                 paper = (r - baseSf2) / 10000;
                 so.instrument = guitarres::tria ((r - baseSf2) % 10000);
@@ -760,7 +802,11 @@ private:
             }
             if (paper < 0 || paper >= mibase::creador::numMusics (proposta)) return;
             mibase::creador::soDe (proposta, paper) = so;
-            if (paper >= mibase::creador::numPapers) proposta.extres[(size_t) (paper - mibase::creador::numPapers)].perFrase = false;   // ja és d'en Roger
+            if (paper >= mibase::creador::numPapers)   // 1.84: es recorda per a la propera cançó
+            {
+                sonsMusics[proposta.extres[(size_t) (paper - mibase::creador::numPapers)].nom] = so;
+                desaSonsMusics();
+            }
             desaSons();
             actualitzaBotoSons();
             if (onMissatge) onMissatge (S (mibase::creador::nomMusic (proposta, paper)) + ": " + (so.buit() ? "so de prova"_ca : S (so.nom)) + (so.instrument.rfind ("sf2:", 0) == 0 || mibase::gm::programa (so.instrument) >= 0 ? " (el primer cop pot trigar uns segons a carregar)"_ca : juce::String()));
@@ -1091,6 +1137,7 @@ private:
     {
         atura();
         proposta = mibase::creador::proposa (bib, peticio, atzar, proposta.parts.empty() ? nullptr : &proposta);
+        posaSonsRecordats();
         refesFiles();
         actualitzaCadenats();
     }

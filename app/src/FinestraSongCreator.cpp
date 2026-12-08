@@ -1890,12 +1890,19 @@ public:
         btBiblioteca.setMidaText (12.5f);
         btBiblioteca.setTooltip ("Còpies de seguretat, importar la biblioteca d'un altre i exportar estils"_ca);
         btBiblioteca.onClick = [this] { menuBiblioteca(); };
-        btReanalitzaDisc.setTooltip ("Torna a analitzar totes les cançons del disc (es mantenen els estils, les etiquetes, les revisions i les correccions de tempo, tonalitat i parts)"_ca);
+        btReanalitzaDisc.setTooltip ("Torna a analitzar les cançons del disc que encara no has revisat (les revisades es queden com estan; una de sola es pot tornar a analitzar des de la seva fitxa)"_ca);
         btReanalitzaDisc.onClick = [this]
         {
+            // 1.84: les cançons ja revisades no es tornen a analitzar (es podrien perdre les correccions fetes a mà)
+            int n = 0, rev = 0;
             for (auto& c : cancons)
-                if (auto* f = bib.busca (c); f != nullptr && f->origen.empty()) { f->analitzada = false; f->error.clear(); cuaAnalisi (f->fitxer); }
-            missatge = "Es tornen a analitzar "_ca + juce::String ((int) cancons.size()) + " cançons"_ca;
+                if (auto* f = bib.busca (c); f != nullptr && f->origen.empty())
+                {
+                    if (f->revisada && f->analitzada) { ++rev; continue; }
+                    f->analitzada = false; f->error.clear(); cuaAnalisi (f->fitxer); ++n;
+                }
+            missatge = "Es tornen a analitzar "_ca + juce::String (n) + " cançons"_ca
+                     + (rev > 0 ? " (les "_ca + juce::String (rev) + " revisades es queden com estan)"_ca : juce::String());
             fitxa.actualitza();
             llistaCancons.repaint();
             repaint();
@@ -3213,7 +3220,7 @@ private:
     {
         int n = 0;
         for (auto& f : bib.cancons)
-            if (f.meta.grup == grup && f.origen.empty()) { f.analitzada = false; f.error.clear(); cuaAnalisi (f.fitxer); ++n; }
+            if (f.meta.grup == grup && f.origen.empty() && ! (f.revisada && f.analitzada)) { f.analitzada = false; f.error.clear(); cuaAnalisi (f.fitxer); ++n; }   // 1.84: les revisades, no
         desa();
         missatge = "Es tornen a analitzar "_ca + juce::String (n) + " cançons de "_ca + S (grup);
         fitxa.actualitza();
