@@ -490,14 +490,46 @@ namespace mibase::creador
         }
     }
 
+    namespace
+    {
+        /** Una progressió per nom de part (les parts amb el mateix nom fan els mateixos acords), per ordre de paper (primer
+            l'estrofa, després la tornada, el pont, la C i la resta). Les parts amb cadenat es queden els seus acords. */
+        void triaAcordsDeTotes (Proposta& r, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar)
+        {
+            std::vector<std::string> noms;
+            for (auto& pt : r.parts) if (std::find (noms.begin(), noms.end(), pt.nom) == noms.end()) noms.push_back (pt.nom);
+            auto ordre = [] (const std::string& n) { return n == "Estrofa" ? 0 : n == "Tornada" ? 1 : n == "Pont" ? 2 : n == "C" ? 3 : 4; };
+            std::stable_sort (noms.begin(), noms.end(), [&] (const std::string& x, const std::string& y) { return ordre (x) < ordre (y); });
+            for (auto& pt : r.parts) if (! (pt.cadenat && ! pt.graus.empty())) pt.graus.clear();   // es tornen a triar totes
+            for (auto& n : noms)
+            {
+                size_t i = r.parts.size();
+                for (size_t k = 0; k < r.parts.size(); ++k) if (r.parts[k].nom == n) { i = k; break; }
+                if (i == r.parts.size()) continue;
+                std::vector<std::string> g;
+                for (auto& q : r.parts) if (q.nom == n && q.cadenat && ! q.graus.empty()) g = q.graus;
+                if (g.empty()) { dauAcords (r, i, b, p, atzar); g = r.parts[i].graus; }
+                for (auto& q : r.parts) if (q.nom == n) q.graus = g;
+            }
+            reescriuAcords (r);
+        }
+    }
+
     void dauTonalitat (Proposta& r, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar)
     {
+        // 1.91.1: els acords són graus d'un mode (major o menor). Si hi ha parts amb els acords amb cadenat, la tonalitat
+        // nova és del mateix mode; si no, i el mode canvia, els acords es tornen a triar en el mode nou (abans es
+        // quedaven els del mode d'abans: «Mi menor» amb acords de Mi major).
+        bool fixos = false;
+        for (auto& pt : r.parts) fixos = fixos || (pt.cadenat && ! pt.graus.empty());
         const auto w = pesos (b, p);
         std::vector<std::pair<std::pair<int, bool>, double>> v;
         for (size_t i = 0; i < w.size(); ++i)
-            if (w[i] > 0.0) v.push_back ({ { b.cancons[i].to, b.cancons[i].menor }, w[i] });
+            if (w[i] > 0.0 && (! fixos || b.cancons[i].menor == r.menor)) v.push_back ({ { b.cancons[i].to, b.cancons[i].menor }, w[i] });
+        const bool menorAbans = r.menor;
         if (auto* x = triaAmbPes (v, atzar)) { r.to = x->first; r.menor = x->second; }
-        reescriuAcords (r);
+        if (r.menor != menorAbans && ! r.parts.empty()) triaAcordsDeTotes (r, b, p, atzar);
+        else reescriuAcords (r);
     }
 
     void dauEstructura (Proposta& r, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar)
@@ -781,24 +813,8 @@ namespace mibase::creador
         if (! r.cadenatTempo) tornaTempo (r, b, p);
         if (! r.cadenatTon) dauTonalitat (r, b, p, atzar);
         if (! r.cadenatEstructura || r.parts.empty()) dauEstructura (r, b, p, atzar);
-        // una progressió per nom de part (les parts amb el mateix nom fan els mateixos acords). 1.72: per ordre de paper
-        // (primer l'estrofa, després la tornada, el pont, la C i la resta), perquè cada una es triï pensant en les altres
-        std::vector<std::string> noms;
-        for (auto& pt : r.parts) if (std::find (noms.begin(), noms.end(), pt.nom) == noms.end()) noms.push_back (pt.nom);
-        auto ordre = [] (const std::string& n) { return n == "Estrofa" ? 0 : n == "Tornada" ? 1 : n == "Pont" ? 2 : n == "C" ? 3 : 4; };
-        std::stable_sort (noms.begin(), noms.end(), [&] (const std::string& x, const std::string& y) { return ordre (x) < ordre (y); });
-        for (auto& pt : r.parts) if (! (pt.cadenat && ! pt.graus.empty())) pt.graus.clear();   // es tornen a triar totes
-        for (auto& n : noms)
-        {
-            size_t i = r.parts.size();
-            for (size_t k = 0; k < r.parts.size(); ++k) if (r.parts[k].nom == n) { i = k; break; }
-            if (i == r.parts.size()) continue;
-            std::vector<std::string> g;
-            for (auto& q : r.parts) if (q.nom == n && q.cadenat && ! q.graus.empty()) g = q.graus;
-            if (g.empty()) { dauAcords (r, i, b, p, atzar); g = r.parts[i].graus; }
-            for (auto& q : r.parts) if (q.nom == n) q.graus = g;
-        }
-        reescriuAcords (r);
+        // una progressió per nom de part. 1.72: per ordre de paper, perquè cada una es triï pensant en les altres
+        triaAcordsDeTotes (r, b, p, atzar);
         // 1.60: un sol groove per a tota la cançó (amb cadenat, es queda) i la intensitat de cada part
         if (! r.groove.cadenat || ! r.groove.hiHa) dauGroove (r, b, p, atzar);
         if (! r.groove.cadenat) dauBanda (r, p, atzar);   // 1.75: els músics (amb cadenat, es queden)

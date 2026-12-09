@@ -39,7 +39,16 @@ public:
         btAfegeixEtiqueta.onClick = [this] { menuEtiquetes(); };
         btProposa.onClick = [this] { proposaTot(); };
         btDauTon.setTooltip ("Una altra tonalitat"_ca);
-        btDauTon.onClick = [this] { if (! proposta.cadenatTon) { mibase::creador::dauTonalitat (proposta, bib, peticio, atzar); repaint(); } };
+        btDauTon.onClick = [this]
+        {
+            if (proposta.cadenatTon) return;
+            const int s0 = sonant;
+            if (s0 != -2) atura();
+            mibase::creador::dauTonalitat (proposta, bib, peticio, atzar);   // 1.91.1: si canvia el mode, també els acords
+            resized();
+            repaint();
+            if (s0 != -2) escolta (s0);
+        };
         btCadTon.onClick = [this] { proposta.cadenatTon = ! proposta.cadenatTon; actualitzaCadenats(); };
         btCadTempo.onClick = [this] { proposta.cadenatTempo = ! proposta.cadenatTempo; actualitzaCadenats(); };
         btDauEstructura.setTooltip ("Una altra estructura (les parts amb cadenat mantenen els acords)"_ca);

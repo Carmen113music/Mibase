@@ -161,5 +161,47 @@ namespace
             if (veu != nullptr) for (auto& c : veu->clips) notes += (int) c.notes.size();
             comprova (notes > 10, "amb la melodia (" + std::to_string (notes) + " notes)");
         });
+
+        prova ("1.91.1 Creador: el dau de la tonalitat, si canvia de major a menor, canvia també els acords", []
+        {
+            cancons::Biblioteca b;
+            for (int i = 0; i < 20; ++i)
+            {
+                cancons::Fitxa f;
+                f.fitxer = "t" + std::to_string (i) + ".wav"; f.analitzada = true; f.revisada = true; f.bpm = 100;
+                f.to = 4; f.menor = i % 2 == 1;   // Mi major i Mi menor
+                f.seccions.push_back ({});
+                b.cancons.push_back (f);
+            }
+            auto p = creador::interpreta ("Una can\xC3\xA7\xC3\xB3", b);
+            std::mt19937 at (2);
+            auto r = creador::proposa (b, p, at);
+            auto coherent = [] (const creador::Proposta& x)
+            {
+                // en menor, cap acord major a la tònica («I»); en major, cap acord menor a la tònica («i»)
+                for (auto& pt : x.parts)
+                    for (auto& g : pt.graus)
+                        if ((x.menor && g == "I") || (! x.menor && g == "i")) return false;
+                return true;
+            };
+            int canvis = 0;
+            bool tot = coherent (r);
+            for (int k = 0; k < 30; ++k)
+            {
+                const bool abans = r.menor;
+                creador::dauTonalitat (r, b, p, at);
+                canvis += r.menor != abans;
+                tot = tot && coherent (r);
+            }
+            comprova (canvis > 0, "el dau ha canviat de mode alguna vegada");
+            comprova (tot, "els acords sempre són del mode de la tonalitat");
+            // amb una part amb cadenat, el mode no canvia
+            r.parts[0].cadenat = true;
+            if (r.parts[0].graus.empty()) r.parts[0].graus = { r.menor ? "i" : "I", "V" };
+            const bool mode = r.menor;
+            bool igual = true;
+            for (int k = 0; k < 20; ++k) { creador::dauTonalitat (r, b, p, at); igual = igual && r.menor == mode; }
+            comprova (igual, "amb acords amb cadenat, el mode es queda");
+        });
     }
 }
