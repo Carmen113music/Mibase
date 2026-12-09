@@ -151,8 +151,21 @@ PantallaEstudi::PantallaEstudi (const juce::File& f, const Projecte& p, juce::Pr
     posaAnalitzadorMaster ([this] (bool ambPistes, const mibase::diagnosi::Context& ctx) { return analitzaMaster (ambPistes, ctx); });   // 1.00
     posaFaderMaster ({ [this] { return estat.projecte.masterDb; },   // 1.12: el panell del màster avisa si no és a 0 dB
                        [this] { estat.desfes.abans (estat.projecte); estat.projecte.masterDb = 0.0; estat.canviat ("Volum del màster: 0,0 dB"_ca); } });
+    // 1.90: el botó BYPASS de les finestres d'efecte (el mateix que apagar l'insert)
+    {
+        auto busca = [this] (const std::string& id, int& pista, int& k) -> mibase::Insert*
+        {
+            for (int p = -1; p < estat.numPistes(); ++p)
+                if (auto* v = inserts::llista (estat, p))
+                    for (size_t i = 0; i < v->size(); ++i)
+                        if ((*v)[i].id == id) { pista = p; k = (int) i; return &(*v)[i]; }
+            return nullptr;
+        };
+        plugins.insertActiu = [busca] (const std::string& id) { int p = 0, k = 0; auto* x = busca (id, p, k); return x == nullptr || x->actiu; };
+        plugins.commutaInsert = [this, busca] (const std::string& id) { int p = 0, k = 0; if (busca (id, p, k) != nullptr) inserts::commuta (estat, &plugins, p, k); };
+    }
     // 0.78: «Implementa a pistes reals» / «Treu la cadena» des de la finestra del Vocal Studio
-    plugins.onAccioRack = [this] (const std::string& idInsert, int accio) -> int
+    plugins.onAccioRack =[this] (const std::string& idInsert, int accio) -> int
     {
         int pista = -1;
         const mibase::Insert* in = nullptr;
@@ -833,6 +846,13 @@ namespace
         std::vector<std::array<double, 3>> ara;
         for (const auto& x : trams) ara.push_back ({ x.de, x.a, (double) x.mascara });
         if (ara != abans) { cm.publicaAcords (trams); abans = std::move (ara); }
+        // 1.90: el mapa de tempo (el BUMP hi va quadrat, també amb parts que canvien el tempo)
+        std::vector<ContextMusical::TramTempo> tempos;
+        for (const auto& t : ed::mapaTempo (p)) tempos.push_back ({ t.segons, t.tick / (double) mibase::ticksPerNegra, t.tempo });
+        static std::vector<std::array<double, 3>> temposAbans;
+        std::vector<std::array<double, 3>> temposAra;
+        for (const auto& t : tempos) temposAra.push_back ({ t.segons, t.negres, t.tempo });
+        if (temposAra != temposAbans) { cm.publicaTempo (tempos); temposAbans = std::move (temposAra); }
     }
 }
 

@@ -545,18 +545,74 @@ private:
     {
         if (pics.empty()) return;
         const float mig = (float) zOna.getCentreY(), alt = zOna.getHeight() * 0.45f;
-        g.setColour (tema::audio.withAlpha (0.75f));
+        // 1.90: l'ona real. Amb poc zoom, els pics guardats (cada 1/200 s); quan cada píxel és més curt que un pic,
+        // es llegeix el so de debò (mínim i màxim de les mostres de cada píxel) i, si hi ha menys d'una mostra per
+        // píxel, es dibuixa la línia de les mostres. Es pinta com una forma contínua, no amb barres soltes.
+        const int nMostres = audio.getNumSamples();
+        const bool deLesMostres = nMostres > 1 && audio.getNumChannels() >= 2 && pxSeg > picsPerSeg * 0.5;
+        auto mostra = [this] (int i) { return 0.5f * (audio.getSample (0, i) + audio.getSample (1, i)); };
+        if (deLesMostres && fs / pxSeg < 1.5)
+        {
+            // molt de zoom: la línia que passa per les mostres
+            juce::Path p;
+            bool comencat = false;
+            const int i0 = juce::jmax (0, (int) std::floor (tDe (zOna.getX()) * fs) - 1);
+            const int i1 = juce::jmin (nMostres - 1, (int) std::ceil (tDe (zOna.getRight()) * fs) + 1);
+            for (int i = i0; i <= i1; ++i)
+            {
+                const float x = (float) (zOna.getX() + (i / fs - iniciVista) * pxSeg), y = mig - mostra (i) * alt;
+                if (! comencat) { p.startNewSubPath (x, y); comencat = true; }
+                else p.lineTo (x, y);
+            }
+            g.setColour (tema::audio.withAlpha (0.9f));
+            g.strokePath (p, juce::PathStrokeType (1.5f));
+            return;
+        }
+        std::vector<float> dalt, baix;
+        dalt.reserve ((size_t) zOna.getWidth());
+        baix.reserve ((size_t) zOna.getWidth());
+        int xIni = -1;
         for (int x = zOna.getX(); x < zOna.getRight(); ++x)
         {
             const double ta = tDe (x), tb = tDe (x + 1);
-            int a = (int) (ta * picsPerSeg), b = juce::jmax (a + 1, (int) (tb * picsPerSeg));
-            if (b <= 0 || a >= (int) pics.size()) continue;
-            a = juce::jmax (0, a);
-            b = juce::jmin ((int) pics.size(), b);
             float mn = 0.0f, mx = 0.0f;
-            for (int i = a; i < b; ++i) { mn = juce::jmin (mn, pics[(size_t) i].first); mx = juce::jmax (mx, pics[(size_t) i].second); }
-            g.drawVerticalLine (x, mig - mx * alt, mig - mn * alt + 1.0f);
+            bool hi = false;
+            if (deLesMostres)
+            {
+                int a = (int) std::floor (ta * fs), b = juce::jmax (a + 1, (int) std::ceil (tb * fs));
+                if (b > 0 && a < nMostres)
+                {
+                    a = juce::jmax (0, a);
+                    b = juce::jmin (nMostres, b);
+                    mn = mx = mostra (a);
+                    for (int i = a + 1; i < b; ++i) { const float v = mostra (i); mn = juce::jmin (mn, v); mx = juce::jmax (mx, v); }
+                    hi = true;
+                }
+            }
+            else
+            {
+                int a = (int) (ta * picsPerSeg), b = juce::jmax (a + 1, (int) (tb * picsPerSeg));
+                if (b > 0 && a < (int) pics.size())
+                {
+                    a = juce::jmax (0, a);
+                    b = juce::jmin ((int) pics.size(), b);
+                    for (int i = a; i < b; ++i) { mn = juce::jmin (mn, pics[(size_t) i].first); mx = juce::jmax (mx, pics[(size_t) i].second); }
+                    hi = true;
+                }
+            }
+            if (! hi) { if (xIni >= 0) break; continue; }
+            if (xIni < 0) xIni = x;
+            dalt.push_back (mig - mx * alt);
+            baix.push_back (mig - mn * alt + 1.0f);
         }
+        if (xIni < 0 || dalt.empty()) return;
+        juce::Path p;
+        p.startNewSubPath ((float) xIni, dalt[0]);
+        for (size_t i = 1; i < dalt.size(); ++i) p.lineTo ((float) xIni + (float) i, dalt[i]);
+        for (size_t i = baix.size(); i-- > 0;) p.lineTo ((float) xIni + (float) i, baix[i]);
+        p.closeSubPath();
+        g.setColour (tema::audio.withAlpha (0.75f));
+        g.fillPath (p);
     }
 
     // ---- vista -------------------------------------------------------------------------------------------------------
@@ -571,7 +627,7 @@ private:
     {
         const double t = tDe (x);
         const double minim = zOna.getWidth() / juce::jmax (1.0, durada());
-        pxSeg = juce::jlimit (minim, 2000.0, pxSeg * f);
+        pxSeg = juce::jlimit (minim, 40000.0, pxSeg * f);   // 1.90: fins a veure les mostres (abans, 2000)
         iniciVista = juce::jlimit (0.0, juce::jmax (0.0, durada() - zOna.getWidth() / pxSeg), t - (x - zOna.getX()) / pxSeg);
         repaint();
     }

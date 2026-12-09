@@ -6,6 +6,7 @@
 #include "FinestraSaturacio.h"
 #include "FinestraDrive.h"
 #include "FinestraEvolve.h"
+#include "FinestraBump.h"
 #include "FinestraGuitarRack.h"
 #include "FinestraLimitador.h"
 #include "FinestraVocalStudio.h"
@@ -191,8 +192,9 @@ namespace
             juce::AudioProcessorEditor* ed = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
             if (ed == nullptr) ed = new juce::GenericAudioProcessorEditor (p);
             const bool redim = ed->isResizable();
-            if (lateral != nullptr) setContentOwned (new AmbLateral (ed, std::move (lateral)), true);
-            else setContentOwned (ed, true);
+            // 1.90: amb la franja de BYPASS a dalt
+            if (lateral != nullptr) setContentOwned (ambBypass (new AmbLateral (ed, std::move (lateral))), true);
+            else setContentOwned (ambBypass (ed), true);
             setResizable (redim, false);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
@@ -418,6 +420,13 @@ void GestorPlugins::neteja (const mibase::Projecte& p)
     }
 }
 
+void GestorPlugins::connectaBypass (juce::DocumentWindow& w, const std::string& clau)
+{
+    if (auto* b = dynamic_cast<AmbBypass*> (w.getContentComponent()))
+        b->connecta ([this, clau] { return insertActiu ? insertActiu (clau) : true; },
+                     [this, clau] { if (commutaInsert) commutaInsert (clau); });
+}
+
 void GestorPlugins::obreFinestra (const std::string& clau, const juce::String& titol, std::function<std::unique_ptr<juce::Component>()> lateral)
 {
     if (auto f = finestres.find (clau); f != finestres.end())
@@ -445,19 +454,22 @@ void GestorPlugins::obreFinestra (const std::string& clau, const juce::String& t
             finestres[clau] = creaFinestraTune (tu, titol, [this, clau] { finestres.erase (clau); });
         else if (auto evo = std::dynamic_pointer_cast<mibase::evolve::Evolve> (r->second))   // 1.13
             finestres[clau] = creaFinestraEvolve (evo, titol, [this, clau] { finestres.erase (clau); });
+        else if (auto bmp = std::dynamic_pointer_cast<mibase::bump::Bump> (r->second))   // 1.90
+            finestres[clau] = creaFinestraBump (bmp, titol, [this, clau] { finestres.erase (clau); });
         else if (auto gtr = std::dynamic_pointer_cast<mibase::guitarrack::GuitarRack> (r->second))   // 1.5
             finestres[clau] = creaFinestraGuitarRack (gtr, titol, [this, clau] { finestres.erase (clau); });
         else if (auto rk = std::dynamic_pointer_cast<mibase::rack::Rack> (r->second))   // 0.70
             finestres[clau] = creaFinestraVocalStudio (rk, titol, [this, clau] { finestres.erase (clau); },
                                                        rk->esMaster() ? std::function<int (int)>()   // 0.94: el màster no té «A pistes reals» ni solo
                                                                       : std::function<int (int)> ([this, clau] (int a) { return onAccioRack ? onAccioRack (clau, a) : 0; }));
-        if (auto f = finestres.find (clau); f != finestres.end() && f->second != nullptr) quedaSobreMibase (*f->second);   // 0.70
+        if (auto f = finestres.find (clau); f != finestres.end() && f->second != nullptr) { quedaSobreMibase (*f->second); connectaBypass (*f->second, clau); }   // 0.70
         return;
     }
     auto* a = viu (clau);
     if (a == nullptr) return;
     finestres[clau] = std::make_unique<FinestraPlugin> (titol, a->instancia(), [this, clau] { finestres.erase (clau); }, lateral ? lateral() : nullptr);
     quedaSobreMibase (*finestres[clau]);   // 0.70: no s'amaga darrere de Mibase en clicar-hi
+    if (clau.rfind ("inst:", 0) != 0) connectaBypass (*finestres[clau], clau);   // 1.90 (els instruments no en tenen)
 }
 
 std::shared_ptr<mibase::EfecteIntern> GestorPlugins::creaIntern (const mibase::Insert& x)
@@ -474,6 +486,12 @@ std::shared_ptr<mibase::EfecteIntern> GestorPlugins::creaIntern (const mibase::I
         auto gtr = std::make_shared<mibase::guitarrack::GuitarRack>();
         gtr->posaTempo (&RellotgePlugins::global().tempo);
         r = gtr;
+    }
+    else if (x.plugin == mibase::bump::idPlugin)   // 1.90: BUMP (el tempo, abans de l'estat)
+    {
+        auto bmp = std::make_shared<mibase::bump::Bump>();
+        bmp->posaTempo (&RellotgePlugins::global().tempo);
+        r = bmp;
     }
     else if (x.plugin == mibase::evolve::idPlugin)   // 1.13: EVOLVE (el tempo, abans de l'estat)
     {
@@ -641,6 +659,17 @@ juce::String GestorPlugins::informe (const mibase::Projecte& p) const
             for (int i = 0; i < d->numPedals(); ++i)
                 t << " " << juce::String::fromUTF8 (d->pedal (i)->model().nom.c_str()) << (d->pedal (i)->on.load() ? "" : " (apagat)"_ca) << (d->pedal (i)->loop.load() ? " [loop]" : "");
             t << "\n";
+            return;
+        }
+        if (x.plugin == mibase::bump::idPlugin)   // 1.90
+        {
+            auto r = reverbs.find (x.id);
+            auto* d = r != reverbs.end() ? dynamic_cast<mibase::bump::Bump*> (r->second.get()) : nullptr;
+            if (d == nullptr) { t << "intern (BUMP), encara no creat\n"_ca; return; }
+            t << "intern (BUMP) · cicle "_ca << mibase::bump::nomDivisio ((int) d->valor (mibase::bump::Div)) << " · "
+              << (int) d->corba().punts.size() << " punts · màx "_ca << juce::String (d->valor (mibase::bump::Maxim), 1) << " dB · mín "_ca
+              << juce::String::fromUTF8 (mibase::bump::textValor (mibase::bump::Minim, d->valor (mibase::bump::Minim)).c_str())
+              << " · quantitat "_ca << juce::String (d->valor (mibase::bump::Quantitat), 0) << " %\n";
             return;
         }
         if (x.plugin == mibase::evolve::idPlugin)   // 1.13

@@ -53,6 +53,7 @@ namespace inserts
                                    : x.plugin == mibase::drive::idPlugin ? "Drive · "_ca
                                    : x.plugin == mibase::guitarrack::idPlugin ? "Guitar Rack · "_ca   // 1.5
                                    : x.plugin == mibase::evolve::idPlugin ? "EVOLVE · "_ca   // 1.13
+                                   : x.plugin == mibase::bump::idPlugin ? "BUMP · "_ca   // 1.90
                                    : x.plugin == mibase::tune::idPlugin ? "Tune · "_ca   // 0.80
                                    : x.plugin == mibase::limitador::idPlugin ? "Limitador · "_ca
                                    : x.plugin == mibase::rack::idPlugin ? "Vocal Studio · "_ca
@@ -364,6 +365,49 @@ namespace inserts
         estat.avisa();
     }
 
+    /** 1.90: els últims efectes triats (Documents\\Mibase\\efectes-recents.txt): «i:N» (intern, el número del menú) o «v:id» (VST3). */
+    inline juce::File fitxerEfectesRecents()
+    {
+        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Mibase").getChildFile ("efectes-recents.txt");
+    }
+    inline juce::StringArray& efectesRecents()
+    {
+        static juce::StringArray a;
+        static bool llegit = false;
+        if (! llegit) { llegit = true; a.addLines (fitxerEfectesRecents().loadFileAsString()); a.removeEmptyStrings(); }
+        return a;
+    }
+    inline void recordaEfecte (const juce::String& clau)
+    {
+        auto& a = efectesRecents();
+        a.removeString (clau);
+        a.insert (0, clau);
+        while (a.size() > 8) a.remove (a.size() - 1);
+        fitxerEfectesRecents().getParentDirectory().createDirectory();
+        fitxerEfectesRecents().replaceWithText (a.joinIntoString ("\n"));
+    }
+    inline juce::String nomCurtIntern (int r)
+    {
+        switch (r)
+        {
+            case 1: return "Vocal Editor";
+            case 3: return "Reverb";
+            case 4: return "Dinàmica"_ca;
+            case 5: return "EQ Pro";
+            case 6: return "Delay";
+            case 7: return "Decapitor";
+            case 8: return "Drive";
+            case 9: return "Limitador";
+            case 10: return "Vocal Studio";
+            case 11: return "Tune";
+            case 12: return "Mastering Studio";
+            case 13: return "Guitar Rack";
+            case 14: return "EVOLVE";
+            case 15: return "BUMP";
+            default: return {};
+        }
+    }
+
     /** Tria un plugin d'efecte per posar-lo a l'insert k (si k és el primer buit, se n'afegeix un). */
     inline void tria (EstatEstudi& estat, GestorPlugins* plugins, int pista, int k, juce::Component* on)
     {
@@ -386,36 +430,71 @@ namespace inserts
             m.addItem (20, "Enganxa "_ca + titol (*estat.efecteCopiat) + " (amb els mateixos ajustos)"_ca);
             m.addSeparator();
         }
-        // 0.22: el Vocal Editor (intern), només a les pistes d'àudio i un per pista.
-        if (auto* t = estat.pista (pista); t != nullptr && ! mibase::esMidi (*t))
+        // 1.90: el menú per categories (Efectes, Racks, Màster i VST3) i, a dalt, els últims fets servir.
+        // Els números dels efectes interns no canvien: 1 Vocal Editor, 3-14 com abans, 15 BUMP.
+        const bool pistaAudio = [&] { auto* t = estat.pista (pista); return t != nullptr && ! mibase::esMidi (*t); }();
+        bool jaHiHaVeu = false;
+        for (int i = 0; i < (int) v->size(); ++i) if (i != k && mibase::esInsertVeu ((*v)[(size_t) i])) jaHiHaVeu = true;
+        auto recents = std::make_shared<std::vector<int>>();   // l'ítem de cada recent (intern o 1000 + VST3)
         {
-            bool jaHiEs = false;
-            for (int i = 0; i < (int) v->size(); ++i) if (i != k && mibase::esInsertVeu ((*v)[(size_t) i])) jaHiEs = true;
-            m.addItem (1, "Vocal Editor (Mibase): afina i edita la veu"_ca, ! jaHiEs);
-            m.addSeparator();
+            bool capcalera = false;
+            for (const auto& c : efectesRecents())
+            {
+                int r = 0;
+                juce::String nom;
+                if (c.startsWith ("i:")) { r = c.substring (2).getIntValue(); nom = nomCurtIntern (r); if (r == 1 && (! pistaAudio || jaHiHaVeu)) r = 0; }
+                else if (c.startsWith ("v:"))
+                    for (int i = 0; i < tipus->size(); ++i)
+                        if ((*tipus)[i].createIdentifierString() == c.substring (2)) { r = 1000 + i; nom = (*tipus)[i].name + " (VST3)"; }
+                if (r <= 0 || nom.isEmpty()) continue;
+                if (! capcalera) { m.addSectionHeader ("Últims fets servir"_ca); capcalera = true; }
+                recents->push_back (r);
+                m.addItem (2000 + (int) recents->size() - 1, nom);
+                if (recents->size() >= 5) break;
+            }
+            if (capcalera) m.addSeparator();
         }
-        // 0.55: la Reverb de Mibase (interna), a qualsevol pista, bus o al màster.
-        m.addItem (3, "Reverb (Mibase): espais, plates, convolució, shimmer…"_ca);
-        m.addItem (4, "Dinàmica (Mibase): compressor, gate, expander, de-esser"_ca);
-        m.addItem (5, "EQ Pro (Mibase): equalitzador de fins a 24 bandes"_ca);
-        m.addItem (6, "Delay (Mibase): ecos de cinta, analògics, ping-pong…"_ca);
-        m.addItem (7, "Decapitor (Mibase): saturació de cinta, consola, vàlvules o suau (per a la mescla)"_ca);
-        m.addItem (13, "Guitar Rack (Mibase): amplis, pantalles, micròfons i pedals de guitarra"_ca);   // 1.5
-        m.addItem (14, "EVOLVE (Mibase): un sol pom que transforma el so (distorsió, filtre, bombeig, shimmer)"_ca);   // 1.13
-        // 1.7: el Drive sol ja no surt al menú (el substitueix el Guitar Rack); els projectes que el tenen continuen sonant
-        m.addItem (9, "Limitador (Mibase): per al màster i els busos, amb LUFS"_ca);
-        m.addItem (10, "Vocal Studio (Mibase): rack de veu amb mòduls, 8 macros i presets"_ca);   // 0.70
-        m.addItem (11, "Tune (Mibase): afinació de la veu a l'escala"_ca);   // 0.80
-        m.addItem (12, "Mastering Studio (Mibase): rack de màster amb loudness, A/B igualat, 8 macros i presets"_ca);   // 0.94
-        m.addSeparator();
+        auto efectes_ = [&]
+        {
+            m.addSectionHeader ("Efectes"_ca);
+            m.addItem (15, "BUMP: bombeig, trèmolo, gate i autopan amb una corba, al tempo"_ca);   // 1.90
+            m.addItem (7, "Decapitor: saturació de cinta, consola, vàlvules o suau (per a la mescla)"_ca);
+            m.addItem (6, "Delay: ecos de cinta, analògics, ping-pong…"_ca);
+            m.addItem (4, "Dinàmica: compressor, gate, expander, de-esser"_ca);
+            m.addItem (5, "EQ Pro: equalitzador de fins a 24 bandes"_ca);
+            m.addItem (14, "EVOLVE: un sol pom que transforma el so (distorsió, filtre, bombeig, shimmer)"_ca);   // 1.13
+            m.addItem (3, "Reverb: espais, plates, convolució, shimmer…"_ca);
+            m.addItem (11, "Tune: afinació de la veu a l'escala"_ca);   // 0.80
+            // 0.22: el Vocal Editor, només a les pistes d'àudio i un per pista
+            if (pistaAudio) m.addItem (1, "Vocal Editor: afina i edita la veu"_ca, ! jaHiHaVeu);
+            // 1.7: el Drive sol ja no surt al menú (el substitueix el Guitar Rack); els projectes que el tenen continuen sonant
+        };
+        auto racks_ = [&]
+        {
+            m.addSectionHeader ("Racks"_ca);
+            m.addItem (13, "Guitar Rack: amplis, pantalles, micròfons i pedals de guitarra"_ca);   // 1.5
+            m.addItem (10, "Vocal Studio: rack de veu amb mòduls, 8 macros i presets"_ca);   // 0.70
+        };
+        auto master_ = [&]
+        {
+            m.addSectionHeader ("Màster"_ca);
+            m.addItem (9, "Limitador: per al màster i els busos, amb LUFS"_ca);
+            m.addItem (12, "Mastering Studio: rack de màster amb loudness, A/B igualat, 8 macros i presets"_ca);   // 0.94
+        };
+        if (pista < 0) { master_(); efectes_(); racks_(); }   // al màster, el que és de màster primer
+        else { efectes_(); racks_(); master_(); }
+        m.addSectionHeader ("VST3"_ca);
         for (juce::PopupMenu::MenuItemIterator it (efectes); it.next();)
         {
             auto& i = it.getItem();
             if (i.subMenu != nullptr) m.addSubMenu (i.text, *i.subMenu);
             else m.addItem (i.itemID, i.text, i.isEnabled);
         }
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (on), [&estat, plugins, pista, k, nou, tipus] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (on), [&estat, plugins, pista, k, nou, tipus, recents] (int r)
         {
+            if (r >= 2000 && r - 2000 < (int) recents->size()) r = (*recents)[(size_t) (r - 2000)];   // 1.90: un dels últims
+            if (r == 1 || (r >= 3 && r <= 15)) recordaEfecte ("i:"_ca + juce::String (r));
+            else if (r >= 1000 && r - 1000 < tipus->size()) recordaEfecte ("v:"_ca + (*tipus)[r - 1000].createIdentifierString());
             if (r == 2) { treu (estat, plugins, pista, k); return; }
             if (r == 20) { enganxa (estat, plugins, pista, k); return; }   // 1.29
             if (r == 1)
@@ -432,23 +511,20 @@ namespace inserts
                 juce::MessageManager::callAsync ([pista] { if (obreVeu()) obreVeu() (pista); });
                 return;
             }
-            if (r >= 3 && r <= 14)
+            if (r >= 3 && r <= 15)
             {
                 std::string id;
                 canvia (estat, plugins, pista, [&] (std::vector<mibase::Insert>& l)
                 {
                     mibase::Insert x;
                     x.id = id = "i" + std::to_string (++estat.projecte.comptador);
-                    static const char* const ids[] = { mibase::reverb::idPlugin, mibase::dinamica::idPlugin, mibase::eq::idPlugin, mibase::delay::idPlugin, mibase::saturacio::idPlugin, mibase::drive::idPlugin, mibase::limitador::idPlugin, mibase::rack::idPlugin, mibase::tune::idPlugin, mibase::rack::idPluginMaster, mibase::guitarrack::idPlugin, mibase::evolve::idPlugin };
-                    static const char* const noms[] = { mibase::reverb::nomPlugin, mibase::dinamica::nomPlugin, mibase::eq::nomPlugin, mibase::delay::nomPlugin, mibase::saturacio::nomPlugin, mibase::drive::nomPlugin, mibase::limitador::nomPlugin, mibase::rack::nomPlugin, mibase::tune::nomPlugin, mibase::rack::nomPluginMaster, mibase::guitarrack::nomPlugin, mibase::evolve::nomPlugin };
+                    static const char* const ids[] = { mibase::reverb::idPlugin, mibase::dinamica::idPlugin, mibase::eq::idPlugin, mibase::delay::idPlugin, mibase::saturacio::idPlugin, mibase::drive::idPlugin, mibase::limitador::idPlugin, mibase::rack::idPlugin, mibase::tune::idPlugin, mibase::rack::idPluginMaster, mibase::guitarrack::idPlugin, mibase::evolve::idPlugin, mibase::bump::idPlugin };
+                    static const char* const noms[] = { mibase::reverb::nomPlugin, mibase::dinamica::nomPlugin, mibase::eq::nomPlugin, mibase::delay::nomPlugin, mibase::saturacio::nomPlugin, mibase::drive::nomPlugin, mibase::limitador::nomPlugin, mibase::rack::nomPlugin, mibase::tune::nomPlugin, mibase::rack::nomPluginMaster, mibase::guitarrack::nomPlugin, mibase::evolve::nomPlugin, mibase::bump::nomPlugin };
                     x.plugin = ids[r - 3];
                     x.nom = noms[r - 3];
                     if (nou || k >= (int) l.size()) l.push_back (x);
                     else l[(size_t) k] = x;
-                }, "Efecte: "_ca + juce::String::fromUTF8 (r == 3 ? mibase::reverb::nomPlugin : r == 4 ? mibase::dinamica::nomPlugin : r == 5 ? mibase::eq::nomPlugin
-                                                     : r == 6 ? mibase::delay::nomPlugin : r == 7 ? mibase::saturacio::nomPlugin : r == 8 ? mibase::drive::nomPlugin
-                                                     : r == 9 ? mibase::limitador::nomPlugin : r == 10 ? mibase::rack::nomPlugin : r == 11 ? mibase::tune::nomPlugin
-                                                     : r == 13 ? mibase::guitarrack::nomPlugin : r == 14 ? mibase::evolve::nomPlugin : mibase::rack::nomPluginMaster));
+                }, "Efecte: "_ca + nomCurtIntern (r));
                 juce::MessageManager::callAsync ([&estat, plugins, pista, id]
                 {
                     if (auto* l = llista (estat, pista))

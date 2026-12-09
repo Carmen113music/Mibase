@@ -1,4 +1,5 @@
 #include "FinestraEq.h"
+#include "BarraBypass.h"
 
 #include "Controls.h"
 #include "Dibuix.h"
@@ -1878,7 +1879,7 @@ namespace
               tancar (std::move (enTancar))
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new PanellEq (std::move (e)), true);
+            setContentOwned (ambBypass (new PanellEq (std::move (e))), true);   // 1.90: franja de bypass
             setResizable (true, true);
             setResizeLimits (780, 470, 2400, 1500);
             centreWithSize (getWidth(), getHeight());

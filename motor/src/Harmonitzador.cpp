@@ -78,6 +78,28 @@ namespace mibase
         nTrams[nou].store (n, std::memory_order_release);
         actiu.store (nou, std::memory_order_release);
     }
+    void ContextMusical::publicaTempo (const std::vector<TramTempo>& t) noexcept
+    {
+        const int nou = 1 - tempoActiu.load (std::memory_order_acquire);
+        const int n = (int) std::min<size_t> (t.size(), (size_t) maxTramsTempo);
+        for (int i = 0; i < n; ++i) tempos[nou][i] = t[(size_t) i];
+        nTempos[nou].store (n, std::memory_order_release);
+        tempoActiu.store (nou, std::memory_order_release);
+    }
+    bool ContextMusical::tempoA (double s, TramTempo& sortida) const noexcept
+    {
+        for (int intent = 0; intent < 3; ++intent)
+        {
+            const int k = tempoActiu.load (std::memory_order_acquire);
+            const int n = nTempos[k].load (std::memory_order_acquire);
+            if (n <= 0) return false;
+            int a = 0, b = n;   // el darrer tram amb segons <= s
+            while (a < b) { const int m = (a + b) / 2; if (tempos[k][m].segons <= s) a = m + 1; else b = m; }
+            const TramTempo t = tempos[k][a > 0 ? a - 1 : 0];
+            if (tempoActiu.load (std::memory_order_acquire) == k) { sortida = t; return true; }
+        }
+        return false;
+    }
     bool ContextMusical::acordA (double t, Tram& sortida) const noexcept
     {
         for (int intent = 0; intent < 3; ++intent)

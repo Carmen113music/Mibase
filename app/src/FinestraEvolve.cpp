@@ -1,4 +1,5 @@
 #include "FinestraEvolve.h"
+#include "BarraBypass.h"
 
 #include "Controls.h"
 #include "DialegText.h"
@@ -1528,7 +1529,7 @@ namespace
               tancar (std::move (enTancar))
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new PanellEvolve (std::move (e)), true);
+            setContentOwned (ambBypass (new PanellEvolve (std::move (e))), true);   // 1.90: franja de bypass
             setResizable (true, true);
             setResizeLimits (900, 560, 1700, 1200);
             centreWithSize (getWidth(), getHeight());

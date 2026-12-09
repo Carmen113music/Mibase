@@ -1,4 +1,5 @@
 #include "FinestraDrive.h"
+#include "BarraBypass.h"
 
 #include "Controls.h"
 #include "DialegText.h"
@@ -328,7 +329,7 @@ namespace
               tancar (std::move (enTancar))
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new PanellDrive (std::move (d)), true);
+            setContentOwned (ambBypass (new PanellDrive (std::move (d))), true);   // 1.90: franja de bypass
             setResizable (true, true);
             setResizeLimits (640, 440, 1400, 1000);
             centreWithSize (getWidth(), getHeight());

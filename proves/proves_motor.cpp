@@ -35,6 +35,7 @@
 #include "mibase/SeguimentCapcal.h"
 #include "mibase/Reverb.h"
 #include "mibase/Equalitzador.h"
+#include "mibase/Bump.h"
 
 #include <algorithm>
 #include <map>
@@ -273,6 +274,7 @@ namespace
 #include "proves_186.inc"
 #include "proves_187.inc"
 #include "proves_188.inc"
+#include "proves_190.inc"
 #include "proves_155.inc"
 
 int main()
@@ -2559,6 +2561,7 @@ int main()
     proves187();
     proves188();
     proves189();
+    proves190();
     proves155();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);

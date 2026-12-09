@@ -43,7 +43,19 @@ namespace mibase
         /** Qualsevol fil: l'acord que sona al temps «t» (fals si no n'hi ha cap). */
         bool acordA (double t, Tram& sortida) const noexcept;
 
+        // ---- 1.90: mapa de tempo (per als efectes que van al tempo, com el BUMP) ----
+        /** Un tram de tempo: comença a «segons», on la cançó porta «negres» temps, i va a «tempo» temps per minut. */
+        struct TramTempo { double segons = 0.0, negres = 0.0, tempo = 120.0; };
+        static constexpr int maxTramsTempo = 256;
+        /** Fil de la interfície. Els trams han d'anar ordenats per «segons» (el primer, a 0). */
+        void publicaTempo (const std::vector<TramTempo>& t) noexcept;
+        /** Qualsevol fil: el tram de tempo que sona a «s» (fals si no se n'ha publicat cap). */
+        bool tempoA (double s, TramTempo& sortida) const noexcept;
+
     private:
+        TramTempo tempos[2][maxTramsTempo];
+        std::atomic<int> nTempos[2] { 0, 0 };
+        std::atomic<int> tempoActiu { 0 };
         std::array<std::atomic<std::uint32_t>, 4> bits {};
         Tram trams[2][maxTrams];
         std::atomic<int> nTrams[2] { 0, 0 };

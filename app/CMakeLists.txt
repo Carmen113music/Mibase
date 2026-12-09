@@ -24,6 +24,7 @@ target_sources(Mibase PRIVATE
     src/FinestraSaturacio.cpp
     src/FinestraDrive.cpp
     src/FinestraEvolve.cpp
+    src/FinestraBump.cpp
     src/FinestraGuitarRack.cpp
     src/FinestraSubBass.cpp
     src/FinestraFont.cpp

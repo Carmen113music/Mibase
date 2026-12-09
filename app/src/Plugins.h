@@ -13,6 +13,7 @@
 #include <mibase/Saturacio.h>
 #include <mibase/Drive.h>
 #include <mibase/Evolve.h>
+#include <mibase/Bump.h>
 #include <mibase/GuitarRack.h>
 #include <mibase/Limitador.h>
 #include <mibase/Rack.h>
@@ -41,6 +42,8 @@ struct RellotgePlugins : public juce::AudioPlayHead
 
 /** 0.20: una finestra d'instrument amb un panell enganxat a la dreta (l'escala del teclat). El contingut principal
     (l'editor del plugin o el panell del sinte intern) mana l'alçada; si canvia de mida, tot s'hi adapta. */
+#include "BarraBypass.h"
+
 class AmbLateral : public juce::Component, private juce::ComponentListener
 {
 public:
@@ -169,6 +172,9 @@ public:
     void obreIntern (const mibase::Insert& x, const juce::String& titol);
     /** 0.78: «Implementa a pistes reals» des de la finestra del Vocal Studio (id de l'insert; 0 = quants busos, 1 = implementa, 2 = treu). */
     std::function<int (const std::string& idInsert, int accio)> onAccioRack;
+    /** 1.90: el botó BYPASS de les finestres: si l'insert (id) sona, i encén / apaga l'insert. Els posa PantallaEstudi. */
+    std::function<bool (const std::string& idInsert)> insertActiu;
+    std::function<void (const std::string& idInsert)> commutaInsert;
     /** 0.78: després de desfer/refer, els Vocal Studio vius agafen els ajustos del projecte (si han canviat). */
     void restauraRacks (const mibase::Projecte& p);
     /** 1.25: l'EQ Pro, la Dinàmica i l'Estèreo vius prenen els ajustos del projecte (en recuperar una versió de mescla). */
@@ -177,7 +183,7 @@ public:
                                                                   || plugin == mibase::delay::idPlugin || plugin == mibase::saturacio::idPlugin
                                                                   || plugin == mibase::drive::idPlugin || plugin == mibase::tune::idPlugin
                                                                   || plugin == mibase::limitador::idPlugin || plugin == mibase::guitarrack::idPlugin
-                                                                  || plugin == mibase::evolve::idPlugin
+                                                                  || plugin == mibase::evolve::idPlugin || plugin == mibase::bump::idPlugin
                                                                   || mibase::rack::esRack (plugin); }
     /** 0.56: els paràmetres d'un insert (clau = id) o d'un instrument VST3 («inst:» + id de pista). Si l'insert és intern i
         encara no és viu, el crea (sense sonar). nullptr si no n'hi ha. */
@@ -202,6 +208,7 @@ public:
     double latenciaMs (const std::string& idInsert) const { return latencia (idInsert) * 1000.0 / (ultimFs > 1000.0 ? ultimFs : 48000.0); }
 
 private:
+    void connectaBypass (juce::DocumentWindow& w, const std::string& clau);   // 1.90
     std::shared_ptr<AdaptadorPlugin> crea (const std::string& id, const std::string& estat, double fs, int maxBloc, bool foraTempsReal = false);
     AdaptadorPlugin* viu (const std::string& clau);
 
