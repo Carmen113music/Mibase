@@ -1245,29 +1245,48 @@ private:
         const int gen = ++generacio;
         actualitzaPlay();
         if (onMissatge) onMissatge ("Preparant el so..."_ca);
-        juce::Thread::launch ([sp = juce::Component::SafePointer<PanellCrear> (this), copia = proposta, part, gen]
+        // 1.91.2: comença a sonar quan hi ha un segon i mig preparat; la resta es fa mentre sona (els instruments, alhora)
+        auto cancela = std::make_shared<std::atomic<bool>> (false);
+        cancelaSo = cancela;
+        juce::Thread::launch ([sp = juce::Component::SafePointer<PanellCrear> (this), copia = proposta, part, gen, cancela]
         {
-            std::shared_ptr<const mibase::bateria::Mostra> m = mibase::creador::sonaProposta (copia, part, 44100.0, creaInstrument (totsElsSons (copia)));
-            juce::MessageManager::callAsync ([sp, m, part, gen, nom = part >= 0 && part < (int) copia.parts.size() ? copia.parts[(size_t) part].nom : std::string()]
+            const auto nom = part >= 0 && part < (int) copia.parts.size() ? copia.parts[(size_t) part].nom : std::string();
+            mibase::creador::sonaPropostaViva (copia, part, 44100.0, creaInstrument (totsElsSons (copia)),
+                [sp, part, gen, nom] (std::shared_ptr<mibase::bateria::Mostra> m)
             {
-                if (sp == nullptr || sp->generacio != gen || sp->sonant != part) return;
-                if (m == nullptr || ! sp->onEscolta) { sp->atura(); return; }
-                sp->onEscolta (m);
-                sp->fins = juce::Time::getMillisecondCounter() + (juce::uint32) (1000.0 * (double) m->L.size() / m->fs);
-                sp->startTimer (200);
-                if (sp->onMissatge) sp->onMissatge (part < 0 ? "Escoltant la proposta (torna a clicar per aturar-la)"_ca : "Escoltant: "_ca + S (nom));
-            });
+                juce::MessageManager::callAsync ([sp, m, part, gen, nom]
+                {
+                    if (sp == nullptr || sp->generacio != gen || sp->sonant != part) return;
+                    if (m == nullptr || ! sp->onEscolta) { sp->atura(); return; }
+                    sp->onEscolta (m);
+                    sp->soActual = m;
+                    // si en algun moment el so no ha arribat a temps, s'espera: per això, una mica de marge al final
+                    sp->fins = juce::Time::getMillisecondCounter() + (juce::uint32) (1000.0 * (double) m->L.size() / m->fs) + 1500;
+                    sp->startTimer (200);
+                    if (sp->onMissatge) sp->onMissatge (part < 0 ? "Escoltant la proposta (torna a clicar per aturar-la)"_ca : "Escoltant: "_ca + S (nom));
+                });
+            }, cancela.get());
         });
     }
+    std::shared_ptr<std::atomic<bool>> cancelaSo;   // 1.91.2: per aturar el so que s'està fent
     void atura()
     {
+        if (cancelaSo) cancelaSo->store (true);
         ++generacio;
         if (sonant != -2 && onEscolta) onEscolta (nullptr);
         sonant = -2;
         stopTimer();
         actualitzaPlay();
     }
-    void timerCallback() override { if (fins != 0 && juce::Time::getMillisecondCounter() > fins) atura(); }
+    std::weak_ptr<mibase::bateria::Mostra> soActual;   // 1.91.2
+    void timerCallback() override
+    {
+        // mentre el so encara es fa, el final no pot arribar abans que el tros que falta (el reproductor l'espera)
+        if (auto m = soActual.lock(); m != nullptr && m->preparat != nullptr)
+            if (const size_t fet = m->preparat->load(); fet < m->L.size())
+                fins = juce::jmax (fins, juce::Time::getMillisecondCounter() + 1500 + (juce::uint32) (1000.0 * (double) (m->L.size() - fet) / m->fs));
+        if (fins != 0 && juce::Time::getMillisecondCounter() > fins) atura();
+    }
     void actualitzaPlay()
     {
         btEscolta.setIcona (sonant == -1 ? dibuix::Icona::Atura : dibuix::Icona::Play);

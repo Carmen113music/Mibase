@@ -11,6 +11,7 @@
 #include "mibase/Instrument.h"
 #include "mibase/Projecte.h"
 #include <functional>
+#include <atomic>
 #include <array>
 #include <memory>
 
@@ -299,6 +300,13 @@ namespace mibase::creador
     /** 1.57: la proposta sonant (bateria, baix i acords), estèreo a «fs». «part» = -1: tota la cançó; si no, només aquesta.
         1.77: amb «crea», els instruments que tenen so triat sonen amb el seu instrument de debò. */
     std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs, const CreaInstrument& crea = {});
+    /** 1.91.2: la proposta sonant mentre es prepara. Els instruments de debò es fan alhora (en «fils» fils; 0 = segons
+        l'ordinador) i a trossos; quan hi ha «segonsAbans» de so preparat (o ja és tot), crida «llest» amb la mostra, que
+        es continua omplint: Mostra::preparat diu fins on es pot llegir. Bloqueja fins que està tota feta (o «cancela»).
+        Si no hi ha res a fer sonar, crida «llest» amb nullptr. No normalitza: un limitador suau evita que saturi. */
+    void sonaPropostaViva (const Proposta& r, int part, double fs, const CreaInstrument& crea,
+                           const std::function<void (std::shared_ptr<bateria::Mostra>)>& llest, const std::atomic<bool>* cancela = nullptr,
+                           int fils = 0, double segonsAbans = 1.5);
     /** 1.79: les notes que toca cada instrument (bateria, baix, acords, acords 2) a la part (o a tota la cançó, amb -1):
         les de la banda o les de la biblioteca; buit si no toca. Ticks de 120 per temps; «grup» = l'instrument. */
     std::vector<std::vector<musics::NotaSona>> notesPerPaper (const Proposta& r, int part);

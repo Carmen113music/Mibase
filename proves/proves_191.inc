@@ -203,5 +203,59 @@ namespace
             for (int k = 0; k < 20; ++k) { creador::dauTonalitat (r, b, p, at); igual = igual && r.menor == mode; }
             comprova (igual, "amb acords amb cadenat, el mode es queda");
         });
+
+        prova ("1.91.2 Creador: escoltar mentre es prepara (a trossos i amb diversos fils)", [&]
+        {
+            auto b = biblio (25);
+            auto p = creador::interpreta ("Una can\xC3\xA7\xC3\xB3", b);
+            std::mt19937 at (4);
+            auto r = creador::proposa (b, p, at);
+            r.sons[creador::PaperBaix] = { subbass::idInstrument, {}, {}, "SUB" };
+            const double fs = 22050.0;
+            creador::CreaInstrument crea = [&] (int paper) -> creador::InstrumentPaper
+            {
+                std::shared_ptr<Instrument> ins;
+                if (paper == creador::PaperBaix) ins = std::make_shared<subbass::SubBass>();
+                else if (paper == creador::musicVeu (r)) ins = std::make_shared<vocal::VocalMelody>();
+                if (ins) ins->prepara (fs, 256);
+                return { ins, {} };
+            };
+            // el mateix so que sonaProposta (sense normalitzar): comparem la forma, no el volum
+            const auto t0 = std::chrono::steady_clock::now();
+            const auto tot = creador::sonaProposta (r, -1, fs, crea);
+            const double tTot = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+            std::shared_ptr<bateria::Mostra> viva;
+            double tLlest = -1.0;
+            size_t preparatAlLlest = 0;
+            const auto t1 = std::chrono::steady_clock::now();
+            creador::sonaPropostaViva (r, -1, fs, crea, [&] (std::shared_ptr<bateria::Mostra> m)
+            {
+                viva = m;
+                tLlest = std::chrono::duration<double> (std::chrono::steady_clock::now() - t1).count();
+                if (m && m->preparat) preparatAlLlest = m->preparat->load();
+            }, nullptr, 3, 1.5);
+            const double tViva = std::chrono::duration<double> (std::chrono::steady_clock::now() - t1).count();
+            std::printf ("        (tota: %.2f s; viva: sona als %.2f s, acaba als %.2f s)\n", tTot, tLlest, tViva);
+            comprova (tot != nullptr && viva != nullptr && viva->preparat != nullptr, "sona");
+            if (! tot || ! viva) return;
+            comprova (viva->L.size() == tot->L.size() && viva->preparat->load() == viva->L.size(), "al final, tota preparada");
+            comprova (preparatAlLlest >= (size_t) (1.5 * fs) && preparatAlLlest < viva->L.size(), "comença a sonar abans d'acabar (amb 1,5 s a punt)");
+            comprova (tLlest < tTot * 0.6, "comença molt abans que la manera d'abans");
+            // la mateixa música: correlació alta entre les dues versions
+            double sxy = 0, sxx = 0, syy = 0;
+            for (size_t i = 0; i < tot->L.size(); ++i) { sxy += tot->L[i] * viva->L[i]; sxx += tot->L[i] * tot->L[i]; syy += viva->L[i] * viva->L[i]; }
+            const double corr = sxy / std::sqrt (std::max (1e-12, sxx * syy));
+            comprova (corr > 0.97, "el mateix so (correlació " + std::to_string (corr) + ")");
+            float pic = 0.0f;
+            for (auto x : viva->L) pic = std::max (pic, std::abs (x));
+            comprova (pic <= 1.0f && totFinit (viva->L), "no satura");
+            // aturar a mig fer
+            std::atomic<bool> para { false };
+            bool cridat = false;
+            const auto t2 = std::chrono::steady_clock::now();
+            creador::sonaPropostaViva (r, -1, fs, crea, [&] (std::shared_ptr<bateria::Mostra>) { cridat = true; para.store (true); }, &para, 3, 0.5);
+            const double tPara = std::chrono::duration<double> (std::chrono::steady_clock::now() - t2).count();
+            comprova (cridat && tPara < tViva * 0.6, "si s'atura, plega aviat");
+        });
     }
 }

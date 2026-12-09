@@ -745,6 +745,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.91.2** — **Song Creator: «Escolta» comença de seguida**. Abans es preparava tota la cançó abans de sonar; ara sona quan hi ha un segon i mig a punt i la resta es fa mentre sona, amb els instruments preparant-se alhora (un per nucli del processador).
 - **1.91.1** — **Arreglat**: al Song Creator, el dau de la tonalitat podia passar de major a menor (o al revés) i deixar els acords de l'altre mode («Mi menor» amb acords de Mi major). Ara, si el mode canvia, els acords es tornen a triar; si alguna part té els acords amb cadenat, el dau només tria tonalitats del mateix mode.
 - **1.91.0** — **Song Creator: la veu canta la melodia**. Un músic nou, la Veu, fa la melodia de cada part amb el que ha après de com canta la veu a les teves cançons (o amb regles, si n'hi ha poques; o amb un Melody Player de Jammer) i la taral·leja amb el Vocal Melody. «Una altra melodia», xip Veu a «He entès» i pista Veu en passar a pistes.
 - **1.90.0** — **BUMP**, efecte nou de bombeig, trèmolo, gate i autopan amb una corba de punts i nanses Bézier, sempre al tempo (14 presets). **Menú d'efectes per categories** (Efectes, Racks, Màster, VST3) amb els últims fets servir. **BYPASS** a totes les finestres d'efecte. A l'editor d'estructura, **l'ona real** amb zoom (abans eren rectangles).

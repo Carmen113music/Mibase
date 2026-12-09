@@ -6,6 +6,9 @@
 #include <cmath>
 #include <cctype>
 #include <set>
+#include <chrono>
+#include <mutex>
+#include <thread>
 
 namespace mibase::creador
 {
@@ -1571,11 +1574,21 @@ namespace mibase::creador
         return res;
     }
 
-    std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs, const CreaInstrument& crea)
+    namespace
     {
-        if (r.parts.empty() || fs <= 0.0 || r.bpm <= 0.0) return nullptr;
+        /** 1.91.2: el que cal per fer sonar la proposta: el so ràpid ja barrejat (la bateria i el baix de la biblioteca, els
+            acords suaus, els sons de prova) i, a part, les notes de cada instrument de debò (que és el que triga). */
+        struct Preparat
+        {
+            std::shared_ptr<bateria::Mostra> m;
+            std::vector<std::pair<InstrumentPaper, std::vector<musics::NotaSona>>> ambInstrument;
+            double segTick = 0.0;
+        };
+        Preparat preparaSo (const Proposta& r, int part, double fs, const CreaInstrument& crea)
+        {
+        if (r.parts.empty() || fs <= 0.0 || r.bpm <= 0.0) return {};
         const int p0 = part < 0 ? 0 : part, p1 = part < 0 ? (int) r.parts.size() : std::min (part + 1, (int) r.parts.size());
-        if (p0 >= p1) return nullptr;
+        if (p0 >= p1) return {};
         auto mu = munta (r, part);
         const auto& notesB = mu.notesB;
         const bool hiHaBat = mu.hiHaBat, hiHaBaix = mu.hiHaBaix;
@@ -1636,14 +1649,165 @@ namespace mibase::creador
             if (! fet[(size_t) p] && r.extres[(size_t) (p - numPapers)].rol == 2)
                 for (auto& x : notesDe (r, mu, p)) notaPad (*m, x.nota, x.tick * segTick, (x.tick + x.durada) * segTick, 0.12f);
         detall::sonaNotes (*m, deProva, segTick);
-        for (auto& [ip, nn] : ambInstrument)   // 1.77
+        Preparat pr;
+        pr.m = m;
+        pr.ambInstrument = std::move (ambInstrument);
+        pr.segTick = segTick;
+        return pr;
+        }
+
+        float limita (float x) { const float a = std::abs (x); return a <= 0.8f ? x : std::copysign (0.8f + 0.2f * std::tanh ((a - 0.8f) / 0.2f), x); }
+    }
+
+    std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs, const CreaInstrument& crea)
+    {
+        auto pr = preparaSo (r, part, fs, crea);
+        if (pr.m == nullptr) return nullptr;
+        auto m = pr.m;
+        for (auto& [ip, nn] : pr.ambInstrument)   // 1.77
         {
             const bool esBat = ! nn.empty() && (nn.front().rol == musics::Rol::Bateria || nn.front().rol == musics::Rol::Peca || nn.front().rol == musics::Rol::Redobles);
-            sonaAmbInstrument (*m, *ip.instrument, nn, segTick, esBat ? 0.9f : 0.75f);
+            sonaAmbInstrument (*m, *ip.instrument, nn, pr.segTick, esBat ? 0.9f : 0.75f);
         }
         float pic = 0.0f;
         for (size_t i = 0; i < m->L.size(); ++i) pic = std::max ({ pic, std::abs (m->L[i]), std::abs (m->R[i]) });
         if (pic > 0.95f) for (size_t i = 0; i < m->L.size(); ++i) { m->L[i] *= 0.95f / pic; m->R[i] *= 0.95f / pic; }
         return m;
+    }
+
+    void sonaPropostaViva (const Proposta& r, int part, double fs, const CreaInstrument& crea,
+                           const std::function<void (std::shared_ptr<bateria::Mostra>)>& llest, const std::atomic<bool>* cancela,
+                           int fils, double segonsAbans)
+    {
+        auto pr = preparaSo (r, part, fs, crea);
+        if (pr.m == nullptr) { llest (nullptr); return; }
+        auto m = pr.m;
+        const size_t total = m->L.size();
+        m->preparat = std::make_shared<std::atomic<size_t>> (0);
+        auto cancel = [&] { return cancela != nullptr && cancela->load (std::memory_order_relaxed); };
+
+        // cada instrument, el seu so a part (els esdeveniments ordenats); es fa a trossos, i un tros alhora per instrument
+        struct Ev { long long mostra; bool on; int nota, vel; };
+        struct Pista
+        {
+            std::shared_ptr<mibase::Instrument> ins;
+            std::vector<Ev> ev;
+            size_t k = 0;
+            long long lat = 0, pos = 0;            // pos: fins on ha tocat l'instrument (en el seu temps)
+            float guany = 0.75f;
+            std::vector<float> L, R;
+            std::atomic<size_t> fet { 0 };         // mostres de la sortida acabades
+            bool ocupada = false, acabada = false;
+        };
+        std::vector<std::unique_ptr<Pista>> pistes;
+        for (auto& [ip, nn] : pr.ambInstrument)
+        {
+            auto t = std::make_unique<Pista>();
+            t->ins = ip.instrument;
+            const bool esBat = ! nn.empty() && (nn.front().rol == musics::Rol::Bateria || nn.front().rol == musics::Rol::Peca || nn.front().rol == musics::Rol::Redobles);
+            t->guany = esBat ? 0.9f : 0.75f;
+            t->lat = std::max (0, t->ins->latencia());
+            for (auto& x : nn)
+            {
+                const long long a = (long long) std::llround (x.tick * pr.segTick * fs);
+                const long long b = std::max (a + 1, (long long) std::llround ((x.tick + std::max (1, x.durada)) * pr.segTick * fs));
+                t->ev.push_back ({ a, true, x.nota, x.vel });
+                t->ev.push_back ({ b, false, x.nota, 0 });
+            }
+            std::stable_sort (t->ev.begin(), t->ev.end(), [] (const Ev& p, const Ev& q) { return p.mostra != q.mostra ? p.mostra < q.mostra : (! p.on && q.on); });
+            t->L.assign (total, 0.0f);
+            t->R.assign (total, 0.0f);
+            pistes.push_back (std::move (t));
+        }
+
+        // un tros d'una pista: ~0,25 s de so (blocs de 256 mostres, com sonaAmbInstrument)
+        const long long tros = (long long) (0.25 * fs);
+        auto fesTros = [&] (Pista& t)
+        {
+            const int bloc = 256;
+            std::vector<float> L ((size_t) bloc), R ((size_t) bloc);
+            std::vector<EventInstrument> eb;
+            const long long fi = std::min ((long long) total + t.lat, t.pos + tros);
+            for (long long ini = t.pos; ini < fi; ini += bloc)
+            {
+                const int n = (int) std::min<long long> (bloc, fi - ini);
+                eb.clear();
+                while (t.k < t.ev.size() && t.ev[t.k].mostra < ini + n)
+                {
+                    EventInstrument e;
+                    e.offset = (int) std::max<long long> (0, t.ev[t.k].mostra - ini);
+                    e.estat = (uint8_t) (t.ev[t.k].on ? 0x90 : 0x80);
+                    e.dada1 = (uint8_t) std::clamp (t.ev[t.k].nota, 0, 127);
+                    e.dada2 = (uint8_t) (t.ev[t.k].on ? std::clamp (t.ev[t.k].vel, 1, 127) : 0);
+                    eb.push_back (e);
+                    ++t.k;
+                }
+                t.ins->processa (eb.data(), (int) eb.size(), L.data(), R.data(), n);
+                for (int j = 0; j < n; ++j)
+                {
+                    const long long o = ini + j - t.lat;
+                    if (o < 0 || o >= (long long) total) continue;
+                    t.L[(size_t) o] = t.guany * L[(size_t) j];
+                    t.R[(size_t) o] = t.guany * R[(size_t) j];
+                }
+            }
+            t.pos = fi;
+            const long long fet = std::clamp<long long> (fi - t.lat, 0, (long long) total);
+            t.fet.store ((size_t) fet, std::memory_order_release);
+            if (fi >= (long long) total + t.lat) t.acabada = true;
+        };
+
+        // els treballadors: cada un agafa la pista que va més endarrerida (així totes avancen juntes i pot sonar aviat)
+        std::mutex mx;
+        std::atomic<bool> plega { false };
+        auto treballa = [&]
+        {
+            for (;;)
+            {
+                Pista* t = nullptr;
+                {
+                    const std::lock_guard<std::mutex> l (mx);
+                    for (auto& x : pistes)
+                        if (! x->ocupada && ! x->acabada && (t == nullptr || x->fet.load() < t->fet.load())) t = x.get();
+                    if (t != nullptr) t->ocupada = true;
+                }
+                if (t == nullptr || plega.load() || cancel()) return;
+                fesTros (*t);
+                const std::lock_guard<std::mutex> l (mx);
+                t->ocupada = false;
+            }
+        };
+        if (fils <= 0) fils = (int) std::max (1u, std::thread::hardware_concurrency() > 1 ? std::thread::hardware_concurrency() - 1 : 1u);
+        fils = std::clamp (fils, 1, std::max (1, (int) pistes.size()));
+        std::vector<std::thread> th;
+        if (! pistes.empty()) for (int i = 0; i < fils; ++i) th.emplace_back (treballa);
+
+        // la barreja: el que ja tenen totes les pistes se suma al so ràpid i es publica (el reproductor no passa d'aquí)
+        bool avisat = false;
+        size_t fet = 0;
+        const size_t abans = (size_t) std::max (0.0, segonsAbans * fs);
+        while (fet < total)
+        {
+            if (cancel()) break;
+            size_t llest2 = total;
+            for (auto& t : pistes) llest2 = std::min (llest2, t->fet.load (std::memory_order_acquire));
+            if (llest2 > fet)
+            {
+                for (size_t i = fet; i < llest2; ++i)
+                {
+                    float l = m->L[i], rr = m->R[i];
+                    for (auto& t : pistes) { l += t->L[i]; rr += t->R[i]; }
+                    m->L[i] = limita (l);
+                    m->R[i] = limita (rr);
+                }
+                fet = llest2;
+                m->preparat->store (fet, std::memory_order_release);
+            }
+            if (! avisat && (fet >= total || fet >= abans)) { avisat = true; llest (m); }
+            if (fet < total) std::this_thread::sleep_for (std::chrono::milliseconds (4));
+        }
+        plega.store (true);
+        for (auto& x : th) x.join();
+        if (! avisat && ! cancel()) llest (m);
     }
 }
