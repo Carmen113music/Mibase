@@ -2558,6 +2558,7 @@ int main()
     proves186();
     proves187();
     proves188();
+    proves189();
     proves155();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);

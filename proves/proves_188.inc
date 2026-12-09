@@ -32,3 +32,28 @@ namespace
         });
     }
 }
+namespace
+{
+    void proves189()
+    {
+        using namespace mibase;
+        prova ("1.89 Estructura: tempo fix amb decimals", []
+        {
+            lector::DadesCanco d;
+            d.escoltat.bpm = 120.0;
+            // els temps detectats van una mica irregulars (± 0,03 s)
+            for (int k = 0; k <= 64; ++k) d.escoltat.temps.push_back (1.0 + 0.5 * k + ((k % 3) - 1) * 0.03);
+            d.escoltat.perTemps.assign (64, {});
+            std::vector<lector::AjustU> aj;
+            estructura::ambTempoFix (d, 0, aj, 119.75, 1.0);
+            const auto c = estructura::compassosDe (d, 0, aj);
+            bool iguals = c.size() > 10;
+            for (size_t k = 1; k < c.size(); ++k) iguals = iguals && std::abs ((c[k] - c[k - 1]) - 240.0 / 119.75) < 1e-6;
+            comprova (iguals && std::abs (c[0] - 1.0) < 1e-6, "tots els compassos iguals a 119,75 bpm, a partir de l'u");
+            comprova (std::abs (estructura::bpmDeCompassos (c) - 119.75) < 1e-6, "el tempo mitjà");
+            // dues banderetes a 30 compassos de distància, una mica més lentes que 120
+            const double b = estructura::bpmDeBanderetes ({ 2.0, 2.0 + 30 * 240.0 / 119.6 }, 120.0);
+            comprova (std::abs (b - 119.6) < 1e-6, "el tempo exacte entre dues banderetes");
+        });
+    }
+}

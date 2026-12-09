@@ -2138,6 +2138,8 @@ public:
         d.sentit = llegeixDadesDe (f->fitxer);
         d.desplacament = f->desplacamentCompas;
         d.ajustos = ajustosDe (*f);
+        d.banderetes = f->banderetesU;   // 1.89
+        d.bpmGraella = f->bpmGraella;
         editorEstructura = std::make_unique<EditorEstructura> (std::move (d));
         editorEstructura->colorPart = [] (const mibase::lector::Seccio& s) { return colorPart (s); };
         editorEstructura->escolta = [this] (std::shared_ptr<mibase::bateria::Mostra> m) { if (escolta) escolta (m); };
@@ -2159,6 +2161,14 @@ public:
                 {
                     if (a.cap >= 0.0) fx->ancoresU.push_back ({ a.segons, a.cap });   // 1.88: l'u, exactament a la bandereta
                     else fx->ajustosU.push_back ({ a.segons, a.temps });
+                }
+                fx->banderetesU = r.banderetes;   // 1.89
+                fx->bpmGraella = r.bpmGraella;
+                if (r.bpmGraella > 0.0)
+                {
+                    fx->bpm = r.bpmGraella;
+                    fx->bpmAlternatiu = r.bpmGraella >= 100.0 ? r.bpmGraella / 2.0 : r.bpmGraella * 2.0;
+                    fx->bpmCorregit = true;
                 }
             }
             mibase::cancons::recalculaProgressions (*fx);

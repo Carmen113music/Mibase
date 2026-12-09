@@ -133,6 +133,40 @@ namespace mibase::estructura
         }
     }
 
+    void ambTempoFix (const lector::DadesCanco& d, int desplacament, std::vector<lector::AjustU>& ajustos, double bpm, double ref)
+    {
+        if (bpm < 20.0 || bpm > 400.0) return;
+        ajustos.erase (std::remove_if (ajustos.begin(), ajustos.end(), [] (const lector::AjustU& a) { return a.cap >= 0.0; }), ajustos.end());
+        const auto c = compassosDe (d, desplacament, ajustos);
+        if (c.size() < 2) return;
+        size_t kref = 0;
+        for (size_t k = 1; k < c.size(); ++k) if (std::abs (c[k] - ref) < std::abs (c[kref] - ref)) kref = k;
+        const double dur = 240.0 / bpm;
+        for (size_t k = 0; k < c.size(); ++k)
+        {
+            const double cap = ref + ((double) k - (double) kref) * dur;
+            if (cap < 0.0) continue;
+            lector::AjustU a;
+            a.segons = c[k];
+            a.cap = cap;
+            ajustos.push_back (a);
+        }
+    }
+
+    double bpmDeBanderetes (std::vector<double> b, double bpmAprox)
+    {
+        if (b.size() < 2 || bpmAprox <= 0.0) return 0.0;
+        std::sort (b.begin(), b.end());
+        const double dt = b.back() - b.front();
+        const int n = (int) std::lround (dt / (240.0 / bpmAprox));
+        return n >= 1 && dt > 0.0 ? 240.0 * n / dt : 0.0;
+    }
+
+    double bpmDeCompassos (const std::vector<double>& c)
+    {
+        return c.size() >= 2 && c.back() > c.front() ? 240.0 * (double) (c.size() - 1) / (c.back() - c.front()) : 0.0;
+    }
+
     Parts reubica (const Parts& s, const std::vector<double>& de, const std::vector<double>& a)
     {
         if (de.size() < 2 || a.size() < 2 || de == a) return s;

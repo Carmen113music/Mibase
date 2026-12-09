@@ -33,6 +33,14 @@ namespace mibase::estructura
         la cançó (cap endavant i cap enrere); cada una de les altres, si no hi cau ja un u, el mou a partir d'aquí. */
     void deBanderetes (const lector::DadesCanco& d, std::vector<double> banderetes, int& desplacament, std::vector<lector::AjustU>& ajustos);
 
+    /** 1.89: tempo fix: els compassos, tots iguals a «bpm», a partir de l'u més proper a «ref» (cap endavant i cap
+        enrere). Treu les àncores que hi havia i en posa una a cada compàs. */
+    void ambTempoFix (const lector::DadesCanco& d, int desplacament, std::vector<lector::AjustU>& ajustos, double bpm, double ref);
+    /** 1.89: el tempo exacte entre la primera i l'última bandereta (els compassos sencers que hi caben a «bpmAprox»). 0 si no es pot. */
+    double bpmDeBanderetes (std::vector<double> banderetes, double bpmAprox);
+    /** 1.89: el tempo mitjà d'uns compassos. */
+    double bpmDeCompassos (const std::vector<double>& c);
+
     /** Les parts passades d'una graella de compassos a una altra (pel temps). */
     Parts reubica (const Parts& s, const std::vector<double>& de, const std::vector<double>& a);
 }

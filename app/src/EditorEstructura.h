@@ -32,6 +32,8 @@ public:
         std::optional<mibase::lector::DadesCanco> sentit;   // el que es va sentir (per a les banderetes); pot no haver-n'hi
         int desplacament = 0;
         std::vector<mibase::lector::AjustU> ajustos;
+        std::vector<double> banderetes;   // 1.89
+        double bpmGraella = 0.0;          // 1.89: 0 = els compassos segueixen els cops de la cançó
     };
     struct Resultat
     {
@@ -40,6 +42,8 @@ public:
         bool graellaCanviada = false;
         int desplacament = 0;
         std::vector<mibase::lector::AjustU> ajustos;
+        std::vector<double> banderetes;
+        double bpmGraella = 0.0;
     };
 
     std::function<void (std::shared_ptr<mibase::bateria::Mostra>)> escolta;   // nullptr: atura
@@ -54,7 +58,39 @@ public:
         compassos = dades.compassos;
         desplacament = dades.desplacament;
         ajustos = dades.ajustos;
-        for (auto& a : dades.ajustos) if (a.cap >= 0.0) banderetes.push_back (a.cap);   // 1.88: les banderetes desades
+        banderetes = dades.banderetes;   // 1.89 (abans, les àncores)
+        if (banderetes.empty() && dades.bpmGraella <= 0.0)
+            for (auto& a : dades.ajustos) if (a.cap >= 0.0) banderetes.push_back (a.cap);   // 1.88: les banderetes desades
+        bpmGraella = dades.bpmGraella;
+        // 1.89: el tempo (amb decimals)
+        edBpm.setJustification (juce::Justification::centred);
+        edBpm.setFont (dibuix::lletra (13.0f, true));
+        edBpm.setInputRestrictions (7, "0123456789.,");
+        edBpm.setColour (juce::TextEditor::backgroundColourId, tema::superficie2);
+        edBpm.setColour (juce::TextEditor::textColourId, tema::text);
+        edBpm.setColour (juce::TextEditor::outlineColourId, tema::linia2);
+        edBpm.onReturnKey = [this] { posaBpm (edBpm.getText().replaceCharacter (',', '.').getDoubleValue()); grabKeyboardFocus(); };
+        edBpm.onFocusLost = [this] { mostraBpm(); };
+        edBpm.setTooltip ("Tempo amb decimals: els compassos passen a ser tots iguals, a partir de la (primera) bandereta. Prem Retorn"_ca);
+        addAndMakeVisible (edBpm);
+        for (auto* b : { &btBpmMenys, &btBpmMes, &btBpmBanderetes, &btBpmLliure })
+        {
+            b->setMidaText (12.0f);
+            b->setWantsKeyboardFocus (false);
+            addAndMakeVisible (b);
+        }
+        btBpmMenys.onClick = [this] { posaBpm (bpmAra() - (juce::ModifierKeys::currentModifiers.isShiftDown() ? 0.1 : 0.01)); };
+        btBpmMes.onClick = [this] { posaBpm (bpmAra() + (juce::ModifierKeys::currentModifiers.isShiftDown() ? 0.1 : 0.01)); };
+        btBpmBanderetes.onClick = [this]
+        {
+            const double b = mibase::estructura::bpmDeBanderetes (banderetes, bpmAra());
+            if (b > 0.0) posaBpm (b);
+        };
+        btBpmLliure.onClick = [this] { desaPerDesfer(); bpmGraella = 0.0; refaGraella(); mostraBpm(); };
+        btBpmMenys.setTooltip ("-0,01 bpm (amb Maj, -0,1)"_ca);
+        btBpmMes.setTooltip ("+0,01 bpm (amb Maj, +0,1)"_ca);
+        btBpmBanderetes.setTooltip ("El tempo exacte entre la primera i l'última bandereta (posa'n dues, ben separades)"_ca);
+        btBpmLliure.setTooltip ("Els compassos tornen a seguir els cops de la cançó (sense tempo fix)"_ca);
         setWantsKeyboardFocus (true);
         // 1.88: el volum de la cançó i el de la claqueta (si la cançó és molt forta, la claqueta no se sent)
         for (auto* sl : { &volCanco, &volClaqueta })
@@ -91,6 +127,7 @@ public:
         btDesa.onClick = [this] { tanca (true); };
         btClic.setTooltip ("Claqueta: un clic a cada temps (més fort a l'u) mentre escoltes"_ca);
         btTot.setTooltip ("Tota la cançó a la pantalla"_ca);
+        mostraBpm();
         carregaAudio();
         startTimerHz (30);
     }
@@ -110,8 +147,11 @@ public:
         g.drawText ("Estructura: "_ca + dades.titol, zTitol, juce::Justification::centredLeft, true);
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (12.0f));
-        g.drawText (textInfo(), zInfo.withTrimmedRight (440), juce::Justification::centredLeft, true);
+        g.drawText (textInfo(), zInfo, juce::Justification::centredLeft, true);
         g.setColour (tema::suau);
+        g.drawText ("Tempo"_ca, edBpm.getBounds().translated (-52, 0).withWidth (48), juce::Justification::centredRight, false);
+        g.drawText (bpmGraella > 0.0 ? "(ara: tempo fix)"_ca : "(ara: segueix els cops)"_ca, btBpmLliure.getBounds().translated (btBpmLliure.getWidth() + 8, 0).withWidth (120),
+                    juce::Justification::centredLeft, false);
         g.drawText ("Cançó"_ca, volCanco.getBounds().translated (-56, 0).withWidth (52), juce::Justification::centredRight, false);
         g.drawText ("Claqueta"_ca, volClaqueta.getBounds().translated (-66, 0).withWidth (62), juce::Justification::centredRight, false);
 
@@ -248,9 +288,21 @@ public:
         dalt.removeFromRight (12);
         zTitol = dalt;
         r.removeFromTop (4);
-        zInfo = r.removeFromTop (22);
+        zInfo = r.removeFromTop (20);
+        r.removeFromTop (4);
         {
-            auto v = zInfo;
+            auto v = r.removeFromTop (26);   // 1.89: el tempo i els volums
+            auto t = v;
+            t.removeFromLeft (56);
+            edBpm.setBounds (t.removeFromLeft (80));
+            t.removeFromLeft (4);
+            btBpmMenys.setBounds (t.removeFromLeft (btBpmMenys.ampladaIdeal()));
+            t.removeFromLeft (4);
+            btBpmMes.setBounds (t.removeFromLeft (btBpmMes.ampladaIdeal()));
+            t.removeFromLeft (10);
+            btBpmBanderetes.setBounds (t.removeFromLeft (btBpmBanderetes.ampladaIdeal()));
+            t.removeFromLeft (6);
+            btBpmLliure.setBounds (t.removeFromLeft (btBpmLliure.ampladaIdeal()));
             volClaqueta.setBounds (v.removeFromRight (130));
             v.removeFromRight (76);
             volCanco.setBounds (v.removeFromRight (130));
@@ -380,7 +432,7 @@ private:
     std::vector<mibase::lector::AjustU> ajustos;
     std::vector<double> banderetes;
     bool graellaCanviada = false;
-    struct Pas { mibase::estructura::Parts parts; std::vector<double> compassos, banderetes; int desplacament; std::vector<mibase::lector::AjustU> ajustos; bool graella; };
+    struct Pas { mibase::estructura::Parts parts; std::vector<double> compassos, banderetes; int desplacament; std::vector<mibase::lector::AjustU> ajustos; bool graella; double bpm; };
     std::vector<Pas> historial;
 
     juce::AudioBuffer<float> audio;
@@ -408,6 +460,29 @@ private:
     Boto btCancela { "Cancel·la"_ca, std::nullopt, Boto::Estil::Secundari };
     Boto btDesa { "Desa", std::nullopt, Boto::Estil::Primari };
     juce::Slider volCanco, volClaqueta;
+    juce::TextEditor edBpm;   // 1.89
+    Boto btBpmMenys { "-0,01", std::nullopt, Boto::Estil::Secundari };
+    Boto btBpmMes { "+0,01", std::nullopt, Boto::Estil::Secundari };
+    Boto btBpmBanderetes { "Tempo de les banderetes", std::nullopt, Boto::Estil::Secundari };
+    Boto btBpmLliure { "Segueix la cançó"_ca, std::nullopt, Boto::Estil::Secundari };
+    double bpmGraella = 0.0;
+
+    double bpmAra() const { return bpmGraella > 0.0 ? bpmGraella : mibase::estructura::bpmDeCompassos (compassos); }
+    void mostraBpm()
+    {
+        edBpm.setText (juce::String (bpmAra(), 2).replaceCharacter ('.', ','), false);
+        btBpmBanderetes.setEnabled (banderetes.size() >= 2 && dades.sentit.has_value());
+        btBpmLliure.setEnabled (bpmGraella > 0.0);
+        repaint();
+    }
+    void posaBpm (double b)
+    {
+        if (! dades.sentit.has_value() || b < 20.0 || b > 400.0) { mostraBpm(); return; }
+        desaPerDesfer();
+        bpmGraella = std::round (b * 100.0) / 100.0;
+        refaGraella();
+        mostraBpm();
+    }
     juce::Rectangle<int> zTitol, zInfo, zRegla, zParts, zOna, zAjuda;
 
     static juce::String S (const std::string& s) { return juce::String::fromUTF8 (s.data(), (int) s.size()); }
@@ -461,7 +536,7 @@ private:
         const double ara = posicio();
         t << " \xc2\xb7 capçal: compàs "_ca << (compasDeTemps (ara) + 1) << " (" << juce::String (ara, 1).replaceCharacter ('.', ',') << " s)";
         if (! banderetes.empty()) t << " \xc2\xb7 " << (int) banderetes.size() << (banderetes.size() == 1 ? " bandereta de l'u"_ca : " banderetes de l'u"_ca);
-        if (graellaCanviada) t << " \xc2\xb7 compassos refets a partir de les banderetes"_ca;
+        if (graellaCanviada) t << (bpmGraella > 0.0 ? " \xc2\xb7 compassos refets a tempo fix"_ca : " \xc2\xb7 compassos refets a partir de les banderetes"_ca);
         if (selA >= 0 && selB > selA) t << " \xc2\xb7 triats els compassos "_ca << (selA + 1) << "-" << selB << ": tria'n el nom (o prem la lletra)"_ca;
         return t;
     }
@@ -641,7 +716,7 @@ private:
     // ---- canvis ------------------------------------------------------------------------------------------------------
     void desaPerDesfer()
     {
-        historial.push_back ({ parts, compassos, banderetes, desplacament, ajustos, graellaCanviada });
+        historial.push_back ({ parts, compassos, banderetes, desplacament, ajustos, graellaCanviada, bpmGraella });
         if (historial.size() > 100) historial.erase (historial.begin());
     }
     void desfes()
@@ -649,7 +724,8 @@ private:
         if (historial.empty()) return;
         const auto p = historial.back();
         historial.pop_back();
-        parts = p.parts; compassos = p.compassos; banderetes = p.banderetes; desplacament = p.desplacament; ajustos = p.ajustos; graellaCanviada = p.graella;
+        parts = p.parts; compassos = p.compassos; banderetes = p.banderetes; desplacament = p.desplacament; ajustos = p.ajustos; graellaCanviada = p.graella; bpmGraella = p.bpm;
+        mostraBpm();
         triada = selA = selB = -1;
         repaint();
         grabKeyboardFocus();
@@ -750,6 +826,14 @@ private:
         std::vector<mibase::lector::AjustU> aj;
         for (auto& a : dades.ajustos) if (a.cap < 0.0) aj.push_back (a);   // sense les banderetes d'abans
         if (! banderetes.empty()) mibase::estructura::deBanderetes (*dades.sentit, banderetes, des, aj);
+        if (bpmGraella > 0.0)   // 1.89: tempo fix, a partir de la primera bandereta (o de l'u d'ara)
+        {
+            std::vector<mibase::lector::AjustU> base;
+            for (auto& a : aj) if (a.cap < 0.0) base.push_back (a);
+            const auto c = mibase::estructura::compassosDe (*dades.sentit, des, base);
+            double ref = banderetes.empty() ? (compassos.empty() ? (c.empty() ? 0.0 : c.front()) : compassos.front()) : *std::min_element (banderetes.begin(), banderetes.end());
+            mibase::estructura::ambTempoFix (*dades.sentit, des, aj, bpmGraella, ref);
+        }
         const auto nous = mibase::estructura::compassosDe (*dades.sentit, des, aj);
         if (nous.size() >= 2)
         {
@@ -761,13 +845,14 @@ private:
         graellaCanviada = true;
         selA = selB = -1;
         if (sonant && btClic.getToggleState()) playDes (posicio());   // la claqueta, amb els compassos nous
+        mostraBpm();
         repaint();
     }
 
     void tanca (bool desar)
     {
         aturaSo();
-        if (desar && onDesa) onDesa ({ parts, compassos, graellaCanviada, desplacament, ajustos });
+        if (desar && onDesa) onDesa ({ parts, compassos, graellaCanviada, desplacament, ajustos, banderetes, bpmGraella });
         if (onTanca) onTanca();
     }
 };
