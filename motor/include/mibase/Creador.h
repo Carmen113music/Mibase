@@ -100,8 +100,8 @@ namespace mibase::creador
     {
         std::string nom;          // «Piano», «Pad»
         std::string demanat;      // el que es va demanar («piano», «guitarra arpegiada»): per triar el músic de la banda
-        int rol = 0;              // 0 = acords (un músic de banda); 1 = pad (acords llargs, sense banda)
-        std::string font = "=";   // "=" = la banda de dalt; o la clau d'una altra banda
+        int rol = 0;              // 0 = acords (un músic de banda); 1 = pad (acords llargs, sense banda); 2 = veu (1.91: la melodia)
+        std::string font = "=";   // "=" = la banda de dalt; o la clau d'una altra banda. Veu: "-" apresa, "x" no canta, "m:<id>" un Melody Player
         std::string music;        // el músic de Jammer triat a mà (buit = el que s'assembla a «demanat»)
         SoPaper so;
         std::vector<std::string> parts;   // on toca (buit = a totes)
@@ -131,6 +131,15 @@ namespace mibase::creador
         struct BaixApres { std::array<int8_t, 16> nota {}; std::array<uint8_t, 16> atac {}; bool menor = false; double pes = 0.0; std::string origen; };
         std::vector<BaixApres> baixosApresos;
         std::array<std::string, 4> musicsBanda;  // 1.78: quin músic de la banda («Acoustic Grand Piano»); buit = el que triï Mibase
+        /** 1.91: com canta la veu a les cançons que encaixen amb la petició (estadístiques sumades per part, separades per
+            mode: els graus són respecte de la tònica de cada cançó). La melodia de la cançó nova es fa amb això. */
+        struct VeuApresa
+        {
+            std::map<std::string, lector::EstadistiquesVeu> major, menor;
+            int cancons = 0;          // cançons de la petició amb la veu transcrita
+            int biblioteca = 0;       // cançons de tota la biblioteca amb la veu transcrita
+        };
+        VeuApresa veu;
         int cancons = 0;                         // cançons que hi han contribuït
         std::string avis;                        // si n'hi ha massa poques, etc.
     };
@@ -231,6 +240,25 @@ namespace mibase::creador
     inline bool baixApres (const Proposta& r) { return r.fonts[1] == "-" && r.musicsBanda[1] == "apres"; }
     /** 1.86: la línia apresa d'una part, compàs a compàs, adaptada a l'acord de cada compàs (semitons sobre l'arrel). */
     std::vector<std::pair<std::array<int8_t, 16>, std::array<uint8_t, 16>>> baixApresDePart (const Proposta& r, size_t part);
+    // ---- 1.91: la melodia de la veu ----
+    /** Menys cançons amb veu que això (per a una part): la melodia es completa amb regles generals. */
+    constexpr int minimCanconsVeu = 20;
+    /** Recull com canta la veu a les cançons que encaixen amb la petició (les de referència compten el doble). */
+    void omplVeuApresa (Proposta& r, const cancons::Biblioteca& b, const Peticio& p);
+    /** El músic de la veu (índex de músic, >= numPapers), o -1 si no n'hi ha. */
+    int musicVeu (const Proposta& r);
+    /** Les parts que canten si no es diu res (Estrofa, Pont, Tornada, C...). */
+    bool cantaPerDefecte (const std::string& nomPart);
+    /** Els Melody Players importats de Jammer: {id, nom per ensenyar}. L'id va a Extra::font com «m:<id>». */
+    std::vector<std::pair<std::string, std::string>> melodyPlayers();
+    /** Quanta veu apresa hi ha per a una part (cançons i notes) i si es completa amb regles. */
+    struct InfoVeu { int cancons = 0, notes = 0; bool ambRegles = true; };
+    InfoVeu infoVeu (const Proposta& r, const std::string& nomPart);
+    /** La melodia d'una part que comença al tick «tick0» (ticks de 120 per temps), amb l'acord de cada compàs. Les parts
+        amb el mateix nom canten la mateixa melodia (com una tornada); «un altre patró» (Part::variant) en fa una altra. */
+    std::vector<musics::NotaSona> melodiaDePart (const Proposta& r, size_t part, int64_t tick0,
+                                                 const std::vector<std::pair<int, bool>>& acords, int paper);
+
     /** 1.79: la llargada màxima raonable d'una part («Intro» 8, «Estrofa» 24...). */
     int maximCompassos (const std::string& nomPart);
     /** 1.78: els músics d'acords d'una banda (guitarres, pianos, orgues...), el més adient primer. */

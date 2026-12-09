@@ -554,6 +554,7 @@ public:
         if (const int zona = zonaMusics (e.getPosition()); zona >= 0)   // 1.80
         {
             if (zona == 0) menuBanda (-1, zBandaCap);
+            else if (zona < 1000 && zona - 1 == mibase::creador::musicVeu (proposta)) menuVeu (zona - 1, zFont[(size_t) zona - 1]);   // 1.91
             else if (zona < 1000) menuBanda (zona - 1, zFont[(size_t) zona - 1]);
             else menuSons (zona - 1000, zSo[(size_t) zona - 1000]);
             return;
@@ -765,6 +766,7 @@ private:
                 sinte (sub, p, "ATMOS", mibase::atmos::idInstrument, mibase::atmos::presetsFabrica());
                 sinte (sub, p, "LEAD", mibase::lead::idInstrument, mibase::lead::presetsFabrica());
                 sinte (sub, p, "NEO", mibase::neo::idInstrument, mibase::neo::presetsFabrica());
+                sinte (sub, p, "Vocal Melody", mibase::vocal::idInstrument, mibase::vocal::presetsFabrica());   // 1.91: la veu que taral·leja
                 sub.addSeparator();
                 if (bancgm::hiEs()) sub.addSubMenu ("General MIDI (128 sons)"_ca, bancgm::menu (baseGM + p * 1000, gmActual (p)), true, juce::Image(), gmActual (p) >= 0);
                 else sub.addItem (-1, "General MIDI: encara no tens el banc (es baixa des d'una pista MIDI)"_ca, false);
@@ -826,6 +828,57 @@ private:
             if (! f.existsAsFile()) return;
             auto b = std::make_shared<mibase::musics::Biblioteca>();
             if (mibase::musics::llegeix (f.loadFileAsString().toStdString(), *b) && ! b->musics.empty()) mibase::musics::posaActual (b);
+        });
+    }
+
+    // 1.91: qui fa la melodia de la veu: la que ha après de les teves cançons, un Melody Player de Jammer o ningú
+    void menuVeu (int paper, juce::Rectangle<int> on)
+    {
+        namespace cr = mibase::creador;
+        if (paper < cr::numPapers || paper >= cr::numMusics (proposta)) return;
+        const auto& ex = proposta.extres[(size_t) (paper - cr::numPapers)];
+        auto claus = std::make_shared<std::vector<std::string>>();
+        juce::PopupMenu m;
+        m.addSectionHeader ("Qui fa la melodia de la veu"_ca);
+        auto item = [&] (juce::PopupMenu& menu, const juce::String& text, const std::string& clau)
+        {
+            claus->push_back (clau);
+            menu.addItem ((int) claus->size(), text, true, ex.font == clau || (clau == "-" && (ex.font.empty() || ex.font == "=")));
+        };
+        const int n = proposta.veu.cancons;
+        item (m, "Apresa de les teves cançons ("_ca + juce::String (n) + (n == 1 ? " cançó amb veu)"_ca : " cançons amb veu)"_ca), "-");
+        const auto mp = cr::melodyPlayers();
+        if (! mp.empty())
+        {
+            std::map<std::string, juce::PopupMenu> perEstil;
+            for (auto& [id, nom] : mp)
+            {
+                const auto estil = id.substr (0, id.find ('|'));
+                claus->push_back ("m:" + id);
+                perEstil[estil].addItem ((int) claus->size(), S (nom), true, ex.font == "m:" + id);
+            }
+            juce::PopupMenu sub;
+            for (auto& [e, menu] : perEstil) sub.addSubMenu (S (e), menu);
+            m.addSubMenu ("Un Melody Player de Jammer"_ca, sub, true, juce::Image(), ex.font.rfind ("m:", 0) == 0);
+        }
+        else
+            m.addItem (-1, "Melody Players de Jammer: importa'ls des de «Banda» (no n'hi ha cap)"_ca, false);
+        item (m, "Cap (la veu no canta)"_ca, "x");
+        m.addSeparator();
+        m.addItem (5000, "Una altra melodia a tota la cançó"_ca, ex.font != "x");
+        if (n < cr::minimCanconsVeu)
+            m.addItem (-1, "Poques cançons amb la veu analitzada: es completa amb regles generals"_ca, false);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (on)),
+                         [this, paper, claus, sp = juce::Component::SafePointer<PanellCrear> (this)] (int r)
+        {
+            if (sp == nullptr || r <= 0 || paper >= cr::numMusics (proposta)) return;
+            const int s0 = sonant;
+            if (s0 != -2) atura();
+            if (r == 5000) cr::unAltrePatro (proposta, -1, paper);
+            else if (r <= (int) claus->size()) proposta.extres[(size_t) (paper - cr::numPapers)].font = (*claus)[(size_t) r - 1];   // continua sent de la frase
+            resized();
+            repaint();
+            if (s0 != -2) escolta (s0);
         });
     }
 
@@ -1373,7 +1426,7 @@ private:
                 if (cap) { m.addSeparator(); m.addSectionHeader ("Els músics d'aquesta part"_ca); cap = false; }
                 juce::PopupMenu sub;
                 const bool banda = ! cr::fontDe (proposta, paper).empty();
-                const bool apres = paper == cr::PaperBaix && cr::baixApres (proposta);   // 1.86: les línies apreses també canvien de patró
+                const bool apres = (paper == cr::PaperBaix && cr::baixApres (proposta)) || paper == cr::musicVeu (proposta);   // 1.86 (1.91: i la melodia)
                 const auto music = banda ? S (cr::musicALaPart (proposta, paper, proposta.parts[i])) : juce::String();
                 if (banda)
                 {
@@ -1385,8 +1438,9 @@ private:
                 }
                 else if (apres)
                 {
-                    sub.addItem (1000 + paper * 10, "Una altra línia apresa (totes les "_ca + nomPart + ")");
-                    sub.addItem (1001 + paper * 10, "Una altra línia apresa a tota la cançó"_ca);
+                    const bool veu = paper == cr::musicVeu (proposta);
+                    sub.addItem (1000 + paper * 10, (veu ? "Una altra melodia (totes les "_ca : "Una altra línia apresa (totes les "_ca) + nomPart + ")");
+                    sub.addItem (1001 + paper * 10, veu ? "Una altra melodia a tota la cançó"_ca : "Una altra línia apresa a tota la cançó"_ca);
                 }
                 else
                     sub.addItem (1004 + paper * 10, "Un altre groove de la biblioteca (tota la cançó)"_ca, ! proposta.groove.cadenat);
@@ -1409,7 +1463,7 @@ private:
                 if (accio == 0 || accio == 1)
                 {
                     cr::unAltrePatro (proposta, accio == 0 ? (int) i : -1, paper);
-                    msg = nom + ": un altre patró"_ca + (accio == 0 ? " a les "_ca + S (proposta.parts[i].nom) : " a tota la cançó"_ca);
+                    msg = nom + (paper == cr::musicVeu (proposta) ? ": una altra melodia"_ca : ": un altre patró"_ca) + (accio == 0 ? " a les "_ca + S (proposta.parts[i].nom) : " a tota la cançó"_ca);
                 }
                 else if (accio == 2 || accio == 3)
                 {
@@ -1582,6 +1636,13 @@ private:
             juce::String on;
             for (auto& x : ex.parts) on += (on.isEmpty() ? "" : ", ") + S (x);
             if (ex.rol == 1) return (ex.greu ? "pad greu"_ca : "pad"_ca) + (on.isEmpty() ? juce::String() : " (" + on + ")");
+            if (ex.rol == 2)   // 1.91: la veu
+            {
+                if (ex.font == "x") return "no canta"_ca;
+                if (ex.font.rfind ("m:", 0) == 0) return "Melody Player"_ca;
+                const int n = proposta.veu.cancons;
+                return n < mibase::creador::minimCanconsVeu ? "regles + "_ca + juce::String (n) + " cançons"_ca : "apresa ("_ca + juce::String (n) + " cançons)"_ca;
+            }
         }
         const auto font = mibase::creador::fontDe (proposta, paper);
         if (font.empty())

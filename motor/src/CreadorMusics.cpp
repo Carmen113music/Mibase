@@ -2,6 +2,7 @@
 // li fa tocar cada part (Intro, Groove 1 o 2 segons la intensitat, Ending...) amb els redobles al final de cada frase,
 // i en fa el so per escoltar la proposta.
 
+#include "mibase/VocalMelody.h"
 #include "mibase/Creador.h"
 #include "mibase/Atmos.h"
 
@@ -199,6 +200,7 @@ namespace mibase::creador
     {
         if (paper >= 0 && paper < numPapers) return ! pt.calla[(size_t) paper];
         if (paper >= numMusics (r)) return false;
+        if (r.extres[(size_t) (paper - numPapers)].rol == 2 && r.extres[(size_t) (paper - numPapers)].font == "x") return false;   // 1.91: la veu no canta
         const auto& v = r.extres[(size_t) (paper - numPapers)].parts;
         return v.empty() || std::find (v.begin(), v.end(), pt.nom) != v.end();
     }
@@ -208,7 +210,7 @@ namespace mibase::creador
         if (paper >= numPapers && paper < numMusics (r))   // 1.81: els extres
         {
             const auto& ex = r.extres[(size_t) (paper - numPapers)];
-            if (ex.rol == 1 || ex.font == "-" || ex.font == "x") return {};
+            if (ex.rol == 1 || ex.rol == 2 || ex.font == "-" || ex.font == "x") return {};   // 1.91: la veu no és de cap banda
             return ex.font.empty() || ex.font == "=" ? r.banda : ex.font;
         }
         if (paper < 0 || paper >= numPapers) return {};
@@ -269,7 +271,7 @@ namespace mibase::creador
         {
             for (auto& e : r.extres) if (e.perFrase && e.rol == rol && e.demanat == demanat) return e;
             Extra e;
-            e.nom = rol == 1 ? std::string ("Pad") : nomBonic (demanat);
+            e.nom = rol == 1 ? std::string ("Pad") : rol == 2 ? std::string ("Veu") : nomBonic (demanat);
             e.demanat = demanat;
             e.rol = rol;
             for (auto& a : abans)
@@ -370,6 +372,37 @@ namespace mibase::creador
             for (auto& [b, w] : bandesPer (p, r.bpm, PaperAcords))
                 if (! musicSemblant (musicsAcords (b.clau()), e.demanat).empty()) { e.font = b.clau(); break; }
         }
+        // 1.91: la veu (la melodia): sempre hi és; canta a l'Estrofa, el Pont, la Tornada i la C, i on la frase la demana
+        {
+            const bool global = te (p.global.instruments, "veus");
+            const bool senseGlobal = te (p.global.sense, "veus") || (p.nomes && ! global);
+            auto& e = extraPer ("veus", 2);
+            e.parts.clear();
+            if (! senseGlobal)
+                for (auto& pt : r.parts)
+                {
+                    const auto it = p.parts.find (pt.nom);
+                    bool canta = cantaPerDefecte (pt.nom);
+                    if (it != p.parts.end())
+                    {
+                        if (te (it->second.instruments, "veus")) canta = true;
+                        if (te (it->second.sense, "veus") || (it->second.nomes && ! te (it->second.instruments, "veus"))) canta = false;
+                    }
+                    if (canta && std::find (e.parts.begin(), e.parts.end(), pt.nom) == e.parts.end()) e.parts.push_back (pt.nom);
+                }
+            if (e.parts.empty()) e.parts.push_back ("-");   // no canta enlloc
+            else
+            {
+                std::set<std::string> totes;
+                for (auto& pt : r.parts) totes.insert (pt.nom);
+                if (std::set<std::string> (e.parts.begin(), e.parts.end()) == totes) e.parts.clear();
+            }
+            if (e.font.empty() || e.font == "=") e.font = "-";
+            if (e.so.buit())
+                for (auto& pr : vocal::presetsFabrica())
+                    if (pr.nom == "Indie Vocal")
+                    { e.so = { vocal::idInstrument, pr.estat + ";pnom=" + pr.nom, {}, "Vocal Melody \xC2\xB7 " + pr.nom }; break; }
+        }
         // el so del pad, si no n'hi ha cap: un de l'ATMOS (fosc si és greu)
         for (auto& e : r.extres)
             if (e.perFrase && e.rol == 1 && e.so.buit())
@@ -462,9 +495,6 @@ namespace mibase::creador
             }
             for (auto& e : r.extres)
                 if (! e.demanat.empty()) afegeix (e.demanat, e.nom, extraDe (e.demanat));
-            const auto it = p.parts.find (pt.nom);
-            const bool veu = te (p.global.instruments, "veus") || (it != p.parts.end() && te (it->second.instruments, "veus"));
-            if (veu) { XipEntes x; x.clau = "veus"; x.nom = "Veu (aviat)"; x.clicable = false; x.actiu = true; f.xips.push_back (x); }
             v.push_back (f);
         }
         return v;
@@ -530,6 +560,11 @@ namespace mibase::creador
                     if (paper == PaperBateria && ! pt.filtreBateria.empty())   // 1.82
                         x = pt.filtreBateria == "bombo" ? "nom\xC3\xA9s el bombo" : pt.filtreBateria == "caixa" ? "nom\xC3\xA9s la caixa" : "nom\xC3\xA9s bombo i caixa";
                 }
+                else if (paper >= numPapers && r.extres[(size_t) (paper - numPapers)].rol == 2)   // 1.91
+                {
+                    const auto& ex = r.extres[(size_t) (paper - numPapers)];
+                    x = ex.font.rfind ("m:", 0) == 0 ? std::string ("veu (melodia de Jammer)") : std::string ("veu (apresa)");
+                }
                 else if (paper >= numPapers && r.extres[(size_t) (paper - numPapers)].rol == 1)
                     x = std::string ("pad") + (r.extres[(size_t) (paper - numPapers)].greu ? " greu" : "");
                 else
@@ -551,7 +586,7 @@ namespace mibase::creador
             // el que encara no fa
             if (auto it = p.parts.find (pt.nom); it != p.parts.end())
                 for (auto& d : it->second.instruments)
-                    if (d == "veus" || d == "sinte lead") afegeix (d == "veus" ? "veu (aviat)" : "sinte lead (aviat)");
+                    if (d == "sinte lead") afegeix ("sinte lead (aviat)");   // 1.91: la veu ja canta
             if (quants == 0) afegeix ("ning\xC3\xBA");
             res.push_back (t);
         }

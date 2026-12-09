@@ -59,7 +59,7 @@ namespace
             std::mt19937 at (2);
             const auto r = creador::proposa (b, p, at);
             comprova (r.banda == "Pop|Gran", "la banda");
-            comprova (creador::numMusics (r) == 9, "bateria, baix, acords, acords 2 i cinc músics amb nom (" + std::to_string (creador::numMusics (r)) + ")");
+            comprova (creador::numMusics (r) == 10, "bateria, baix, acords, acords 2, cinc músics amb nom i la veu (" + std::to_string (creador::numMusics (r)) + ")");
             const auto notes = creador::notesPerPaper (r, -1);
             std::vector<std::pair<int64_t, int64_t>> llocs;
             int64_t t = 0;
@@ -89,7 +89,7 @@ namespace
             const auto e = creador::entes (r, p);
             std::string tot;
             for (auto& l : e) tot += l + "\n";
-            comprova (tot.find ("Intro: pad") != std::string::npos && tot.find ("veu (aviat)") != std::string::npos, "què he entès: la intro (" + tot + ")");
+            comprova (tot.find ("Intro: pad") != std::string::npos && tot.find ("veu (apresa)") != std::string::npos, "què he entès: la intro (" + tot + ")");
             comprova (tot.find ("bateria suau") != std::string::npos && tot.find ("guitarra arpegiada (guitar picking)") != std::string::npos
                       && tot.find ("piano (acoustic grand piano)") != std::string::npos, "què he entès: l'estrofa");
             comprova (tot.find ("pad greu") != std::string::npos, "què he entès: el pad greu");

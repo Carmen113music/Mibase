@@ -16,7 +16,7 @@ namespace
             comprova (r.bpm <= 100.0, "tempo lent (" + std::to_string ((int) r.bpm) + ")");
             comprova (creador::calla (r, creador::PaperBateria) && creador::calla (r, creador::PaperBaix), "ni bateria ni baix");
             // 1.82: el pad és un músic amb el seu nom («Pad»); l'Acords genèric no toca
-            comprova (r.extres.size() == 1 && r.extres[0].rol == 1 && r.extres[0].nom == "Pad" && r.extres[0].so.instrument == "sinte:atmos", "un músic «Pad», amb l'ATMOS");
+            comprova (r.extres.size() == 2 && r.extres[1].rol == 2 && r.extres[0].rol == 1 && r.extres[0].nom == "Pad" && r.extres[0].so.instrument == "sinte:atmos", "un músic «Pad», amb l'ATMOS");
             comprova (creador::calla (r, creador::PaperAcords), "l'Acords genèric no toca");
             for (auto& pt : r.parts) comprova (pt.intensitat <= 1, "tot suau (" + pt.nom + ")");
             // sona només el pad: la bateria i el baix de la biblioteca no hi són

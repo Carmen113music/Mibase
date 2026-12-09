@@ -13,6 +13,7 @@ add_library(mibase_motor STATIC
     src/LectorEstructura.cpp
     src/LectorVeu.cpp
     src/Creador.cpp
+    src/CreadorMelodia.cpp
     src/CreadorMusics.cpp
     src/CreadorPistes.cpp
     src/Musics.cpp

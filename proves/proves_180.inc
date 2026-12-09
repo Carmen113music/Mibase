@@ -67,7 +67,7 @@ namespace
             // 1.82: cada instrument demanat és un músic amb el seu nom: «Guitarra arpegiada», «Guitarra distorsionada», «Pad»
             auto extra = [&] (const char* nom) { for (size_t k = 0; k < r.extres.size(); ++k) if (r.extres[k].nom == nom) return (int) k + creador::numPapers; return -1; };
             const int arp = extra ("Guitarra arpegiada"), dist = extra ("Guitarra distorsionada"), pad = extra ("Pad");
-            comprova (r.extres.size() == 3 && arp > 0 && dist > 0 && pad > 0 && notes.size() == 7, "tres músics amb nom: guitarra arpegiada, guitarra distorsionada i pad");
+            comprova (r.extres.size() == 4 && arp > 0 && dist > 0 && pad > 0 && notes.size() == 8, "tres músics amb nom: guitarra arpegiada, guitarra distorsionada i pad");
             if (arp > 0) for (auto& x : notes[(size_t) arp]) { if (aLaPart (x, "Intro")) arpegiIntro += x.tick % 480 == 240; else ++arpegiFora; }
             if (dist > 0) for (auto& x : notes[(size_t) dist]) distTornada += aLaPart (x, "Tornada") && x.tick % 480 == 120;
             for (auto& x : notes[creador::PaperAcords]) pianoTornada += aLaPart (x, "Tornada") || aLaPart (x, "Intro");
@@ -84,7 +84,7 @@ namespace
             // una frase nova sense res d'això: l'Acords 2 que havia posat la frase s'apaga
             const auto p2 = creador::interpreta ("una cançó pop", b);
             const auto r2 = creador::proposa (b, p2, at, &r);
-            comprova (creador::fontDe (r2, creador::PaperAcords2).empty() && r2.extres.empty(), "els músics de la frase d'abans se'n van");
+            comprova (creador::fontDe (r2, creador::PaperAcords2).empty() && r2.extres.size() == 1 && r2.extres[0].rol == 2, "els músics de la frase d'abans se'n van");
             musics::posaActual (nullptr);
         });
     }

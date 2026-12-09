@@ -805,6 +805,7 @@ namespace mibase::creador
         allargaMinim (r);           // 1.80: com a mínim 2:30 (les parts repetides porten els seus acords)
         retallaMaxim (r);           // 1.82: i com a màxim 4:30
         omplBaixosApresos (r, b, p);   // 1.86
+        omplVeuApresa (r, b, p);       // 1.91
         aplicaInstruments (r, p);   // 1.79
         return r;
     }
@@ -1306,7 +1307,9 @@ namespace mibase::creador
         }
         std::stable_sort (ev.begin(), ev.end(), [] (const Ev& p, const Ev& q) { return p.mostra != q.mostra ? p.mostra < q.mostra : (! p.on && q.on); });
         const int bloc = 256;
-        const long long total = std::min ((long long) m.L.size(), ultima + (long long) (2.0 * m.fs));
+        // 1.91: els instruments que miren endavant (el Vocal Melody, 80 ms) surten «lat» mostres tard: es compensa
+        const long long lat = std::max (0, ins.latencia());
+        const long long total = std::min ((long long) m.L.size() + lat, ultima + lat + (long long) (2.0 * m.fs));
         std::vector<float> L ((size_t) bloc), R ((size_t) bloc);
         std::vector<EventInstrument> eb;
         size_t k = 0;
@@ -1327,8 +1330,10 @@ namespace mibase::creador
             ins.processa (eb.data(), (int) eb.size(), L.data(), R.data(), n);
             for (int j = 0; j < n; ++j)
             {
-                m.L[(size_t) (ini + j)] += guany * L[(size_t) j];
-                m.R[(size_t) (ini + j)] += guany * R[(size_t) j];
+                const long long o = ini + j - lat;
+                if (o < 0 || o >= (long long) m.L.size()) continue;
+                m.L[(size_t) o] += guany * L[(size_t) j];
+                m.R[(size_t) o] += guany * R[(size_t) j];
             }
         }
     }
@@ -1454,6 +1459,26 @@ namespace mibase::creador
             if (p >= numPapers)   // 1.81: un músic de més
             {
                 const auto& ex = r.extres[(size_t) (p - numPapers)];
+                if (ex.rol == 2)   // 1.91: la veu canta la melodia a les parts on toca
+                {
+                    if (ex.font == "x") return nn;
+                    int k0 = 0;
+                    const int p0 = mu.part < 0 ? 0 : mu.part, p1 = mu.part < 0 ? (int) r.parts.size() : std::min (mu.part + 1, (int) r.parts.size());
+                    for (int ip = p0; ip < p1; ++ip)
+                    {
+                        const auto& pt = r.parts[(size_t) ip];
+                        const int c = std::max (1, pt.compassos);
+                        if (tocaALaPart (r, p, pt))
+                        {
+                            std::vector<std::pair<int, bool>> ac;
+                            for (int k = k0; k < k0 + c && k < mu.n; ++k) ac.push_back (mu.acordPerCompas[(size_t) k]);
+                            auto m = melodiaDePart (r, (size_t) ip, (int64_t) k0 * musics::ticksCompas, ac, p);
+                            nn.insert (nn.end(), m.begin(), m.end());
+                        }
+                        k0 += c;
+                    }
+                    return nn;
+                }
                 if (ex.rol == 1)
                 {
                     // el pad: l'acord de cada compàs, llarg, a les parts on toca (una octava avall si és greu)
@@ -1590,6 +1615,10 @@ namespace mibase::creador
         for (int p = numPapers; p < numMusics (r); ++p)
             if (! fet[(size_t) p] && r.extres[(size_t) (p - numPapers)].rol == 1)
                 for (auto& x : notesDe (r, mu, p)) notaPad (*m, x.nota, x.tick * segTick, (x.tick + x.durada) * segTick, 0.06f);
+        // 1.91: la veu amb el so de prova: un so suau a la melodia
+        for (int p = numPapers; p < numMusics (r); ++p)
+            if (! fet[(size_t) p] && r.extres[(size_t) (p - numPapers)].rol == 2)
+                for (auto& x : notesDe (r, mu, p)) notaPad (*m, x.nota, x.tick * segTick, (x.tick + x.durada) * segTick, 0.12f);
         detall::sonaNotes (*m, deProva, segTick);
         for (auto& [ip, nn] : ambInstrument)   // 1.77
         {
