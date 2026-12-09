@@ -3,6 +3,7 @@
 #include "Controls.h"
 #include "DialegText.h"
 #include "Dibuix.h"
+#include "EditorEstructura.h"
 #include "EscGlobal.h"
 #include "Tema.h"
 
@@ -941,6 +942,7 @@ public:
     std::function<Biblioteca&()> biblioteca;
     std::function<void (const juce::String&)> onCanvi;   // s'ha canviat alguna cosa (es desa)
     std::function<void()> onReanalitza;
+    std::function<void()> onEditaEstructura;   // 1.87
     std::function<void (int)> onDesplaca;
     std::function<void (double, int)> onAjustaU;   // 1.67: segons on comença la part, temps (0 = treu l'ajust)   // 1.62: el primer temps nou (0..3), i es torna a analitzar
     std::function<void()> onDesaBateria;   // 1.51
@@ -958,7 +960,7 @@ public:
         vistaRitmes.setScrollBarsShown (true, false);
         vistaRitmes.setScrollBarThickness (10);
         addChildComponent (vistaRitmes);
-        for (auto* b : { &btEstils, &btAfegeixEtiqueta, &btDoble, &btMeitat, &btPrimerTemps, &btTon, &btReferencia, &btRevisada, &btReanalitza, &btDesaBateria })
+        for (auto* b : { &btEstils, &btAfegeixEtiqueta, &btDoble, &btMeitat, &btPrimerTemps, &btTon, &btReferencia, &btRevisada, &btReanalitza, &btDesaBateria, &btEditaEstructura })
         {
             b->setMidaText (12.5f);
             addAndMakeVisible (b);
@@ -1001,6 +1003,8 @@ public:
         btReferencia.onClick = [this] { if (auto* f = fitxa()) { f->referencia = btReferencia.getToggleState(); canviat (f->referencia ? "Marcada com a referència" : "Ja no és de referència"); } };
         btRevisada.onClick = [this] { if (auto* f = fitxa()) { f->revisada = btRevisada.getToggleState(); canviat (f->revisada ? "Revisada" : "Torna a estar per revisar"); } };
         btReanalitza.onClick = [this] { if (onReanalitza) onReanalitza(); };
+        btEditaEstructura.onClick = [this] { if (onEditaEstructura) onEditaEstructura(); };   // 1.87
+        btEditaEstructura.setTooltip ("Obre l'editor d'estructura: l'ona de la cançó, els compassos i les parts, per escoltar-la i corregir-la a mà"_ca);
         btPrimerTemps.setTooltip ("Si els compassos han quedat desplaçats (les parts comencen mig compàs abans o després), mou on cau l'u i torna a analitzar la cançó"_ca);
         btPrimerTemps.onClick = [this] { menuPrimerTemps(); };
         btDesaBateria.setTooltip ("Torna a separar la cançó i desa la bateria sola (.wav) i el que n'ha tret el Lector (.txt) a la carpeta «Mibase bateria» de l'escriptori, per passar-ho a Claude"_ca);
@@ -1085,7 +1089,7 @@ public:
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (11.0f, true));
         const int total = f->energia.empty() ? 1 : (int) f->energia.size();
-        g.drawText ("ESTRUCTURA (" + juce::String (total) + " COMPASSOS) \xc2\xb7 CLIC A UNA PART PER CANVIAR-LA \xc2\xb7 ARROSSEGA ELS LÍMITS"_ca,
+        g.drawText ("ESTRUCTURA (" + juce::String (total) + " COMPASSOS) \xc2\xb7 CLIC A UNA PART PER CANVIAR-LA"_ca,
                     zEstructura.withHeight (16), juce::Justification::centredLeft);
         const auto franja = zonaFranja();
         g.setColour (juce::Colour (0xff121216));
@@ -1420,6 +1424,7 @@ public:
         r.removeFromBottom (8);
         r.removeFromTop (8);
         zEstructura = r;
+        btEditaEstructura.setBounds (r.getRight() - btEditaEstructura.ampladaIdeal(), r.getY() - 6, btEditaEstructura.ampladaIdeal(), 24);   // 1.87
     }
 
     // 1.56: el límit entre dues parts seguides que hi ha sota el ratolí (índex de la part de l'esquerra), o -1
@@ -1820,6 +1825,7 @@ private:
     Boto btReferencia { "Referència"_ca, std::nullopt, Boto::Estil::Tecla };
     Boto btRevisada { "Revisada", std::nullopt, Boto::Estil::Tecla };
     Boto btReanalitza { "Torna a analitzar", std::nullopt, Boto::Estil::Secundari };
+    Boto btEditaEstructura { "Edita l'estructura", dibuix::Icona::Llapis, Boto::Estil::Primari };   // 1.87
     Boto btDesaBateria { "Desa la bateria", std::nullopt, Boto::Estil::Secundari };   // 1.51
     juce::TextEditor edEtiquetes, edBpm;
     SuggerimentsEtiqueta suggeriments;   // 1.50
@@ -1919,6 +1925,7 @@ public:
         fitxa.fitxa = [this] { return bib.busca (cancoTriada); };
         fitxa.biblioteca = [this] () -> Biblioteca& { return bib; };
         fitxa.onCanvi = [this] (const juce::String& que) { missatge = que; desa(); llistaCancons.repaint(); llistaDiscs.repaint(); repaint(); };
+        fitxa.onEditaEstructura = [this] { obreEditorEstructura(); };   // 1.87
         fitxa.onReanalitza = [this]
         {
             if (auto* f = bib.busca (cancoTriada); f != nullptr && ! f->origen.empty())
@@ -2113,8 +2120,69 @@ public:
         g.drawText (t, r, juce::Justification::centredLeft, true);
     }
 
+    // ---- 1.87: l'editor d'estructura -----------------------------------------------------------------------------------
+    std::unique_ptr<EditorEstructura> editorEstructura;
+
+    void obreEditorEstructura()
+    {
+        auto* f = bib.busca (cancoTriada);
+        if (f == nullptr || ! f->analitzada || f->seccions.empty()) { missatge = "Primer s'ha d'analitzar la cançó"_ca; repaint(); return; }
+        if (! f->origen.empty()) { missatge = "Aquesta cançó és de "_ca + S (f->origen) + ": no tens el fitxer per escoltar-la"_ca; repaint(); return; }
+        if (f->compassos.size() < 2) { missatge = "Aquesta cançó es va analitzar amb una versió d'abans: torna-la a analitzar per editar l'estructura"_ca; repaint(); return; }
+        aturaEscolta();
+        EditorEstructura::Dades d;
+        d.titol = S (f->meta.titol.empty() ? juce::File (S (f->fitxer)).getFileNameWithoutExtension().toStdString() : f->meta.titol);
+        d.fitxer = juce::File (S (f->fitxer));
+        d.parts = f->seccions;
+        d.compassos = f->compassos;
+        d.sentit = llegeixDadesDe (f->fitxer);
+        d.desplacament = f->desplacamentCompas;
+        d.ajustos = ajustosDe (*f);
+        editorEstructura = std::make_unique<EditorEstructura> (std::move (d));
+        editorEstructura->colorPart = [] (const mibase::lector::Seccio& s) { return colorPart (s); };
+        editorEstructura->escolta = [this] (std::shared_ptr<mibase::bateria::Mostra> m) { if (escolta) escolta (m); };
+        const auto fitxer = f->fitxer;
+        editorEstructura->onDesa = [this, fitxer] (const EditorEstructura::Resultat& r)
+        {
+            auto* fx = bib.busca (fitxer);
+            if (fx == nullptr) return;
+            fx->seccions = r.parts;
+            fx->compassos = r.compassos;   // les parts hi són a sobre: refaCompassos les reubica pel temps
+            fx->seccionsCorregides = true;
+            fx->revisada = true;           // revisada: compta sencera i no es torna a analitzar en bloc
+            if (r.graellaCanviada)
+            {
+                fx->desplacamentCompas = r.desplacament;
+                fx->ajustosU.clear();
+                for (auto& a : r.ajustos) fx->ajustosU.push_back ({ a.segons, a.temps });
+            }
+            mibase::cancons::recalculaProgressions (*fx);
+            desa();
+            if (r.graellaCanviada && ! refaCompassos (fitxer)) cuaAnalisi (fitxer);
+            missatge = r.graellaCanviada ? "Estructura desada; els compassos s'han refet a partir de les banderetes de l'u. La cançó queda revisada."_ca
+                                         : "Estructura desada. La cançó queda revisada."_ca;
+            fitxa.actualitza();
+            llistaCancons.repaint();
+            omplDiscs();   // el comptador de revisades
+            repaint();
+        };
+        editorEstructura->onTanca = [this]
+        {
+            juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<Contingut> (this)]
+            {
+                if (sp == nullptr) return;
+                sp->editorEstructura.reset();
+                sp->repaint();
+            });
+        };
+        addAndMakeVisible (*editorEstructura);
+        editorEstructura->setBounds (getLocalBounds());
+        editorEstructura->grabKeyboardFocus();
+    }
+
     void resized() override
     {
+        if (editorEstructura != nullptr) editorEstructura->setBounds (getLocalBounds());   // 1.87
         auto r = getLocalBounds();
         zonaEstat = r.removeFromBottom (40);
         auto dalt = r.removeFromTop (54).reduced (18, 10);

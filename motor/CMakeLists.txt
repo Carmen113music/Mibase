@@ -22,6 +22,7 @@ add_library(mibase_motor STATIC
     src/Internet.cpp
     src/XarxaAmbient.cpp
     src/DadesCanco.cpp
+    src/EditaEstructura.cpp
     src/LectorBateria.cpp
     src/LectorBaix.cpp
     src/Wav.cpp

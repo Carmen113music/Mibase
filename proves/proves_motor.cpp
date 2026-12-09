@@ -1,3 +1,4 @@
+#include "mibase/EditaEstructura.h"
 // Proves automàtiques del motor de Mibase.
 // S'executen a qualsevol sistema (Linux a la sessió de Claude, Windows a GitHub Actions).
 
@@ -270,6 +271,7 @@ namespace
 #include "proves_183.inc"
 #include "proves_185.inc"
 #include "proves_186.inc"
+#include "proves_187.inc"
 #include "proves_155.inc"
 
 int main()
@@ -2553,6 +2555,7 @@ int main()
     proves183();
     proves185();
     proves186();
+    proves187();
     proves155();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
