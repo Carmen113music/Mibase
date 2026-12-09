@@ -119,6 +119,18 @@ namespace mibase::estructura
             }
             ajustos.push_back ({ b[j], triat });
         }
+        // 1.88: i cada bandereta, una àncora: l'u més proper hi queda exactament a sobre
+        const auto c = compassosDe (d, desplacament, ajustos);
+        for (double t : b)
+        {
+            if (c.empty()) break;
+            double m = c.front();
+            for (double x : c) if (std::abs (x - t) < std::abs (m - t)) m = x;
+            lector::AjustU a;
+            a.segons = m;
+            a.cap = t;
+            ajustos.push_back (a);
+        }
     }
 
     Parts reubica (const Parts& s, const std::vector<double>& de, const std::vector<double>& a)

@@ -54,7 +54,25 @@ public:
         compassos = dades.compassos;
         desplacament = dades.desplacament;
         ajustos = dades.ajustos;
+        for (auto& a : dades.ajustos) if (a.cap >= 0.0) banderetes.push_back (a.cap);   // 1.88: les banderetes desades
         setWantsKeyboardFocus (true);
+        // 1.88: el volum de la cançó i el de la claqueta (si la cançó és molt forta, la claqueta no se sent)
+        for (auto* sl : { &volCanco, &volClaqueta })
+        {
+            sl->setSliderStyle (juce::Slider::LinearHorizontal);
+            sl->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+            sl->setRange (0.0, 1.0, 0.01);
+            sl->setWantsKeyboardFocus (false);
+            sl->setColour (juce::Slider::trackColourId, tema::accent);
+            sl->setColour (juce::Slider::thumbColourId, tema::text);
+            sl->setColour (juce::Slider::backgroundColourId, tema::linia);
+            sl->onDragEnd = [this] { if (sonant) playDes (posicio()); grabKeyboardFocus(); };
+            addAndMakeVisible (sl);
+        }
+        volCanco.setValue (0.7, juce::dontSendNotification);
+        volClaqueta.setValue (0.6, juce::dontSendNotification);
+        volCanco.setTooltip ("Volum de la cançó"_ca);
+        volClaqueta.setTooltip ("Volum de la claqueta"_ca);
         for (auto* b : { &btPlay, &btClic, &btMenys, &btMes, &btTot, &btDesfes, &btCancela, &btDesa })
         {
             b->setMidaText (12.5f);
@@ -92,7 +110,10 @@ public:
         g.drawText ("Estructura: "_ca + dades.titol, zTitol, juce::Justification::centredLeft, true);
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (12.0f));
-        g.drawText (textInfo(), zInfo, juce::Justification::centredLeft, true);
+        g.drawText (textInfo(), zInfo.withTrimmedRight (440), juce::Justification::centredLeft, true);
+        g.setColour (tema::suau);
+        g.drawText ("Cançó"_ca, volCanco.getBounds().translated (-56, 0).withWidth (52), juce::Justification::centredRight, false);
+        g.drawText ("Claqueta"_ca, volClaqueta.getBounds().translated (-66, 0).withWidth (62), juce::Justification::centredRight, false);
 
         // regla
         g.setColour (tema::superficie);
@@ -227,7 +248,13 @@ public:
         dalt.removeFromRight (12);
         zTitol = dalt;
         r.removeFromTop (4);
-        zInfo = r.removeFromTop (20);
+        zInfo = r.removeFromTop (22);
+        {
+            auto v = zInfo;
+            volClaqueta.setBounds (v.removeFromRight (130));
+            v.removeFromRight (76);
+            volCanco.setBounds (v.removeFromRight (130));
+        }
         r.removeFromTop (6);
         zAjuda = r.removeFromBottom (36);
         r.removeFromBottom (6);
@@ -380,6 +407,7 @@ private:
     Boto btDesfes { "Desfés"_ca, dibuix::Icona::Desfes, Boto::Estil::Secundari };
     Boto btCancela { "Cancel·la"_ca, std::nullopt, Boto::Estil::Secundari };
     Boto btDesa { "Desa", std::nullopt, Boto::Estil::Primari };
+    juce::Slider volCanco, volClaqueta;
     juce::Rectangle<int> zTitol, zInfo, zRegla, zParts, zOna, zAjuda;
 
     static juce::String S (const std::string& s) { return juce::String::fromUTF8 (s.data(), (int) s.size()); }
@@ -561,6 +589,8 @@ private:
         m->fs = fs;
         m->L.assign (audio.getReadPointer (0) + i0, audio.getReadPointer (0) + i0 + n);
         m->R.assign (audio.getReadPointer (1) + i0, audio.getReadPointer (1) + i0 + n);
+        if (const float gc = (float) std::pow (volCanco.getValue(), 1.6); gc < 0.999f)   // 1.88: el volum de la cançó
+            for (size_t k = 0; k < m->L.size(); ++k) { m->L[k] *= gc; m->R[k] *= gc; }
         if (btClic.getToggleState()) posaClaqueta (*m, t);
         escolta (m);
         sonant = true;
@@ -579,7 +609,7 @@ private:
         {
             const auto i0 = (long long) std::llround ((tt - t) * fs);
             const double fr = u ? 1760.0 : 1175.0;
-            const float g = u ? 0.55f : 0.35f;
+            const float g = (u ? 0.55f : 0.35f) * (float) (2.2 * std::pow (volClaqueta.getValue(), 1.6));   // 1.88: el volum de la claqueta
             const int llarg = (int) (0.035 * fs);
             for (int j = 0; j < llarg; ++j)
             {
@@ -717,9 +747,10 @@ private:
     {
         if (! dades.sentit.has_value()) return;
         int des = dades.desplacament;
-        std::vector<mibase::lector::AjustU> aj = dades.ajustos;
+        std::vector<mibase::lector::AjustU> aj;
+        for (auto& a : dades.ajustos) if (a.cap < 0.0) aj.push_back (a);   // sense les banderetes d'abans
         if (! banderetes.empty()) mibase::estructura::deBanderetes (*dades.sentit, banderetes, des, aj);
-        const auto nous = banderetes.empty() ? dades.compassos : mibase::estructura::compassosDe (*dades.sentit, des, aj);
+        const auto nous = mibase::estructura::compassosDe (*dades.sentit, des, aj);
         if (nous.size() >= 2)
         {
             parts = mibase::estructura::reubica (parts, compassos, nous);
@@ -727,7 +758,7 @@ private:
         }
         desplacament = des;
         ajustos = aj;
-        graellaCanviada = ! banderetes.empty();
+        graellaCanviada = true;
         selA = selB = -1;
         if (sonant && btClic.getToggleState()) playDes (posicio());   // la claqueta, amb els compassos nous
         repaint();

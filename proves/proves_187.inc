@@ -41,13 +41,14 @@ namespace
             const auto c1 = estructura::compassosDe (d, des, aj);
             bool hiEs = false, abans = false;
             for (double x : c1) { hiEs = hiEs || std::abs (x - 11.5) < 1e-6; abans = abans || std::abs (x - 1.5) < 1e-6; }
-            comprova (des == 1 && aj.empty() && hiEs && abans, "una bandereta: l'u es mou cap endavant i cap enrere");
+            auto senseAncores = [] (const std::vector<lector::AjustU>& v) { int n = 0; for (auto& a : v) n += a.cap < 0.0; return n; };
+            comprova (des == 1 && senseAncores (aj) == 0 && hiEs && abans, "una bandereta: l'u es mou cap endavant i cap enrere");
             // una segona bandereta que no cau en un u (a 21,0 s): a partir d'aquí es mou
             estructura::deBanderetes (d, { 11.5, 21.0 }, des, aj);
             const auto c2 = estructura::compassosDe (d, des, aj);
             bool primera = false, segona = false;
             for (double x : c2) { primera = primera || std::abs (x - 11.5) < 1e-6; segona = segona || std::abs (x - 21.0) < 1e-6; }
-            comprova (aj.size() == 1 && primera && segona, "dues banderetes: totes dues cauen en un u");
+            comprova (senseAncores (aj) == 1 && primera && segona, "dues banderetes: totes dues cauen en un u");
             // reubicar les parts pel temps
             estructura::Parts s;
             lector::Seccio x; x.nom = "Estrofa"; x.compasIni = 0; x.compasFi = 5;

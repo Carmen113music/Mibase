@@ -2154,7 +2154,12 @@ public:
             {
                 fx->desplacamentCompas = r.desplacament;
                 fx->ajustosU.clear();
-                for (auto& a : r.ajustos) fx->ajustosU.push_back ({ a.segons, a.temps });
+                fx->ancoresU.clear();
+                for (auto& a : r.ajustos)
+                {
+                    if (a.cap >= 0.0) fx->ancoresU.push_back ({ a.segons, a.cap });   // 1.88: l'u, exactament a la bandereta
+                    else fx->ajustosU.push_back ({ a.segons, a.temps });
+                }
             }
             mibase::cancons::recalculaProgressions (*fx);
             desa();
@@ -3181,6 +3186,7 @@ private:
     {
         std::vector<mibase::lector::AjustU> v;
         for (auto& [t, d] : f.ajustosU) v.push_back ({ t, d });
+        for (auto& [t, cap] : f.ancoresU) { mibase::lector::AjustU a; a.segons = t; a.cap = cap; v.push_back (a); }   // 1.88
         return v;
     }
 

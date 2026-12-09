@@ -301,6 +301,8 @@ Menú **Song Creator** de la barra de dalt (al costat de Fitxer): **Song Creator
   - **Esborrar**: clic a una part i **Supr** (la d'abans s'allarga). Les lletres també li canvien el nom; doble clic o botó dret, el menú.
   - **Límits**: arrossega'ls a la franja de les parts.
   - **Bandereta de l'u**: si els compassos estan mal posats, fes zoom (Ctrl+roda o «+»), posa el capçal al primer temps d'un compàs que sentis clar i prem **U** (o botó dret a l'ona → «Posa aquí la bandereta de l'u»). Mibase refà els compassos de tota la cançó, cap endavant i cap enrere. Si en algun tros encara no quadra, posa-hi una altra bandereta: a partir d'allà es corregeix.
+  - (1.88) La bandereta deixa l'u **exactament** on la poses: tota la reixeta es mou (i, entre dues banderetes, s'estira o s'arronsa) perquè hi quadri. En tornar a obrir l'editor, les banderetes hi són.
+  - (1.88) **Volum de la cançó i de la claqueta**: dues barres a dalt a la dreta (si la cançó sona molt forta, baixa-la o puja la claqueta).
   - **Ctrl+Z** desfà; ← → mouen el capçal d'un compàs. En desar, la cançó queda **revisada**.
 - **Baix amb les línies apreses** (1.86): a la targeta del Baix, «Toca» → **De la biblioteca: les línies de baix apreses de les teves cançons**. Fa servir les línies que ha après analitzant les cançons (les revisades compten el doble), adaptades als acords nous (la tercera, menor o major, segons l'acord). Al menú de la part, «Una altra línia apresa» en tria una altra. L'opció de sempre («seguint el bombo») continua igual.
 - **Neteja el taulell de treball** (1.86): Fitxer → «Neteja el taulell de treball». Treu les pistes (no els busos), els acords, l'estructura (Intro, Estrofa...), el bucle i els marcadors: el deixa com un projecte nou. Ctrl+Z ho torna. «Passa a pistes» també ho fa abans de posar-hi la cançó.
@@ -720,6 +722,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.88.0** — **Banderetes exactes i volums**. A l'editor d'estructura, l'u queda exactament a la bandereta (abans anava al temps detectat més proper). Volum de la cançó i de la claqueta.
 - **1.87.0** — **Editor d'estructura** al Lector: ona amb zoom, capçal, espai per escoltar, claqueta, crear parts seleccionant compassos, esborrar amb Supr (la d'abans s'allarga), arrossegar límits, banderetes de l'u que refan els compassos de tota la cançó, desfer. En desar, la cançó queda revisada.
 - **1.86.0** — **Baix amb les línies apreses i «Neteja el taulell»**. El baix pot tocar les línies apreses de les cançons, adaptades als acords nous. Fitxer → «Neteja el taulell de treball». «Passa a pistes» també treu l'estructura, el bucle i els marcadors d'abans.
 - **1.85.0** — **Retocar els músics i «Passa a pistes» de zero**. Al menú de cada part: un altre patró o un altre músic per instrument (en aquella part o a tota la cançó). «Passa a pistes» buida el projecte abans (es pot desfer).

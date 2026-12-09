@@ -44,7 +44,8 @@ namespace mibase::cancons
         bool cercadaInternet = false;
         std::vector<std::string> generesInternet;   // 1.62: els estils que hi ha a internet (per triar-ne)
         int desplacamentCompas = 0;                 // 1.62: el primer temps, mogut a mà (0..3 temps)
-        std::vector<std::pair<double, int>> ajustosU;   // 1.67: a partir de cada moment (segons), l'u mogut tants temps
+        std::vector<std::pair<double, int>> ajustosU;
+        std::vector<std::pair<double, double>> ancoresU;   // 1.88: banderetes de l'u: l'u de «segons» va exactament a «cap»   // 1.67: a partir de cada moment (segons), l'u mogut tants temps
         std::vector<std::string> etiquetesEscoltades;   // 1.63: les que proposa Mibase escoltant la cançó (en català)
         bool referencia = false;            // pesa més a l'estil
         bool revisada = false;              // en Roger ja l'ha revisada

@@ -109,6 +109,29 @@ namespace mibase::lector
             nou.insert (nou.end(), U.begin() + q, U.end());
             U = std::move (nou);
         }
+        // 1.88: les àncores (banderetes): els temps es mouen perquè l'u caigui exactament on en Roger l'ha posat
+        {
+            std::vector<std::pair<double, double>> anc;
+            for (auto& aj : ajustos) if (aj.cap >= 0.0) anc.push_back ({ aj.segons, aj.cap - aj.segons });
+            std::sort (anc.begin(), anc.end());
+            if (! anc.empty())
+            {
+                auto desfas = [&] (double t)
+                {
+                    if (t <= anc.front().first) return anc.front().second;
+                    if (t >= anc.back().first) return anc.back().second;
+                    for (size_t k = 0; k + 1 < anc.size(); ++k)
+                        if (t <= anc[k + 1].first)
+                        {
+                            const double f = (t - anc[k].first) / std::max (1e-9, anc[k + 1].first - anc[k].first);
+                            return anc[k].second + f * (anc[k + 1].second - anc[k].second);
+                        }
+                    return anc.back().second;
+                };
+                for (auto& t : U) t = std::max (0.0, t + desfas (t));
+                for (size_t k = 1; k < U.size(); ++k) U[k] = std::max (U[k], U[k - 1] + 1e-3);
+            }
+        }
         if (U == T) return r;
         // 2. el que s'ha sentit, repartit als temps nous (per la part de cada temps vell que cau a cada temps nou)
         const size_t nV = T.size() - 1, nN = U.size() - 1;

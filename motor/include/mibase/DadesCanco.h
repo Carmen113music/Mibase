@@ -41,7 +41,14 @@ namespace mibase::lector
 
     /** 1.67: a partir d'un moment de la cançó (l'inici d'una part), l'u es mou «temps» temps (+ més tard, − més aviat).
         El compàs d'abans absorbeix la diferència (es fa més curt o més llarg) i la resta de la cançó no es toca. */
-    struct AjustU { double segons = 0.0; int temps = 0; };
+    struct AjustU
+    {
+        double segons = 0.0;
+        int temps = 0;
+        /** 1.88: una «àncora» (bandereta de l'u): l'u que era a «segons» passa a ser exactament a «cap» (segons). Entre
+            dues àncores els temps s'estiren o s'arronsen; abans de la primera i després de l'última es mouen igual. -1: no ho és. */
+        double cap = -1.0;
+    };
 
     /** Els compassos de tot plegat, amb l'u mogut «desplacament» temps respecte del que es va trobar (a tota la cançó)
         i els ajustos de l'u de cada part. */
