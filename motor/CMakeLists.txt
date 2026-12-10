@@ -25,6 +25,7 @@ add_library(mibase_motor STATIC
     src/XarxaAmbient.cpp
     src/DadesCanco.cpp
     src/LectorAcomp.cpp
+    src/LectorNeteja.cpp
     src/EditaEstructura.cpp
     src/LectorBateria.cpp
     src/LectorBaix.cpp

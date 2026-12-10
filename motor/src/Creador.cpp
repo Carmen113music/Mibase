@@ -985,13 +985,14 @@ namespace mibase::creador
         {
             const auto& f = b.cancons[k];
             if (w[k] <= 0.0 || f.bateria.size() < 8) continue;
+            const auto bateriaF = lector::bateriaNeta (f.bateria);   // 1.93: sense el shaker pres per caixa
             double d = 1e9;
             for (double x : { f.bpm, f.bpm * 2.0, f.bpm / 2.0 }) d = std::min (d, std::abs (x - r.bpm));
             const double pesTempo = std::exp (-d / 15.0);
             std::map<std::string, std::pair<int, int>> vist;
-            for (int m = 0; m < (int) f.bateria.size(); ++m)
+            for (int m = 0; m < (int) bateriaF.size(); ++m)
             {
-                const auto& g = f.bateria[(size_t) m];
+                const auto& g = bateriaF[(size_t) m];
                 std::string clau;
                 int cops = 0;
                 for (int c = 0; c < lector::Plat; ++c) for (auto v : g[(size_t) c]) { clau.push_back (v > 0 ? 'x' : '.'); cops += v > 0; }
@@ -1016,11 +1017,13 @@ namespace mibase::creador
             const auto& tria = *v[std::discrete_distribution<size_t> (pw.begin(), pw.end()) (atzar)];
             const auto& f = b.cancons[tria.canco];
             rt.hiHa = true;
-            rt.bateria = f.bateria[(size_t) tria.compas];
+            const auto bateriaF = lector::bateriaNeta (f.bateria);          // 1.93
+            const auto baixF = lector::baixQuadrat (f.baix, bateriaF);       // 1.93: el baix a temps amb la bateria
+            rt.bateria = bateriaF[(size_t) tria.compas];
             for (auto& carril : { lector::Plat, lector::Toms }) rt.bateria[(size_t) carril].fill (0);   // els plats i els toms els posa la intensitat
-            if (tria.compas < (int) f.baix.size())
+            if (tria.compas < (int) baixF.size())
             {
-                const auto& cb = f.baix[(size_t) tria.compas];
+                const auto& cb = baixF[(size_t) tria.compas];
                 int arrel = -1;
                 for (auto& a : f.acords) if (tria.compas + 0.01 >= a.compas && tria.compas + 0.01 < a.compas + a.durada) { arrel = a.arrel; break; }
                 int greu = 127;
@@ -1184,9 +1187,10 @@ namespace mibase::creador
         {
             const auto& f = b.cancons[k];
             if (w[k] <= 0.0 || f.baix.empty() || f.acords.empty()) continue;
-            for (int m = 0; m < (int) f.baix.size(); ++m)
+            const auto baixF = lector::baixQuadrat (f.baix, lector::bateriaNeta (f.bateria));   // 1.93: a temps amb la bateria
+            for (int m = 0; m < (int) baixF.size(); ++m)
             {
-                const auto& cb = f.baix[(size_t) m];
+                const auto& cb = baixF[(size_t) m];
                 int arrel = -1; bool menor = false;
                 for (auto& a : f.acords)
                     if (m + 0.01 >= a.compas && m + 0.01 < a.compas + a.durada) { arrel = a.arrel; menor = a.menor; break; }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mibase/LectorBateria.h"
 #include "mibase/LectorCancons.h"
 
 #include <array>
@@ -57,4 +58,14 @@ namespace mibase::lector
     /** El mateix, a partir dels acords d'una fitxa (arrel per mig compàs, -1 si no n'hi ha). */
     std::string patroBaix (const std::vector<CompasBaix>& b, const std::vector<int>& arrelPerMig, int ini, int fi);
     std::vector<int> arrelPerMig (const Analisi& a);
+
+    // ---- 1.93: netejar la bateria i el baix extrets (es fa en fer-los servir; les dades desades no es toquen) ----
+    /** El shaker (o una pandereta) que la xarxa ha pres per caixa: en un compàs amb molts cops de caixa, els que no són
+        al 2 i al 4 i són més fluixos que els del 2 i el 4 passen al charles; si cap no és al 2 ni al 4 i són molts i
+        iguals, tots. Els redobles de caixa (forts) es queden. */
+    std::vector<Graella> bateriaNeta (const std::vector<Graella>& g);
+    /** El baix quadrat amb la bateria: si a tota la cançó els atacs del baix cauen sistemàticament una setzena abans o
+        després dels cops de bombo i caixa, es mou tot; i cada atac que cau just al costat d'un cop de bombo (o de caixa)
+        on no n'hi ha cap es posa amb el cop. */
+    std::vector<CompasBaix> baixQuadrat (const std::vector<CompasBaix>& b, const std::vector<Graella>& bat);
 }
