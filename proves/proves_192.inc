@@ -158,7 +158,10 @@ namespace
                     for (auto& x : creador::notesPerPaper (r, part)[(size_t) creador::PaperAcords]) s.insert ((int) (x.tick % musics::ticksCompas) / 15);
                     return s;
                 };
-                comprova (! ritme (e).empty() && ! ritme (t).empty() && ritme (e) != ritme (t), "l'estrofa i la tornada fan variacions diferents");
+                // (si el patró té variacions diferents per a l'estrofa i la tornada, se senten; n'hi ha que no en tenen)
+                const auto ve = guitarra::variacioPart (*pt, PartCanco::Estrofa), vt = guitarra::variacioPart (*pt, PartCanco::Tornada);
+                const bool diferents = guitarra::textPassos (ve.passos) != guitarra::textPassos (vt.passos) || ve.pasTicks != vt.pasTicks;
+                comprova (! ritme (e).empty() && ! ritme (t).empty() && (! diferents || ritme (e) != ritme (t)), "l'estrofa i la tornada fan la seva variació");
             }
             // «un altre patró» d'una part el canvia a tota la cançó
             creador::unAltrePatro (r, e >= 0 ? e : 0, creador::PaperAcords);
