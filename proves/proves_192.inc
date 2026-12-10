@@ -152,16 +152,18 @@ namespace
             for (int i = 0; i < (int) r.parts.size(); ++i) { if (r.parts[(size_t) i].nom == "Estrofa" && e < 0) e = i; if (r.parts[(size_t) i].nom == "Tornada" && t < 0) t = i; }
             if (e >= 0 && t >= 0)
             {
-                auto ritme = [&] (int part)
+                auto ritme = [&] (int part)   // el que toca al primer compàs: moment, nota, força i durada
                 {
-                    std::set<int> s;
-                    for (auto& x : creador::notesPerPaper (r, part)[(size_t) creador::PaperAcords]) s.insert ((int) (x.tick % musics::ticksCompas) / 15);
+                    std::set<std::array<int, 4>> s;
+                    const auto nn = creador::notesPerPaper (r, part)[(size_t) creador::PaperAcords];
+                    const int64_t t0 = nn.empty() ? 0 : nn.front().tick - nn.front().tick % musics::ticksCompas;
+                    for (auto& x : nn) if (x.tick - t0 < musics::ticksCompas) s.insert ({ (int) (x.tick - t0), x.nota, x.vel, x.durada });
                     return s;
                 };
                 // (si el patró té variacions diferents per a l'estrofa i la tornada, se senten; n'hi ha que no en tenen)
                 const auto ve = guitarra::variacioPart (*pt, PartCanco::Estrofa), vt = guitarra::variacioPart (*pt, PartCanco::Tornada);
                 const bool diferents = guitarra::textPassos (ve.passos) != guitarra::textPassos (vt.passos) || ve.pasTicks != vt.pasTicks;
-                comprova (! ritme (e).empty() && ! ritme (t).empty() && (! diferents || ritme (e) != ritme (t)), "l'estrofa i la tornada fan la seva variació");
+                comprova (! ritme (e).empty() && ! ritme (t).empty() && (! diferents || ritme (e) != ritme (t)), "l'estrofa i la tornada fan la seva variació (" + pt->id + ")");
             }
             // «un altre patró» d'una part el canvia a tota la cançó
             creador::unAltrePatro (r, e >= 0 ? e : 0, creador::PaperAcords);
