@@ -419,6 +419,16 @@ namespace mibase::musics
         };
         const bool menor = a.menor;
         auto tercera = menor ? 3 : 4;
+        // 1.93.1: una veu de l'acord amb una tensió que no és de la tonalitat (la 6a major damunt de C#m a C# menor, de les
+        // formes «6/9» de Jammer): una nota llarga que xoca amb la resta. Va a la nota de l'acord més propera.
+        auto dinsTonalitat = [&] (int iv0)
+        {
+            const int r = modul (iv0, 12);
+            if (r == 0 || r == tercera || r == 7 || alEscala (arrel + r, c.to, c.tonMenor)) return iv0;
+            int millor = 0;
+            for (int x : { 0, tercera, 7, 12 }) if (std::abs (x - r) < std::abs (millor - r)) millor = x;
+            return iv0 - r + millor;
+        };
         auto setena = [&]
         {
             if (menor || c.dominant) return 10;
@@ -431,7 +441,14 @@ namespace mibase::musics
             if (c.bib != nullptr)   // 1.76: les formes d'acord de Jammer (la guitarra sona com una guitarra)
             {
                 notes = notesAcord (*c.bib, veus, arrel, menor);
-                if (! notes.empty()) return;
+                if (! notes.empty())
+                {
+                    const int n0 = notes.front() - modul (notes.front() - arrel, 12);   // l'arrel sota la nota més greu
+                    for (auto& x : notes) x = std::clamp (n0 + dinsTonalitat (x - n0), 0, 127);
+                    std::sort (notes.begin(), notes.end());
+                    notes.erase (std::unique (notes.begin(), notes.end()), notes.end());
+                    return;
+                }
             }
             const int b = 52 + modul (arrel - 4, 12);   // l'acord sencer, al mig del teclat (de Mi3 a Re#4)
             for (int iv : { 0, tercera, 7, 12 }) notes.push_back (limita (b + iv));
@@ -457,6 +474,7 @@ namespace mibase::musics
                         if (! okPc && alEscala (arrel + altre, c.to, c.tonMenor)) iv = altre;
                     }
             }
+            else if (n.tipus == Tipus::VeuAcord) iv = dinsTonalitat (pc);
         }
         notes.push_back (limita (base + iv));
     }
