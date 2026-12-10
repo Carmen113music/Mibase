@@ -18,7 +18,7 @@ namespace
                 for (size_t i = 0; i < (size_t) (0.25 * fs) && a + i < x.size(); ++i)
                 {
                     const double env = sostingut ? 0.6 + 0.4 * std::exp (-(double) i / fs / 0.05) : std::exp (-(double) i / fs / 0.02);
-                    x[a + i] = (float) (0.3 * env * (0.6 * std::sin (2.0 * M_PI * 220.0 * i / fs) + 0.4 * u (at)));
+                    x[a + i] = (float) (0.3 * env * (0.6 * std::sin (2.0 * 3.14159265358979 * 220.0 * i / fs) + 0.4 * u (at)));
                 }
             }
             std::vector<double> temps;

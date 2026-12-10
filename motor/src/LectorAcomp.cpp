@@ -16,7 +16,8 @@ namespace mibase::lector
         const int salt = 128;
         const size_t nf = n / (size_t) salt;
         std::vector<float> rms (nf, 0.0f), nov (nf, 0.0f);
-        const double a1 = std::exp (-2.0 * M_PI * 120.0 / fs), a2 = std::exp (-2.0 * M_PI * 1500.0 / fs);
+        constexpr double pi = 3.14159265358979323846;
+        const double a1 = std::exp (-2.0 * pi * 120.0 / fs), a2 = std::exp (-2.0 * pi * 1500.0 / fs);
         double lp1 = 0.0, lp2 = 0.0;
         double antL = 0.0, antH = 0.0;
         for (size_t f = 0; f < nf; ++f)
