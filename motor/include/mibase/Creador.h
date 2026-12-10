@@ -348,4 +348,22 @@ namespace mibase::creador
     std::vector<std::vector<musics::NotaSona>> notesPerPaper (const Proposta& r, int part);
     /** 1.77: fa sonar unes notes (ticks de 120 per temps) amb un instrument, fora del fil d'àudio, i les suma a «m». */
     void sonaAmbInstrument (bateria::Mostra& m, Instrument& ins, const std::vector<musics::NotaSona>& notes, double segTick, float guany);
+    // ---- 1.94: revisió harmònica ----
+    /** Com de permissiva és la revisió amb les notes de pas (en ticks de 120 per temps): el baix, poc; la melodia, més. */
+    struct ToleranciaHarmonia { int pas = 60; };
+    /** Una nota encaixa amb l'acord (arrel 0..11, menor) i la tonalitat? Encaixa si és de l'acord. Si no, només si és una
+        nota de pas: curta (fins a «pas» ticks), fora del primer temps i de la tonalitat sense fregar (mig to per sobre)
+        cap nota de l'acord; o, si és cromàtica, molt curta (una setzena), fora de temps i va a parar a mig to d'una nota
+        de l'acord («seguent», -1 = no se sap). */
+    bool encaixa (int nota, int64_t tick, int durada, int arrel, bool menorAcord, int to, bool tonMenor,
+                  const ToleranciaHarmonia& tol, int seguent = -1);
+    /** La nota de l'acord més propera (a igual distància, la de sota). */
+    int notaDeLacord (int nota, int arrel, bool menorAcord);
+    /** 1.94: revisa les notes d'un instrument (ticks des de l'inici; «acords» = l'acord de cada compàs): la nota que no
+        encaixa amb l'acord on comença va a la nota de l'acord més propera, i la que s'allarga dins d'un acord on no
+        encaixa es talla al canvi d'acord. Les notes repetides (mateix to i moment) es treuen. Torna quantes n'ha tocat. */
+    int revisaHarmonia (std::vector<musics::NotaSona>& notes, const std::vector<std::pair<int, bool>>& acords, int to,
+                        bool tonMenor, const ToleranciaHarmonia& tol);
+    /** 1.94: el mateix per al baix per setzenes (la graella de l'Escolta). */
+    int revisaHarmoniaBaix (std::vector<lector::CompasBaix>& baix, const std::vector<std::pair<int, bool>>& acords, int to, bool tonMenor);
 }

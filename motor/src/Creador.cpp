@@ -1472,11 +1472,31 @@ namespace mibase::creador
             const int n = mu.n = (int) acordPerCompas.size();
             const double compas = 240.0 / r.bpm;
             for (int k = 0; k <= n; ++k) f.compassos.push_back (k * compas);
+            // 1.94: tot al seu lloc: el baix i les notes dels músics de la banda, revisats amb l'acord de cada compàs
+            revisaHarmoniaBaix (f.baix, acordPerCompas, r.to, r.menor);
+            {
+                std::map<int, std::vector<musics::NotaSona>> perPaper;
+                std::vector<musics::NotaSona> resta;
+                for (auto& x : mu.notesB)
+                {
+                    const bool bat = x.rol == musics::Rol::Bateria || x.rol == musics::Rol::Peca || x.rol == musics::Rol::Redobles;
+                    if (bat) resta.push_back (x); else perPaper[paperDeNota (x)].push_back (x);
+                }
+                for (auto& [paper, nn] : perPaper)
+                {
+                    ToleranciaHarmonia tol;
+                    if (paper == PaperBaix) tol.pas = musics::ticksCompas / 16;
+                    revisaHarmonia (nn, acordPerCompas, r.to, r.menor, tol);
+                    resta.insert (resta.end(), nn.begin(), nn.end());
+                }
+                std::stable_sort (resta.begin(), resta.end(), [] (const musics::NotaSona& a, const musics::NotaSona& b) { return a.tick < b.tick; });
+                mu.notesB = std::move (resta);
+            }
             return mu;
         }
 
         // Les notes d'un instrument: les de la banda o, si no en toca cap, les de la biblioteca (Acords 2: només de banda)
-        std::vector<musics::NotaSona> notesDe (const Proposta& r, const Muntatge& mu, int p)
+        std::vector<musics::NotaSona> notesDeSenseRevisar (const Proposta& r, const Muntatge& mu, int p)
         {
             std::vector<musics::NotaSona> nn;
             if (calla (r, p)) return nn;   // 1.79: no toca
@@ -1585,6 +1605,18 @@ namespace mibase::creador
                 }
             return nn;
         }
+
+        // 1.94: i revisades amb l'acord de cada compàs (cap nota que no hi encaixi). La bateria no es toca.
+        std::vector<musics::NotaSona> notesDe (const Proposta& r, const Muntatge& mu, int p)
+        {
+            auto nn = notesDeSenseRevisar (r, mu, p);
+            if (p == PaperBateria || nn.empty()) return nn;
+            ToleranciaHarmonia tol;
+            if (p == PaperBaix) tol.pas = musics::ticksCompas / 16;                                          // el baix: poca cosa
+            else if (p >= numPapers && r.extres[(size_t) (p - numPapers)].rol == 2) tol.pas = musics::ticksTemps;   // la veu: notes de pas d'un temps
+            revisaHarmonia (nn, mu.acordPerCompas, r.to, r.menor, tol);
+            return nn;
+        }
     }
 
     std::vector<std::vector<musics::NotaSona>> notesPerPaper (const Proposta& r, int part)
@@ -1646,7 +1678,7 @@ namespace mibase::creador
             }
         const bool batBib = ! hiHaBat && ! fet[0] && ! calla (r, PaperBateria), baixBib = ! hiHaBaix && ! fet[1] && ! calla (r, PaperBaix);
         std::shared_ptr<bateria::Mostra> m;
-        if (batBib || baixBib) m = cancons::sonaPart (f, 0, n, fs, batBib, baixBib);
+        if (batBib || baixBib) m = cancons::sonaPart (f, 0, n, fs, batBib, baixBib, false);   // 1.94: ja és a lloc (no es torna a quadrar)
         if (m == nullptr)
         {
             m = std::make_shared<bateria::Mostra>();

@@ -60,12 +60,15 @@ namespace mibase::cancons
         }
     }
 
-    std::shared_ptr<bateria::Mostra> sonaPart (const Fitxa& fOriginal, int ini, int fi, double fs, bool ambBateria, bool ambBaix)
+    std::shared_ptr<bateria::Mostra> sonaPart (const Fitxa& fOriginal, int ini, int fi, double fs, bool ambBateria, bool ambBaix, bool neteja)
     {
         // 1.93: la bateria sense el shaker pres per caixa i el baix a temps amb la bateria (les dades no es toquen)
         Fitxa f = fOriginal;
-        f.bateria = lector::bateriaNeta (fOriginal.bateria);
-        f.baix = lector::baixQuadrat (fOriginal.baix, f.bateria);
+        if (neteja)
+        {
+            f.bateria = lector::bateriaNeta (fOriginal.bateria);
+            f.baix = lector::baixQuadrat (fOriginal.baix, f.bateria);
+        }
         if (fi <= ini || fs <= 0.0) return nullptr;
         const bool hiHaBat = ambBateria && ini < (int) f.bateria.size();
         const bool hiHaBaix = ambBaix && ini < (int) f.baix.size();

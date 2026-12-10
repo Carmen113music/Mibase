@@ -14,6 +14,7 @@ namespace mibase::cancons
     double segonsCompas (const Fitxa& f, int k);
 
     /** Els compassos [ini, fi) sintetitzats (estèreo, «fs» Hz). El segon 0 de la mostra és l'inici del compàs «ini».
-        nullptr si no hi ha res a fer sonar. */
-    std::shared_ptr<bateria::Mostra> sonaPart (const Fitxa& f, int ini, int fi, double fs, bool ambBateria, bool ambBaix);
+        nullptr si no hi ha res a fer sonar. 1.94: «neteja» = false per a dades que ja són a lloc (les del Creador): no
+        es passen per bateriaNeta ni baixQuadrat (moure el baix una setzena el podia fer sonar dins de l'acord següent). */
+    std::shared_ptr<bateria::Mostra> sonaPart (const Fitxa& f, int ini, int fi, double fs, bool ambBateria, bool ambBaix, bool neteja = true);
 }
