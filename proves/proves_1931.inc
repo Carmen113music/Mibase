@@ -24,10 +24,10 @@ namespace
             adapta (veu (69), 0, Rol::Ritme, { 1, true }, c, nn);
             comprova (nn[0] % 12 == 8, "la 6a de C#m (A#) passa a la 5a (G#)");
             adapta (veu (74), 0, Rol::Ritme, { 1, true }, c, nn);
-            comprova (nn[0] % 12 == 3, "la 9a de C#m (D#) és de la tonalitat i es queda");
+            comprova (nn[0] % 12 == 4, "1.94.1: la 9a de C#m (D#) passa a la 3a, E (els acords, només notes de l'acord)");
             Context cm; cm.to = 1; cm.tonMenor = false;   // C# major: la 6a de C# (A#) sí que hi és
             adapta (veu (69), 0, Rol::Ritme, { 1, false }, cm, nn);
-            comprova (nn[0] % 12 == 10, "a C# major, la 6a de C# es queda");
+            comprova (nn[0] % 12 == 8, "1.94.1: a C# major, la 6a de C# també passa a la 5a");
         });
     }
 }

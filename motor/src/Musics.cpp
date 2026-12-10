@@ -402,6 +402,47 @@ namespace mibase::musics
     }
 
     // ---- tocar ----
+    int alAcord (int iv, int tercera)
+    {
+        const int r = modul (iv, 12);
+        if (r == 0 || r == tercera || r == 7) return iv;
+        int millor = 0;
+        for (int x : { 0, tercera, 7, 12 }) if (std::abs (x - r) < std::abs (millor - r)) millor = x;
+        return iv - r + millor;
+    }
+
+    void completaAcord (std::vector<int>& notes, int arrel, int tercera)
+    {
+        std::sort (notes.begin(), notes.end());
+        notes.erase (std::unique (notes.begin(), notes.end()), notes.end());
+        if (notes.empty()) return;
+        auto te = [&] (int iv) { for (int x : notes) if (modul (x - arrel, 12) == iv) return true; return false; };
+        // una nota que sobra (repetida en una altra octava, o la 5a) passa a ser la que falta, al més a prop possible
+        auto posa = [&] (int iv)
+        {
+            if (te (iv)) return;
+            int quin = -1;
+            for (int i = (int) notes.size() - 1; i >= 0 && quin < 0; --i)
+            {
+                const int r = modul (notes[(size_t) i] - arrel, 12);
+                int iguals = 0;
+                for (int x : notes) if (modul (x - arrel, 12) == r) ++iguals;
+                if (iguals > 1) quin = i;
+            }
+            for (int i = (int) notes.size() - 1; i >= 0 && quin < 0; --i)
+                if (modul (notes[(size_t) i] - arrel, 12) == 7 && notes.size() >= 3) quin = i;
+            const int ref = quin >= 0 ? notes[(size_t) quin] : notes.back();
+            int millor = ref, dist = 99;
+            for (int x = ref - 11; x <= ref + 11; ++x)
+                if (modul (x - arrel, 12) == iv && std::abs (x - ref) < dist) { millor = x; dist = std::abs (x - ref); }
+            if (quin >= 0) notes[(size_t) quin] = millor; else notes.push_back (millor);
+            std::sort (notes.begin(), notes.end());
+        };
+        posa (0);
+        posa (tercera);
+        notes.erase (std::unique (notes.begin(), notes.end()), notes.end());
+    }
+
     void adapta (const Nota& n, int arrelPatro, Rol rol, const AcordCompas& a, const Context& c, std::vector<int>& notes,
                  const std::string& veus)
     {
@@ -444,9 +485,10 @@ namespace mibase::musics
                 if (! notes.empty())
                 {
                     const int n0 = notes.front() - modul (notes.front() - arrel, 12);   // l'arrel sota la nota més greu
-                    for (auto& x : notes) x = std::clamp (n0 + dinsTonalitat (x - n0), 0, 127);
-                    std::sort (notes.begin(), notes.end());
-                    notes.erase (std::unique (notes.begin(), notes.end()), notes.end());
+                    // 1.94.1: només notes de l'acord (les formes sus2 o 6/9 de Jammer, sense arrel ni 3a, sonaven a un
+                    // altre acord: A-E-B damunt de D), i sempre amb l'arrel i la 3a
+                    for (auto& x : notes) x = std::clamp (n0 + alAcord (x - n0, tercera), 0, 127);
+                    completaAcord (notes, arrel, tercera);
                     return;
                 }
             }
@@ -474,7 +516,7 @@ namespace mibase::musics
                         if (! okPc && alEscala (arrel + altre, c.to, c.tonMenor)) iv = altre;
                     }
             }
-            else if (n.tipus == Tipus::VeuAcord) iv = dinsTonalitat (pc);
+            else if (n.tipus == Tipus::VeuAcord) iv = rol == Rol::Ritme ? alAcord (pc, tercera) : dinsTonalitat (pc);   // 1.94.1
         }
         notes.push_back (limita (base + iv));
     }

@@ -128,6 +128,11 @@ namespace mibase::musics
         int grup = -1;         // 1.78: quin instrument de la proposta la toca (el fa servir el Creador)
     };
 
+    /** 1.94.1: un interval (sobre l'arrel) a la nota de l'acord més propera (arrel, 3a, 5a). */
+    int alAcord (int iv, int tercera);
+    /** 1.94.1: unes notes d'acord (ordenades, sense repetides) que segur que porten l'arrel i la 3a: si en falta una, hi
+        passa una nota que sobra (repetida en una altra octava o la 5a), o s'hi afegeix. */
+    void completaAcord (std::vector<int>& notes, int arrel, int tercera);
     /** Les notes reals d'una nota del patró sobre un acord (una, o diverses si és un acord sencer). */
     void adapta (const Nota& n, int arrelPatro, Rol rol, const AcordCompas& a, const Context& c, std::vector<int>& notes,
                  const std::string& veus = {});
