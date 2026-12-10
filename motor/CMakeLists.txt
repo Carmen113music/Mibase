@@ -14,6 +14,7 @@ add_library(mibase_motor STATIC
     src/LectorVeu.cpp
     src/Creador.cpp
     src/CreadorMelodia.cpp
+    src/CreadorGuitarra.cpp
     src/CreadorMusics.cpp
     src/CreadorPistes.cpp
     src/Musics.cpp
@@ -23,6 +24,7 @@ add_library(mibase_motor STATIC
     src/Internet.cpp
     src/XarxaAmbient.cpp
     src/DadesCanco.cpp
+    src/LectorAcomp.cpp
     src/EditaEstructura.cpp
     src/LectorBateria.cpp
     src/LectorBaix.cpp

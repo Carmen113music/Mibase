@@ -191,6 +191,16 @@ namespace mibase::lector
                 r.baixValid[s2] = v < d.baixValid.size() ? d.baixValid[v] : 0;
             }
         }
+        if (! d.acompAtac.empty())   // 1.92
+        {
+            r.acompAtac.assign (nN * 4, 0); r.acompNivell.assign (nN * 4, 0);
+            for (size_t s2 = 0; s2 < nN * 4; ++s2)
+            {
+                const size_t v = setzenaVella (s2);
+                if (v < d.acompAtac.size()) r.acompAtac[s2] = d.acompAtac[v];
+                if (v < d.acompNivell.size()) r.acompNivell[s2] = d.acompNivell[v];
+            }
+        }
         if (! d.bateria16.empty())
         {
             r.bateria16.assign (nN * 4, {});
@@ -246,6 +256,25 @@ namespace mibase::lector
             milloraAmbBaix (a, mig);
         }
         if (! d.veu.empty()) r.veu = estadistiquesVeu (d.veu, a);
+        // 1.92: l'acompanyament, compàs a compàs (només els temps separats de debò)
+        if (! d.acompAtac.empty())
+        {
+            r.acomp.assign (nComp, CompasAcomp {});
+            for (size_t k = 0; k < nComp; ++k)
+            {
+                bool valid = true;
+                for (size_t j = 0; j < 16; ++j)
+                {
+                    const size_t i = t0 * 4 + k * 16 + j;
+                    if (i >= d.acompAtac.size()) { valid = false; break; }
+                    r.acomp[k].atac[j] = d.acompAtac[i];
+                    r.acomp[k].nivell[j] = i < d.acompNivell.size() ? d.acompNivell[i] : (uint8_t) 0;
+                    const size_t tp = i / 4;
+                    if (! d.acompValid.empty() && (tp >= d.acompValid.size() || ! d.acompValid[tp])) valid = false;
+                }
+                r.acomp[k].valid = valid;
+            }
+        }
         return r;
     }
 
@@ -284,6 +313,9 @@ namespace mibase::lector
         w.n (d.veu.size());
         for (auto& nv : d.veu) { w.v ((float) nv.ini); w.v ((float) nv.fi); w.v ((int8_t) nv.midi); }
         w.v ((uint8_t) d.graellaDeBateria); w.v ((uint8_t) d.separada);
+        // 1.92: al final (els fitxers d'abans no ho tenen i es llegeixen igual)
+        w.n (d.acompAtac.size());
+        for (size_t i = 0; i < d.acompAtac.size(); ++i) { w.v (d.acompAtac[i]); w.v (i < d.acompNivell.size() ? d.acompNivell[i] : (uint8_t) 0); }
         return w.s;
     }
 
@@ -323,6 +355,14 @@ namespace mibase::lector
         d.graellaDeBateria = l.v<uint8_t>() != 0;
         d.separada = l.v<uint8_t>() != 0;
         if (! l.bo || e.temps.size() != e.perTemps.size() + 1) return std::nullopt;
+        if (l.p < bytes.size())   // 1.92: l'acompanyament per setzenes (els fitxers d'abans s'acaben just aquí)
+        {
+            const size_t na = l.n();
+            std::vector<uint8_t> at (na), nv (na);
+            for (size_t i = 0; i < na && l.bo; ++i) { at[i] = l.v<uint8_t>(); nv[i] = l.v<uint8_t>(); }
+            if (! l.bo) return std::nullopt;   // tallat
+            d.acompAtac = std::move (at); d.acompNivell = std::move (nv);
+        }
         return d;
     }
 }

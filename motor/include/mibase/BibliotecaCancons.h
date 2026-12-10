@@ -1,4 +1,5 @@
 #pragma once
+#include "mibase/LectorAcomp.h"
 
 #include "mibase/LectorBaix.h"
 #include "mibase/LectorBateria.h"
@@ -72,6 +73,7 @@ namespace mibase::cancons
         std::vector<lector::CompasBaix> baix;
         // 1.43: com canta la veu a cada part (estadístiques, mai la melodia); buit si no s'ha pogut separar
         std::map<std::string, lector::EstadistiquesVeu> veu;
+        std::map<std::string, lector::EstadistiquesAcomp> acomp;   // 1.92: l'acompanyament separat de cada part (ritme, sostingut, presència)
         // 1.49: on comença cada compàs a l'àudio (segons) i on acaba l'últim (per a «Escolta»); buit a les fitxes d'abans
         std::vector<double> compassos;
 
@@ -113,6 +115,8 @@ namespace mibase::cancons
     void aplicaBaix (Fitxa& f, std::vector<lector::CompasBaix> b);
     /** 1.43: posa les estadístiques de la veu. */
     void aplicaVeu (Fitxa& f, std::map<std::string, lector::EstadistiquesVeu> v);
+    /** 1.92: l'acompanyament de cada part, amb les parts de la fitxa (també les corregides a mà). Buit: no es toca. */
+    void aplicaAcomp (Fitxa& f, const std::vector<lector::CompasAcomp>& c);
     /** El patró del baix d'una part de la fitxa, respecte dels seus acords («R - R - 5 - R 8»; buit si no n'hi ha). */
     std::string patroBaix (const Fitxa& f, const lector::Seccio& s);
     /** El patró de bateria d'una part de la fitxa (buit si no hi ha bateria). */

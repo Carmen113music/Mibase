@@ -825,6 +825,7 @@ namespace mibase::creador
         retallaMaxim (r);           // 1.82: i com a màxim 4:30
         omplBaixosApresos (r, b, p);   // 1.86
         omplVeuApresa (r, b, p);       // 1.91
+        omplAcompApres (r, b, p);      // 1.92
         aplicaInstruments (r, p);   // 1.79
         return r;
     }
@@ -1475,6 +1476,27 @@ namespace mibase::creador
         {
             std::vector<musics::NotaSona> nn;
             if (calla (r, p)) return nn;   // 1.79: no toca
+            if (esGuitarraMibase (r, p))   // 1.92: la guitarra amb els patrons de Mibase (un sol patró, la variació de cada part)
+            {
+                int k0 = 0;
+                const int p0 = mu.part < 0 ? 0 : mu.part, p1 = mu.part < 0 ? (int) r.parts.size() : std::min (mu.part + 1, (int) r.parts.size());
+                for (int ip = p0; ip < p1; ++ip)
+                {
+                    const auto& pt = r.parts[(size_t) ip];
+                    const int c = std::max (1, pt.compassos);
+                    // el músic d'acords no toca on, a les teves cançons d'aquest estil, l'acompanyament calla
+                    const bool toca = tocaALaPart (r, p, pt) && ! (p == PaperAcords && acompCallaA (r, pt.nom));
+                    if (toca)
+                    {
+                        std::vector<std::pair<int, bool>> ac;
+                        for (int k = k0; k < k0 + c && k < mu.n; ++k) ac.push_back (mu.acordPerCompas[(size_t) k]);
+                        auto g = guitarraDePart (r, p, (size_t) ip, (int64_t) k0 * musics::ticksCompas, ac);
+                        nn.insert (nn.end(), g.begin(), g.end());
+                    }
+                    k0 += c;
+                }
+                return nn;
+            }
             if (p >= numPapers)   // 1.81: un músic de més
             {
                 const auto& ex = r.extres[(size_t) (p - numPapers)];

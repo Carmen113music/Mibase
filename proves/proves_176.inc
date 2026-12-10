@@ -90,7 +90,7 @@ namespace
                 musics::Music m;
                 const auto d = mstyDeProva (0, 480, notes);
                 musics::llegeixMsty (d.data(), d.size(), m, true);
-                m.rol = rol; m.estil = "Rock"; m.variant = variant; m.part = part; m.instrument = rol == musics::Rol::Baix ? "Bass" : rol == musics::Rol::Ritme ? "Guitar" : "Drummer";
+                m.rol = rol; m.estil = "Rock"; m.variant = variant; m.part = part; m.instrument = rol == musics::Rol::Baix ? "Bass" : rol == musics::Rol::Ritme ? "Organ" : "Drummer";
                 bib->musics.push_back (m);
             };
             for (auto* part : { "Groove 1", "Groove 2" })

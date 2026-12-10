@@ -164,7 +164,8 @@ namespace
         mibase::lector::Analisi analisi;
         std::vector<mibase::lector::Graella> bateria;
         std::vector<mibase::lector::CompasBaix> baix;
-        std::map<std::string, mibase::lector::EstadistiquesVeu> veu;   // 1.43
+        std::map<std::string, mibase::lector::EstadistiquesVeu> veu;
+        std::vector<mibase::lector::CompasAcomp> acomp;   // 1.92   // 1.43
         juce::String avisSeparacio;     // buit si ha anat bé (o si no hi ha separador)
         juce::String dispositiu;        // 1.37: amb què s'ha separat (targeta gràfica o processador)
         double segons = 0.0;
@@ -362,7 +363,7 @@ namespace
                     rc.analisi.escoltat = a.escoltat;
                     res.analisi = std::move (rc.analisi);
                     if (! rc.bateria.empty()) res.bateria = std::move (rc.bateria);
-                    if (res.separada) { res.baix = std::move (rc.baix); res.veu = std::move (rc.veu); }
+                    if (res.separada) { res.baix = std::move (rc.baix); res.veu = std::move (rc.veu); res.acomp = std::move (rc.acomp); }
                 }
                 desaDades (actual, *res.dades);
             }
@@ -539,6 +540,7 @@ namespace
             {
                 const auto ot = recolloca ("other.f32");
                 dd.acomp = mibase::lector::cromaPerTemps (ot.data(), ot.size(), fsS, a.temps, a.afinacio);
+                mibase::lector::acompPerSetzenes (ot.data(), ot.size(), fsS, a.temps, dd.acompAtac, dd.acompNivell);   // 1.92
                 dd.acompValid.assign (dd.acomp.size(), 0);
                 for (size_t i = 0; i < dd.acompValid.size(); ++i) dd.acompValid[i] = separatDeDebo (i) ? 1 : 0;
             }
@@ -1896,22 +1898,16 @@ public:
         btBiblioteca.setMidaText (12.5f);
         btBiblioteca.setTooltip ("Còpies de seguretat, importar la biblioteca d'un altre i exportar estils"_ca);
         btBiblioteca.onClick = [this] { menuBiblioteca(); };
-        btReanalitzaDisc.setTooltip ("Torna a analitzar les cançons del disc que encara no has revisat (les revisades es queden com estan; una de sola es pot tornar a analitzar des de la seva fitxa)"_ca);
+        btReanalitzaDisc.setTooltip ("Torna a analitzar les cançons del disc: les que no has revisat, o totes (de les revisades es manté el que has revisat: parts, tempo, tonalitat, acords i banderetes)"_ca);
         btReanalitzaDisc.onClick = [this]
         {
-            // 1.84: les cançons ja revisades no es tornen a analitzar (es podrien perdre les correccions fetes a mà)
-            int n = 0, rev = 0;
-            for (auto& c : cancons)
-                if (auto* f = bib.busca (c); f != nullptr && f->origen.empty())
-                {
-                    if (f->revisada && f->analitzada) { ++rev; continue; }
-                    f->analitzada = false; f->error.clear(); cuaAnalisi (f->fitxer); ++n;
-                }
-            missatge = "Es tornen a analitzar "_ca + juce::String (n) + " cançons"_ca
-                     + (rev > 0 ? " (les "_ca + juce::String (rev) + " revisades es queden com estan)"_ca : juce::String());
-            fitxa.actualitza();
-            llistaCancons.repaint();
-            repaint();
+            // 1.92: també les revisades, si es vol (per aprendre'n coses noves): les parts, el tempo, la tonalitat, els
+            // acords corregits i les banderetes de l'u es mantenen
+            juce::PopupMenu m;
+            m.addItem (1, "Les cançons que encara no has revisat"_ca);
+            m.addItem (2, "Totes, també les revisades (el que has revisat es manté)"_ca);
+            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btReanalitzaDisc),
+                             [this, sp = juce::Component::SafePointer<juce::Component> (this)] (int r) { if (sp != nullptr && r > 0) reanalitzaDisc (r == 2); });
         };
         btSeparador.setMidaText (12.0f);
         btSeparador.setLlum (tema::accent);
@@ -1924,7 +1920,11 @@ public:
         btCopia.setTooltip ("Copia el resum de les cançons del disc (tempo, tonalitat, estructura i acords) per enganxar-lo on vulguis"_ca);
         fitxa.fitxa = [this] { return bib.busca (cancoTriada); };
         fitxa.biblioteca = [this] () -> Biblioteca& { return bib; };
-        fitxa.onCanvi = [this] (const juce::String& que) { missatge = que; desa(); llistaCancons.repaint(); llistaDiscs.repaint(); repaint(); };
+        fitxa.onCanvi = [this] (const juce::String& que)
+        {
+            if (auto* f = bib.busca (cancoTriada)) refesAcomp (*f);   // 1.92: les parts poden haver canviat
+            missatge = que; desa(); llistaCancons.repaint(); llistaDiscs.repaint(); repaint();
+        };
         fitxa.onEditaEstructura = [this] { obreEditorEstructura(); };   // 1.87
         fitxa.onReanalitza = [this]
         {
@@ -2828,6 +2828,7 @@ private:
             m.addSectionHeader (S (fd.grup));
             m.addItem (1, "Canvia el nom del grup..."_ca);
             m.addItem (5, "Torna a analitzar tots els seus discs"_ca);   // 1.69
+            m.addItem (7, "Torna a analitzar tots els seus discs, també les revisades"_ca);   // 1.92
             m.addSeparator();
             m.addItem (6, "Treu el grup de la biblioteca..."_ca);
         }
@@ -2898,6 +2899,7 @@ private:
         {
             if (sp == nullptr || r <= 0) return;
             if (r == 5) { reanalitzaGrup (fd.grup); return; }
+            if (r == 7) { reanalitzaGrup (fd.grup, true); return; }   // 1.92
             if (r == 6) { treuGrup (fd.grup); return; }
             if (r != 1) return;
             demanaNom ("Nom del grup"_ca, "El nom nou del grup. Si ja hi ha un grup amb aquest nom, s'ajunten."_ca, S (fd.grup),
@@ -2995,6 +2997,7 @@ private:
         if (f == nullptr || ! f->origen.empty()) return;   // s'ha tret el disc mentrestant (o és importada: no es toca)
         mibase::cancons::aplicaAnalisi (*f, r.analisi);
         if (r.separada) { mibase::cancons::aplicaBaix (*f, r.baix); mibase::cancons::aplicaVeu (*f, r.veu); }
+        if (r.separada) mibase::cancons::aplicaAcomp (*f, r.acomp);   // 1.92: amb les parts de la fitxa (també les corregides)
         if (! r.bateria.empty()) mibase::cancons::aplicaBateria (*f, r.bateria);   // 1.52: també sense separar (xarxa)
         if (r.dispositiu.isNotEmpty())
         {
@@ -3201,6 +3204,15 @@ private:
     }
 
     /** 1.66/1.67: torna a fer els compassos amb el que es va sentir (instantani). false si la cançó no en té les dades. */
+    /** 1.92: l'acompanyament per part, tornat a agrupar amb les parts d'ara de la fitxa (instantani, amb les dades desades). */
+    void refesAcomp (mibase::cancons::Fitxa& f)
+    {
+        auto dades = llegeixDadesDe (f.fitxer);
+        if (! dades || dades->acompAtac.empty()) return;
+        auto rc = mibase::lector::reconstrueix (*dades, f.desplacamentCompas, ajustosDe (f));
+        if (rc.analisi.correcte) mibase::cancons::aplicaAcomp (f, rc.acomp);
+    }
+
     bool refaCompassos (const std::string& fitxer)
     {
         auto* f = bib.busca (fitxer);
@@ -3214,6 +3226,7 @@ private:
         r.bateria = std::move (rc.bateria);
         r.baix = std::move (rc.baix);
         r.veu = std::move (rc.veu);
+        r.acomp = std::move (rc.acomp);   // 1.92
         r.separada = dades->separada;
         r.graellaDeBateria = dades->graellaDeBateria;
         analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f));
@@ -3300,11 +3313,28 @@ private:
     }
 
     // 1.69: tot un grup
-    void reanalitzaGrup (const std::string& grup)
+    void reanalitzaDisc (bool ambRevisades)   // 1.92
+    {
+        int n = 0, rev = 0;
+        for (auto& c : cancons)
+            if (auto* f = bib.busca (c); f != nullptr && f->origen.empty())
+            {
+                if (f->revisada && f->analitzada && ! ambRevisades) { ++rev; continue; }   // 1.84
+                f->analitzada = false; f->error.clear(); cuaAnalisi (f->fitxer); ++n;
+            }
+        missatge = "Es tornen a analitzar "_ca + juce::String (n) + " cançons"_ca
+                 + (rev > 0 ? " (les "_ca + juce::String (rev) + " revisades es queden com estan)"_ca : juce::String())
+                 + (ambRevisades ? " (el que has revisat es manté)"_ca : juce::String());
+        fitxa.actualitza();
+        llistaCancons.repaint();
+        repaint();
+    }
+
+    void reanalitzaGrup (const std::string& grup, bool ambRevisades = false)
     {
         int n = 0;
         for (auto& f : bib.cancons)
-            if (f.meta.grup == grup && f.origen.empty() && ! (f.revisada && f.analitzada)) { f.analitzada = false; f.error.clear(); cuaAnalisi (f.fitxer); ++n; }   // 1.84: les revisades, no
+            if (f.meta.grup == grup && f.origen.empty() && (ambRevisades || ! (f.revisada && f.analitzada))) { f.analitzada = false; f.error.clear(); cuaAnalisi (f.fitxer); ++n; }   // 1.84: les revisades, no
         desa();
         missatge = "Es tornen a analitzar "_ca + juce::String (n) + " cançons de "_ca + S (grup);
         fitxa.actualitza();

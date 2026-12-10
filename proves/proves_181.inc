@@ -90,7 +90,7 @@ namespace
             std::string tot;
             for (auto& l : e) tot += l + "\n";
             comprova (tot.find ("Intro: pad") != std::string::npos && tot.find ("veu (apresa)") != std::string::npos, "què he entès: la intro (" + tot + ")");
-            comprova (tot.find ("bateria suau") != std::string::npos && tot.find ("guitarra arpegiada (guitar picking)") != std::string::npos
+            comprova (tot.find ("bateria suau") != std::string::npos && tot.find ("guitarra arpegiada (patr\xC3\xB3 ") != std::string::npos
                       && tot.find ("piano (acoustic grand piano)") != std::string::npos, "què he entès: l'estrofa");
             comprova (tot.find ("pad greu") != std::string::npos, "què he entès: el pad greu");
             // passa a pistes: una pista per músic

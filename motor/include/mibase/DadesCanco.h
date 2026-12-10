@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mibase/LectorAcomp.h"
 #include "mibase/LectorBaix.h"
 #include "mibase/LectorBateria.h"
 #include "mibase/LectorCancons.h"
@@ -29,6 +30,7 @@ namespace mibase::lector
         std::array<std::vector<std::pair<double, float>>, numClassesXarxa> cops;   // els cops de la xarxa (segons, força)
         std::vector<NotaVeu> veu;
         bool graellaDeBateria = false, separada = false;
+        std::vector<uint8_t> acompAtac, acompNivell;   // 1.92: l'acompanyament separat, per setzenes (cops i nivell)
     };
 
     struct Reconstruccio
@@ -37,6 +39,7 @@ namespace mibase::lector
         std::vector<Graella> bateria;
         std::vector<CompasBaix> baix;
         std::map<std::string, EstadistiquesVeu> veu;
+        std::vector<CompasAcomp> acomp;   // 1.92: per compàs (com la bateria), si hi ha l'acompanyament separat
     };
 
     /** 1.67: a partir d'un moment de la cançó (l'inici d'una part), l'u es mou «temps» temps (+ més tard, − més aviat).

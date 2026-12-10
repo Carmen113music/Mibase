@@ -2,6 +2,7 @@
 // i les parts a la regla). Les notes són les mateixes que se senten en escoltar-la.
 
 #include "mibase/Creador.h"
+#include "mibase/Guitarra.h"
 #include "mibase/Edicio.h"
 #include "mibase/Midi.h"
 
@@ -27,6 +28,7 @@ namespace mibase::creador
         // els ticks del Creador (120 per temps) als del projecte (960 per negra)
         const long long factor = ticksPerNegra / musics::ticksTemps;
         const auto notes = notesPerPaper (r, -1);
+        std::vector<std::string> pistesGuitarra;   // 1.92: les seves notes s'escriuen quan ja hi ha la pista d'Acords
         for (int paper = 0; paper < (int) notes.size(); ++paper)   // 1.81: tants músics com hi hagi
         {
             const auto& nn = notes[(size_t) paper];
@@ -41,6 +43,33 @@ namespace mibase::creador
             t.id = id; t.nom = nom; t.color = color; t.tipus = "midi";
             t.clips.clear();
             auto c = midi::clipNou (ini, fi);
+            if (esGuitarraMibase (r, paper))
+            {
+                // 1.92: la guitarra arriba com a blocs de patró que segueixen la pista d'Acords (un per part, amb la
+                // variació de la part): després es pot canviar el patró d'un compàs, la forma, les posicions...
+                t.segueixAcords = true;
+                if (const auto* base = guitarra::patro (patroGuitarra (r, paper)))
+                {
+                    long long k0 = 0;
+                    for (auto& pt : r.parts)
+                    {
+                        const int n = std::max (1, pt.compassos);
+                        if (tocaALaPart (r, paper, pt) && ! (paper == PaperAcords && acompCallaA (r, pt.nom)))
+                        {
+                            const auto var = guitarra::variacioPart (*base, (PartCanco) partCancoDe (pt.nom, pt.intensitat));
+                            const int vel = std::clamp (70 + 10 * pt.intensitat, 60, 112);
+                            auto b = guitarra::blocDe (&var, k0 * 4 * ticksPerNegra, (long long) n * 4 * ticksPerNegra, 0.12,
+                                                       (unsigned) std::hash<std::string> {} ("gtr|" + pt.nom), vel);
+                            guitarra::posaBloc (c, b);
+                        }
+                        k0 += n;
+                    }
+                }
+                t.clips.push_back (c);
+                pistesGuitarra.push_back (t.id);
+                ++res.pistes;
+                continue;
+            }
             for (auto& x : nn)
             {
                 Nota n;
@@ -74,6 +103,13 @@ namespace mibase::creador
             }
             c += n;
         }
+        // 1.92: les guitarres de Mibase: les notes dels blocs, amb els acords que ara ja són a la pista d'Acords
+        for (auto& id : pistesGuitarra)
+            for (auto& t : p.pistes)
+                if (t.id == id)
+                    for (auto& cl : t.clips)
+                        for (int q = 0; q < (int) cl.blocs.size(); ++q)
+                            guitarra::escriuBloc (cl, q, guitarra::acordsDe (p, t, cl), p.tempo);
         return res;
     }
 }

@@ -141,6 +141,16 @@ namespace mibase::creador
             int biblioteca = 0;       // cançons de tota la biblioteca amb la veu transcrita
         };
         VeuApresa veu;
+        /** 1.92: l'acompanyament (la pista d'altres instruments del separador) de les cançons de la petició, per part:
+            ritme dels cops, si sona sostingut o tallat i a quines parts sona. Serveix per triar el patró de guitarra. */
+        std::map<std::string, lector::EstadistiquesAcomp> acomp;
+        int canconsAcomp = 0;
+        /** 1.92: la guitarra amb els patrons de Mibase. Clau: "acords" (el músic d'acords, quan la banda no en té cap
+            després de treure les guitarres de Jammer) o el nom demanat de l'extra («guitarra arpegiada»). Un sol patró
+            per a tota la cançó (cada part en toca la variació). */
+        struct GuitarraMibase { std::string patro; bool soAuto = true; };
+        std::map<std::string, GuitarraMibase> guitarres;
+        std::string paraules;                    // 1.92: els estils i etiquetes de la petició (minúscules), per triar patrons
         int cancons = 0;                         // cançons que hi han contribuït
         std::string avis;                        // si n'hi ha massa poques, etc.
     };
@@ -259,6 +269,32 @@ namespace mibase::creador
         amb el mateix nom canten la mateixa melodia (com una tornada); «un altre patró» (Part::variant) en fa una altra. */
     std::vector<musics::NotaSona> melodiaDePart (const Proposta& r, size_t part, int64_t tick0,
                                                  const std::vector<std::pair<int, bool>>& acords, int paper);
+
+    // ---- 1.92: la guitarra amb els patrons de Mibase ----
+    /** Aquest músic toca amb els patrons de guitarra de Mibase? (un extra amb font "g", o el músic d'acords d'una banda
+        que no té cap instrument d'acords). */
+    bool esGuitarraMibase (const Proposta& r, int paper);
+    std::string clauGuitarra (const Proposta& r, int paper);
+    /** Els patrons de guitarra que encaixen (4/4), del més adequat al menys: {id, punts}. Puntua l'estil (grups de
+        patrons), el que s'ha demanat («arpegiada», «rasguejada», «apagada», «elèctrica»...), el tempo i, si n'hi ha prou,
+        el ritme i el caràcter de l'acompanyament après de les teves cançons. */
+    std::vector<std::pair<std::string, double>> patronsGuitarra (const Proposta& r, int paper);
+    /** El patró d'aquest músic (el triat o, si no, el millor). Buit si no és guitarra de Mibase. */
+    std::string patroGuitarra (const Proposta& r, int paper);
+    void posaPatroGuitarra (Proposta& r, int paper, const std::string& id);
+    /** Un altre patró per a tota la cançó (el següent dels més adequats). */
+    void unAltrePatroGuitarra (Proposta& r, int paper);
+    /** Les guitarres sense patró en reben un (i el so, si no en tenen). */
+    void triaGuitarres (Proposta& r);
+    void omplAcompApres (Proposta& r, const cancons::Biblioteca& b, const Peticio& p);
+    /** La variació del patró per a cada part: Estrofa, Pont (pre-tornada), Tornada, C (pont) o l'original. */
+    int partCancoDe (const std::string& nomPart, int intensitat);
+    /** Les notes de la guitarra en una part (ticks del Creador). «acords»: el de cada compàs. */
+    std::vector<musics::NotaSona> guitarraDePart (const Proposta& r, int paper, size_t part, int64_t tick0,
+                                                  const std::vector<std::pair<int, bool>>& acords);
+    /** Si la guitarra d'acords hi ha de tocar segons el que s'ha après (a les teves cançons d'aquest estil, l'acompanyament
+        calla en aquesta part). Només amb prou dades. */
+    bool acompCallaA (const Proposta& r, const std::string& nomPart);
 
     /** 1.79: la llargada màxima raonable d'una part («Intro» 8, «Estrofa» 24...). */
     int maximCompassos (const std::string& nomPart);

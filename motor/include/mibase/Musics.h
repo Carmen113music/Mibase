@@ -107,6 +107,8 @@ namespace mibase::musics
         bool te (const Biblioteca& b, Rol r) const;
     };
     std::vector<Banda> bandes (const Biblioteca& b);
+    /** 1.92: un músic de ritme que és una guitarra (no entra a cap banda: les guitarres les fa Mibase amb els seus patrons). */
+    bool esGuitarra (const Music& m);
     /** Els estils i les variants que encaixen amb un paper de swing/blues: setenes de dominant. */
     bool esDominant (const std::string& estil);
 

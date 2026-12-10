@@ -8,6 +8,7 @@
 //    treure) i els acords de cada part; cada element té un dau (un altre) i un cadenat (no el toquis).
 
 #include <mibase/Creador.h>
+#include <mibase/Guitarra.h>
 #include "Instruments.h"   // 1.77: els sons triats sonen amb els instruments de debò
 #include "CreadorPistes.h"   // 1.79
 
@@ -564,6 +565,7 @@ public:
         {
             if (zona == 0) menuBanda (-1, zBandaCap);
             else if (zona < 1000 && zona - 1 == mibase::creador::musicVeu (proposta)) menuVeu (zona - 1, zFont[(size_t) zona - 1]);   // 1.91
+            else if (zona < 1000 && mibase::creador::esGuitarraMibase (proposta, zona - 1)) menuGuitarra (zona - 1, zFont[(size_t) zona - 1]);   // 1.92
             else if (zona < 1000) menuBanda (zona - 1, zFont[(size_t) zona - 1]);
             else menuSons (zona - 1000, zSo[(size_t) zona - 1000]);
             return;
@@ -885,6 +887,61 @@ private:
             if (s0 != -2) atura();
             if (r == 5000) cr::unAltrePatro (proposta, -1, paper);
             else if (r <= (int) claus->size()) proposta.extres[(size_t) (paper - cr::numPapers)].font = (*claus)[(size_t) r - 1];   // continua sent de la frase
+            resized();
+            repaint();
+            if (s0 != -2) escolta (s0);
+        });
+    }
+
+    // 1.92: el patró de guitarra (de Mibase) d'aquest músic: un per a tota la cançó; cada part en toca la seva variació
+    void menuGuitarra (int paper, juce::Rectangle<int> on)
+    {
+        namespace cr = mibase::creador;
+        namespace gt = mibase::guitarra;
+        const auto ara = cr::patroGuitarra (proposta, paper);
+        const auto llista = cr::patronsGuitarra (proposta, paper);
+        auto ids = std::make_shared<std::vector<std::string>>();
+        juce::PopupMenu m;
+        m.addSectionHeader ("Patró de guitarra (tota la cançó; cada part en fa la variació)"_ca);
+        if (proposta.canconsAcomp > 0)
+            m.addItem (-1, "Triat també pel ritme de l'acompanyament de "_ca + juce::String (proposta.canconsAcomp) + " cançons teves"_ca, false);
+        auto item = [&] (juce::PopupMenu& menu, const gt::Patro& p)
+        {
+            ids->push_back (p.id);
+            menu.addItem ((int) ids->size(), S (p.nom) + (p.dibuix.empty() ? juce::String() : "   " + S (p.dibuix)), true, p.id == ara);
+        };
+        for (size_t i = 0; i < llista.size() && i < 10; ++i) if (const auto* p = gt::patro (llista[i].first)) item (m, *p);
+        // tots, per grups (només els de 4/4)
+        std::map<std::string, juce::PopupMenu> grups;
+        std::vector<std::string> ordre;
+        auto afegeixGrup = [&] (const gt::Patro& p)
+        {
+            if (p.piano || p.compas != "4/4" || p.passos.empty() || ! p.de.empty()) return;
+            if (! grups.count (p.grup)) ordre.push_back (p.grup);
+            item (grups[p.grup], p);
+        };
+        for (auto& p : gt::patrons()) afegeixGrup (p);
+        for (auto& p : gt::propis()) afegeixGrup (p);
+        juce::PopupMenu tots;
+        for (auto& g : ordre) tots.addSubMenu (S (g), grups[g]);
+        m.addSubMenu ("Tots els patrons"_ca, tots);
+        m.addSeparator();
+        m.addItem (50001, "Un altre patró"_ca);
+        m.addItem (50002, "No toca"_ca);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (on)),
+                         [this, paper, ids, sp = juce::Component::SafePointer<PanellCrear> (this)] (int r)
+        {
+            if (sp == nullptr || r <= 0 || paper >= cr::numMusics (proposta)) return;
+            const int s0 = sonant;
+            if (s0 != -2) atura();
+            if (r == 50001) cr::unAltrePatroGuitarra (proposta, paper);
+            else if (r == 50002)
+            {
+                if (paper >= cr::numPapers) proposta.extres[(size_t) (paper - cr::numPapers)].font = "x";
+                else proposta.fonts[(size_t) paper] = "x";
+            }
+            else if (r <= (int) ids->size()) cr::posaPatroGuitarra (proposta, paper, (*ids)[(size_t) r - 1]);
+            if (onMissatge) onMissatge (S (cr::nomMusic (proposta, paper)) + ": "_ca + textFont (paper));
             resized();
             repaint();
             if (s0 != -2) escolta (s0);
@@ -1455,6 +1512,12 @@ private:
                 juce::PopupMenu sub;
                 const bool banda = ! cr::fontDe (proposta, paper).empty();
                 const bool apres = (paper == cr::PaperBaix && cr::baixApres (proposta)) || paper == cr::musicVeu (proposta);   // 1.86 (1.91: i la melodia)
+                if (cr::esGuitarraMibase (proposta, paper))   // 1.92: un sol patró per a tota la cançó
+                {
+                    sub.addItem (1001 + paper * 10, "Un altre patró de guitarra (a tota la cançó)"_ca);
+                    m.addSubMenu (S (cr::nomMusic (proposta, paper)), sub);
+                    continue;
+                }
                 const auto music = banda ? S (cr::musicALaPart (proposta, paper, proposta.parts[i])) : juce::String();
                 if (banda)
                 {
@@ -1658,6 +1721,9 @@ private:
     juce::String textFont (int paper) const
     {
         if (mibase::creador::calla (proposta, paper)) return "no toca"_ca;
+        if (mibase::creador::esGuitarraMibase (proposta, paper))   // 1.92: un patró de Mibase
+            if (const auto* g = mibase::guitarra::patro (mibase::creador::patroGuitarra (proposta, paper)))
+                return "patró: "_ca + S (g->nom);
         if (paper >= mibase::creador::numPapers)   // 1.81: un músic de més
         {
             const auto& ex = proposta.extres[(size_t) (paper - mibase::creador::numPapers)];

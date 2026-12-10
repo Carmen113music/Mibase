@@ -25,7 +25,7 @@ namespace
             afegeix (musics::Rol::Bateria, "Drummer", 0, 60, "Drums");
             afegeix (musics::Rol::Baix, "Bass A", 0, 30, "Fingered Bass");
             afegeix (musics::Rol::Baix, "Bass B", 120, 150, "Fingered Bass");
-            afegeix (musics::Rol::Ritme, "Guitar", 0, 30, "Steel Guitar");
+            afegeix (musics::Rol::Ritme, "Organ", 0, 30, "Organ");
             afegeix (musics::Rol::Ritme, "Piano", 240, 270, "Piano");
             musics::posaActual (bib);
             cancons::Biblioteca b;

@@ -17,12 +17,12 @@ namespace
             };
             afegeix (musics::Rol::Bateria, "Drummer", { { 0, 36, 100, 20, 0x40 } });
             afegeix (musics::Rol::Baix, "Bass", { { 0, 36, 90, 400, 0x70 } });
-            afegeix (musics::Rol::Ritme, "Acoustic Guitar steel", { { 0, 48, 80, 100, 0x70 } });                         // 1 nota per compàs
+            afegeix (musics::Rol::Ritme, "Accordion Organ", { { 0, 48, 80, 100, 0x70 } });                         // 1 nota per compàs
             afegeix (musics::Rol::Ritme, "Acoustic Grand Piano", { { 0, 60, 80, 100, 0x70 }, { 240, 64, 80, 100, 0x70 } });   // 2 notes
             musics::posaActual (bib);
 
             const auto llista = creador::musicsAcords ("Blues|Upbeat");
-            comprova (llista.size() == 2 && llista[0] == "Acoustic Guitar steel", "la guitarra primer");
+            comprova (llista.size() == 2 && llista[0] == "Accordion Organ", "la guitarra primer");
 
             creador::Proposta r;
             r.bpm = 110.0; r.to = 0;
@@ -35,9 +35,9 @@ namespace
             comprova (creador::musicDe (r, creador::PaperAcords2) == "Acoustic Grand Piano", "el segon, el piano");
             comprova (compta (creador::PaperAcords) == 4 && compta (creador::PaperAcords2) == 8, "guitarra i piano alhora");
             r.musicsBanda[creador::PaperAcords] = "Acoustic Grand Piano";
-            comprova (creador::musicDe (r, creador::PaperAcords2) == "Acoustic Guitar steel", "si el primer és el piano, el segon és la guitarra");
+            comprova (creador::musicDe (r, creador::PaperAcords2) == "Accordion Organ", "si el primer és el piano, el segon és la guitarra");
             comprova (compta (creador::PaperAcords) == 8 && compta (creador::PaperAcords2) == 4, "i toquen el que toca cadascun");
-            comprova (creador::descripcioBanda (r).find ("acoustic grand piano + acoustic guitar steel") != std::string::npos, "la descripció");
+            comprova (creador::descripcioBanda (r).find ("acoustic grand piano + accordion organ") != std::string::npos, "la descripció");
 
             // el segon d'acords amb el seu so; el primer, de la biblioteca (so suau): continua sonant
             r.fonts[creador::PaperAcords] = "-";

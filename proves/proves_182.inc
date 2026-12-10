@@ -22,7 +22,8 @@ namespace
             afegeix (musics::Rol::Baix, "Bass", { { 0, 36, 90, 400, 0x70 } });
             afegeix (musics::Rol::Ritme, "Guitar Picking", { { 60, 64, 80, 50, 0x70 } });
             afegeix (musics::Rol::Ritme, "Acoustic Guitar Strum", { { 180, 55, 80, 50, 0x70 } });
-            musics::posaActual (bib);   // no hi ha cap pianista: el piano toca amb el patró d'un altre
+            afegeix (musics::Rol::Ritme, "Rock Organ", { { 300, 48, 80, 50, 0x70 } });   // 1.92: les guitarres de Jammer ja no compten
+            musics::posaActual (bib);   // no hi ha cap pianista: el piano toca amb el patró d'un altre (l'orgue)
             cancons::Biblioteca b;
             const auto p = creador::interpreta ("Una can\xC3\xA7\xC3\xB3 ballable i emotiva. Comen\xC3\xA7" "a suau amb bateria i pads i veu, a l'estrofa hi ha una guitarra arpegiada "
                                                 "i un piano marcant acords ademes del pad, hi ha un pont que es queda nom\xC3\xA9s amb el bombo de bateria i la veu "
@@ -39,7 +40,12 @@ namespace
             for (auto& e : r.extres) noms.insert (e.nom);
             comprova (noms.count ("Guitarra arpegiada") && noms.count ("Piano") && noms.count ("Pad"), "músics amb nom: guitarra arpegiada, piano i pad");
             const auto nomAcords = creador::nomMusic (r, creador::PaperAcords);
-            comprova (nomAcords.rfind ("Guitarra", 0) == 0, "l'Acords de la resta de parts es diu com el seu instrument (" + nomAcords + ")");
+            comprova (nomAcords.rfind ("Orgue", 0) == 0, "l'Acords de la resta de parts es diu com el seu instrument (" + nomAcords + ")");
+            {
+                int arp = -1;
+                for (size_t k = 0; k < r.extres.size(); ++k) if (r.extres[k].nom == "Guitarra arpegiada") arp = (int) k + creador::numPapers;
+                comprova (arp > 0 && creador::esGuitarraMibase (r, arp), "1.92: la guitarra arpegiada toca amb un patró de Mibase");
+            }
             const auto notes = creador::notesPerPaper (r, -1);
             std::vector<std::pair<int64_t, int64_t>> llocs;
             int64_t t = 0;

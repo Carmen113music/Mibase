@@ -5,6 +5,7 @@
 #include "mibase/VocalMelody.h"
 #include "mibase/Creador.h"
 #include "mibase/Atmos.h"
+#include "mibase/Guitarra.h"
 
 #include <algorithm>
 #include <cctype>
@@ -181,6 +182,12 @@ namespace mibase::creador
     std::string nomMusic (const Proposta& r, int paper)
     {
         static const char* noms[4] = { "Bateria", "Baix", "Acords", "Acords 2" };
+        if (paper == PaperAcords && esGuitarraMibase (r, paper))   // 1.92
+        {
+            bool repetit = false;
+            for (auto& e : r.extres) repetit = repetit || e.nom == "Guitarra";
+            return repetit ? "Guitarra (la resta)" : "Guitarra";
+        }
         if (paper == PaperAcords || paper == PaperAcords2)
         {
             // 1.82: «Acords» porta el nom de l'instrument que toca (Guitarra, Piano, Orgue...), perquè es vegi quin so cal
@@ -210,12 +217,12 @@ namespace mibase::creador
         if (paper >= numPapers && paper < numMusics (r))   // 1.81: els extres
         {
             const auto& ex = r.extres[(size_t) (paper - numPapers)];
-            if (ex.rol == 1 || ex.rol == 2 || ex.font == "-" || ex.font == "x") return {};   // 1.91: la veu no és de cap banda
+            if (ex.rol == 1 || ex.rol == 2 || ex.font == "-" || ex.font == "x" || ex.font == "g") return {};   // 1.91: la veu no és de cap banda (1.92: ni la guitarra de Mibase)
             return ex.font.empty() || ex.font == "=" ? r.banda : ex.font;
         }
         if (paper < 0 || paper >= numPapers) return {};
         const auto& f = r.fonts[(size_t) paper];
-        if (f == "-" || f == "x") return {};
+        if (f == "-" || f == "x" || f == "g") return {};
         if (paper == PaperAcords2) return f == "=" ? r.banda : f;   // 1.78: buit = cap segon instrument d'acords
         return f.empty() || f == "=" ? r.banda : f;
     }
@@ -242,6 +249,7 @@ namespace mibase::creador
         if ((p.nomes && ! demana ({ "acords" })) || treu ("acords")) callat (PaperAcords);
         if (p.nomes) r.fonts[PaperAcords2] = "";
         aplicaPerParts (r, p);
+        triaGuitarres (r);   // 1.92: les guitarres de Mibase, amb el seu patró i so
     }
 
     namespace
@@ -372,6 +380,9 @@ namespace mibase::creador
             for (auto& [b, w] : bandesPer (p, r.bpm, PaperAcords))
                 if (! musicSemblant (musicsAcords (b.clau()), e.demanat).empty()) { e.font = b.clau(); break; }
         }
+        // 1.92: les guitarres demanades toquen amb els patrons de Mibase (les de Jammer ja no són a cap banda)
+        for (auto& e : r.extres)
+            if (e.rol == 0 && e.font != "x" && minuscules (e.demanat).find ("guitar") != std::string::npos) e.font = "g";
         // 1.91: la veu (la melodia): sempre hi és; canta a l'Estrofa, el Pont, la Tornada i la C, i on la frase la demana
         {
             const bool global = te (p.global.instruments, "veus");
@@ -426,6 +437,7 @@ namespace mibase::creador
 
     void unAltrePatro (Proposta& r, int part, int paper)
     {
+        if (esGuitarraMibase (r, paper)) { unAltrePatroGuitarra (r, paper); return; }   // 1.92: un sol patró per a tota la cançó
         for (int i : partsDe (r, part)) ++r.parts[(size_t) i].variant[paper];
     }
 
@@ -564,6 +576,11 @@ namespace mibase::creador
                 {
                     const auto& ex = r.extres[(size_t) (paper - numPapers)];
                     x = ex.font.rfind ("m:", 0) == 0 ? std::string ("veu (melodia de Jammer)") : std::string ("veu (apresa)");
+                }
+                else if (esGuitarraMibase (r, paper))   // 1.92
+                {
+                    const auto* gp = guitarra::patro (patroGuitarra (r, paper));
+                    x = minuscules (nomMusic (r, paper)) + (gp != nullptr ? " (patr\xC3\xB3 " + gp->nom + ")" : std::string());
                 }
                 else if (paper >= numPapers && r.extres[(size_t) (paper - numPapers)].rol == 1)
                     x = std::string ("pad") + (r.extres[(size_t) (paper - numPapers)].greu ? " greu" : "");

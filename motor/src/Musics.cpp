@@ -351,6 +351,14 @@ namespace mibase::musics
         return false;
     }
 
+    bool esGuitarra (const Music& m)
+    {
+        if (m.rol != Rol::Ritme) return false;
+        std::string s;
+        for (char c : m.instrument) s.push_back ((char) std::tolower ((unsigned char) c));
+        return s.find ("guitar") != std::string::npos || s.find ("gtr") != std::string::npos || s.find ("guit") != std::string::npos;
+    }
+
     std::vector<Banda> bandes (const Biblioteca& b)
     {
         std::map<std::string, Banda> m;
@@ -358,6 +366,7 @@ namespace mibase::musics
         {
             const auto& x = b.musics[i];
             if (x.estil == "--") continue;   // 1.76: les transicions no són cap banda
+            if (esGuitarra (x)) continue;     // 1.92: les guitarres les fa Mibase (els seus patrons), no Jammer
             auto& bd = m[x.estil + "|" + x.variant];
             bd.estil = x.estil;
             bd.variant = x.variant;

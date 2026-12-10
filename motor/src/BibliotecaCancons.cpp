@@ -402,6 +402,13 @@ namespace mibase::cancons
     void aplicaBateria (Fitxa& f, std::vector<lector::Graella> g) { f.bateria = std::move (g); }
     void aplicaBaix (Fitxa& f, std::vector<lector::CompasBaix> b) { f.baix = std::move (b); }
     void aplicaVeu (Fitxa& f, std::map<std::string, lector::EstadistiquesVeu> v) { f.veu = std::move (v); }
+    void aplicaAcomp (Fitxa& f, const std::vector<lector::CompasAcomp>& c)
+    {
+        if (c.empty()) return;
+        std::vector<std::pair<std::string, std::pair<int, int>>> sc;
+        for (auto& s : f.seccions) sc.push_back ({ s.nom, { s.compasIni, s.compasFi } });
+        f.acomp = lector::estadistiquesAcomp (c, sc);
+    }
 
     std::map<std::string, lector::EstadistiquesVeu> veuDelGrup (const Biblioteca& b, const std::string& grup)
     {
@@ -1020,6 +1027,16 @@ namespace mibase::cancons
                         v[part] = nlohmann::json::array ({ e.notes, e.frases, e.setzenesFrases, e.compassos, e.notaMin, e.notaMax,
                                                            e.intervals, e.graus, e.posicio, e.registre });
                 }
+                if (! f.acomp.empty())   // 1.92
+                {
+                    auto& v = c["acomp"] = nlohmann::json::object();
+                    for (auto& [part, e] : f.acomp)
+                    {
+                        auto at = nlohmann::json::array();
+                        for (double x : e.atac) at.push_back (std::round (x * 100.0) / 100.0);
+                        v[part] = nlohmann::json::array ({ e.compassos, e.ambSo, std::round (e.sostingut * 100.0) / 100.0, std::round (e.nivell * 100.0) / 100.0, at });
+                    }
+                }
                 c["bpmCorregit"] = f.bpmCorregit;
                 c["tonCorregida"] = f.tonCorregida;
                 c["seccionsCorregides"] = f.seccionsCorregides;
@@ -1187,6 +1204,15 @@ namespace mibase::cancons
                             };
                             copia (v[6], e.intervals); copia (v[7], e.graus); copia (v[8], e.posicio); copia (v[9], e.registre);
                             f.veu[part] = e;
+                        }
+                    if (auto ia = c.find ("acomp"); ia != c.end() && ia->is_object())   // 1.92
+                        for (auto& [part, v] : ia->items())
+                        {
+                            if (! v.is_array() || v.size() < 5) continue;
+                            lector::EstadistiquesAcomp e;
+                            e.compassos = (int) num (v[0]); e.ambSo = (int) num (v[1]); e.sostingut = num (v[2]); e.nivell = num (v[3]);
+                            if (v[4].is_array()) for (size_t i = 0; i < 16 && i < v[4].size(); ++i) e.atac[i] = num (v[4][i]);
+                            f.acomp[part] = e;
                         }
                     f.bpmCorregit = boolea (c, "bpmCorregit", false);
                     f.tonCorregida = boolea (c, "tonCorregida", false);
