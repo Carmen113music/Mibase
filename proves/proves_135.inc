@@ -150,8 +150,8 @@ namespace
             comprova (a.acords.size() == 1 && a.acords[0].arrel == 0 && ! a.acords[0].menor && a.acords[0].nom == "C", "baix en Do → C");
             a = fes (-1, 0.0f);
             milloraAmbBaix (a, std::vector<int> (8, 9));   // baix en La
-            comprova (a.acords.size() == 1 && a.acords[0].arrel == 9 && a.acords[0].menor && a.acords[0].nom == "Am" && a.seccions[0].graus == std::vector<std::string> { "vi" },
-                      "baix en La → Am (i el grau de la part)");
+            comprova (a.acords.size() == 1 && a.acords[0].arrel == 9 && a.acords[0].menor && a.acords[0].nom == "Am" && a.to == 9 && a.menor && a.seccions[0].graus == std::vector<std::string> { "i" },
+                      "baix en La → Am (1.70: amb un sol acord, Am, la tonalitat és La menor i el grau i)");
             a = fes (0, 0.15f);                               // C clar
             milloraAmbBaix (a, std::vector<int> (8, 4));   // baix en Mi
             comprova (a.acords.size() == 1 && a.acords[0].nom == "C/E" && a.acords[0].baix == 4 && a.acords[0].grau == "I", "C amb el baix en Mi → C/E");

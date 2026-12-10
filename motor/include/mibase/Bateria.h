@@ -73,6 +73,8 @@ namespace mibase::bateria
     {
         std::vector<float> L, R;
         double fs = 44100.0;
+        /** 1.91.2: si hi és, el so encara s'està fent: només les primeres «preparat» mostres es poden llegir. */
+        std::shared_ptr<std::atomic<size_t>> preparat;
     };
     /** Sons del kit intern, sintetitzats («intern:kick»…). nullptr si el tipus no hi és. */
     std::shared_ptr<const Mostra> mostraInterna (const std::string& so, double fs);

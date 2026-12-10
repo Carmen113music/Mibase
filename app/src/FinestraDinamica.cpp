@@ -1,4 +1,5 @@
 #include "FinestraDinamica.h"
+#include "BarraBypass.h"
 
 #include "ControlSidechain.h"
 #include "Controls.h"
@@ -368,7 +369,7 @@ namespace
               tancar (std::move (enTancar))
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new PanellDinamica (std::move (d), sc, id), true);
+            setContentOwned (ambBypass (new PanellDinamica (std::move (d), sc, id)), true);   // 1.90: franja de bypass
             setResizable (true, true);
             setResizeLimits (640, 360, 1600, 1000);
             centreWithSize (getWidth(), getHeight());

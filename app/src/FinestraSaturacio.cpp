@@ -1,4 +1,5 @@
 #include "FinestraSaturacio.h"
+#include "BarraBypass.h"
 
 #include "Controls.h"
 #include "DialegText.h"
@@ -360,7 +361,7 @@ namespace
               tancar (std::move (enTancar))
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new PanellSaturacio (std::move (s)), true);
+            setContentOwned (ambBypass (new PanellSaturacio (std::move (s))), true);   // 1.90: franja de bypass
             setResizable (true, true);
             setResizeLimits (700, 400, 1600, 1000);
             centreWithSize (getWidth(), getHeight());

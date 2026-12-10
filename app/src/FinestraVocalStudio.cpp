@@ -1,4 +1,5 @@
 #include "FinestraVocalStudio.h"
+#include "BarraBypass.h"
 
 #include "Controls.h"
 #include "DialegText.h"
@@ -401,7 +402,7 @@ namespace
             : juce::DocumentWindow (titol, tema::fons, juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton), tancar (std::move (enTancar))
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (contingut, true);
+            setContentOwned (ambBypass (contingut), true);   // 1.90: franja de bypass
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }
@@ -1492,9 +1493,9 @@ namespace
             setUsingNativeTitleBar (true);
             auto* p = new PanellVocalStudio (std::move (r), titol);
             p->accioPistes = std::move (accioPistes);
-            setContentOwned (p, true);
+            setContentOwned (ambBypass (p), true);   // 1.90: franja de bypass
             setResizable (true, true);
-            setResizeLimits (760, 560, 1600, 1200);
+            setResizeLimits (760, 560, 1600, 1232);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }

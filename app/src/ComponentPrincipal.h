@@ -2,6 +2,7 @@
 #include <mibase/Lead.h>
 
 #include "Capcalera.h"
+#include "Descarregues.h"
 #include "FinestraSongCreator.h"
 #include "Historial.h"
 #include "PantallaDiagnostic.h"
@@ -249,6 +250,12 @@ private:
         songCreator = std::make_unique<FinestraSongCreator> (p, [sp = juce::Component::SafePointer<ComponentPrincipal> (this)]
         {
             if (sp != nullptr) sp->songCreator = nullptr;
+        }, [this] (std::shared_ptr<const mibase::bateria::Mostra> m) { servei.escoltaSo (std::move (m)); },
+        [this] (const mibase::creador::Proposta& r) -> juce::String   // 1.79: «Passa a pistes»
+        {
+            if (estudi == nullptr) return "Obre o crea un projecte i torna a prémer «Passa a pistes»"_ca;
+            mostra (Capcalera::Pantalla::Estudi);
+            return estudi->passaDelCreador (r);
         });
     }
 
@@ -262,12 +269,14 @@ private:
         m.addItem (3, "Projecte nou…"_ca);
         m.addItem (4, "Obre un projecte…"_ca);
         m.addItem (5, "Tanca el projecte", hiHaProjecte);
+        m.addItem (12, "Neteja el taulell de treball (el deixa com nou)"_ca, hiHaProjecte);   // 1.86
         m.addSeparator();
         m.addItem (6, "Importa àudio…   (Ctrl+I)"_ca, hiHaProjecte);
         m.addItem (7, "Exporta el projecte (carpeta per a un altre ordinador)…"_ca, hiHaProjecte);
         m.addItem (8, "Exporta la mescla (WAV)…"_ca, hiHaProjecte);
         m.addSeparator();
         m.addItem (10, "Preferències (targeta d'àudio, MIDI i latència)…"_ca);
+        m.addItem (11, "Descàrregues essencials…"_ca);   // 1.53
         {
             juce::PopupMenu mida;
             const int ara = servei.getAjustos().getIntValue ("interficie.mida", 100);
@@ -290,8 +299,17 @@ private:
                 case 6: if (estudi) { mostra (Capcalera::Pantalla::Estudi); estudi->importaDeMenu(); } break;
                 case 7: if (estudi) estudi->exportaProjecte(); break;
                 case 8: if (estudi) estudi->exportaMescla(); break;
+                case 12: if (estudi) { mostra (Capcalera::Pantalla::Estudi); estudi->netejaTaulell(); } break;
                 case 9: juce::JUCEApplication::getInstance()->systemRequestedQuit(); break;
                 case 10: obrePreferencies(); break;
+                case 11:
+                    if (descarregues == nullptr)
+                        descarregues = std::make_unique<FinestraDescarregues> ([sp = juce::Component::SafePointer<ComponentPrincipal> (this)]
+                        {
+                            if (sp != nullptr) sp->descarregues = nullptr;
+                        });
+                    else descarregues->toFront (true);
+                    break;
                 default:
                     if (r >= 170 && r <= 230)   // mida de la interfície (100 + %)
                     {
@@ -312,6 +330,7 @@ private:
     std::unique_ptr<PantallaEstudi> estudi;
     std::unique_ptr<PantallaDiagnostic> diagnostic;
     std::unique_ptr<FinestraSongCreator> songCreator;   // 1.33
+    std::unique_ptr<FinestraDescarregues> descarregues;   // 1.53
     juce::TooltipWindow tooltips { this, 600 };
     Capcalera::Pantalla actual = Capcalera::Pantalla::Inici;
 };

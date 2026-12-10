@@ -1,4 +1,5 @@
 #include "FinestraReverb.h"
+#include "BarraBypass.h"
 
 #include "ControlSidechain.h"
 #include "NavegadorPresets.h"
@@ -1904,7 +1905,7 @@ namespace
               tancar (std::move (enTancar))
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new PanellReverb (std::move (r), sc, id), true);
+            setContentOwned (ambBypass (new PanellReverb (std::move (r), sc, id)), true);   // 1.90: franja de bypass
             setResizable (true, true);
             setResizeLimits (820, 400, 1800, 1300);
             centreWithSize (getWidth(), getHeight());

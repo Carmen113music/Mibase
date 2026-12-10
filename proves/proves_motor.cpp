@@ -1,3 +1,4 @@
+#include "mibase/EditaEstructura.h"
 // Proves automàtiques del motor de Mibase.
 // S'executen a qualsevol sistema (Linux a la sessió de Claude, Windows a GitHub Actions).
 
@@ -34,6 +35,8 @@
 #include "mibase/SeguimentCapcal.h"
 #include "mibase/Reverb.h"
 #include "mibase/Equalitzador.h"
+#include "mibase/Bump.h"
+#include "mibase/VocalMelody.h"
 
 #include <algorithm>
 #include <map>
@@ -237,6 +240,48 @@ namespace
 #include "proves_136.inc"
 #include "proves_141.inc"
 #include "proves_143.inc"
+#include "proves_144.inc"
+#include "proves_147.inc"
+#include "proves_149.inc"
+#include "proves_150.inc"
+#include "proves_152.inc"
+#include "proves_154.inc"
+#include "proves_157.inc"
+#include "proves_158.inc"
+#include "proves_159.inc"
+#include "proves_160.inc"
+#include "proves_161.inc"
+#include "proves_162.inc"
+#include "proves_163.inc"
+#include "proves_164.inc"
+#include "proves_166.inc"
+#include "proves_167.inc"
+#include "proves_169.inc"
+#include "proves_170.inc"
+#include "proves_171.inc"
+#include "proves_172.inc"
+#include "proves_173.inc"
+#include "proves_174.inc"
+#include "proves_175.inc"
+#include "proves_176.inc"
+#include "proves_177.inc"
+#include "proves_178.inc"
+#include "proves_179.inc"
+#include "proves_180.inc"
+#include "proves_181.inc"
+#include "proves_182.inc"
+#include "proves_183.inc"
+#include "proves_185.inc"
+#include "proves_186.inc"
+#include "proves_187.inc"
+#include "proves_188.inc"
+#include "proves_190.inc"
+#include "proves_191.inc"
+#include "proves_192.inc"
+#include "proves_193.inc"
+#include "proves_1931.inc"
+#include "proves_194.inc"
+#include "proves_155.inc"
 
 int main()
 {
@@ -2486,6 +2531,49 @@ int main()
     proves136();
     proves141();
     proves143();
+    proves144();
+    proves147();
+    proves149();
+    proves150();
+    proves152();
+    proves154();
+    proves157();
+    proves158();
+    proves159();
+    proves160();
+    proves161();
+    proves162();
+    proves163();
+    proves164();
+    proves166();
+    proves167();
+    proves169();
+    proves170();
+    proves171();
+    proves172();
+    proves173();
+    proves174();
+    proves175();
+    proves176();
+    proves177();
+    proves178();
+    proves179();
+    proves180();
+    proves181();
+    proves182();
+    proves183();
+    proves185();
+    proves186();
+    proves187();
+    proves188();
+    proves189();
+    proves190();
+    proves191();
+    proves192();
+    proves193();
+    proves1931();
+    proves194();
+    proves155();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
     return fallades == 0 ? 0 : 1;

@@ -1,4 +1,5 @@
 #include "FinestraLimitador.h"
+#include "BarraBypass.h"
 
 #include "Controls.h"
 #include "DialegText.h"
@@ -375,7 +376,7 @@ namespace
               tancar (std::move (enTancar))
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new PanellLimitador (std::move (l)), true);
+            setContentOwned (ambBypass (new PanellLimitador (std::move (l))), true);   // 1.90: franja de bypass
             setResizable (true, true);
             setResizeLimits (720, 420, 1600, 1000);
             centreWithSize (getWidth(), getHeight());

@@ -288,7 +288,12 @@ private:
     juce::Rectangle<int> rectTecla (int pista, int quina) const;
     juce::Rectangle<int> rectCellaDalt (int pista, int quina) const;   // 1.20: la fila de sobre de M / S / gravar
     void menu (int pista);
+    void menuDiverses();   // 1.83: diverses pistes triades
 
+    // 1.59: arrossegar la vora de sota d'una pista per fer-la més alta
+    int voraA (juce::Point<int> p) const;
+    void mouseMove (const juce::MouseEvent& e) override;
+    int redimensiona = -1, alcada0 = 0;
     int arrossegant = -1, desti = -1;
     juce::Point<int> inici;
 };

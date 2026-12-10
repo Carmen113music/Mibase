@@ -19,13 +19,21 @@ namespace mibase
         void reinicia() { *this = SeguimentCapcal { llindar, suavitat }; }
         bool pausat() const noexcept { return pausa; }
         bool actiu() const noexcept { return seguint; }
+        /** 1.80: l'usuari ha mogut la vista (barra, roda): deixa de seguir fins que es reinicia. */
+        void aturaPerMa() noexcept { if (! pausa) motiu = 2; pausa = true; }
+        /** 1.83: per què s'ha aturat (per al diagnòstic): 0 no s'ha aturat; 1 la vista s'ha mogut sola (no la va moure
+            el seguiment); 2 l'usuari (barra, roda). salt = quant s'havia mogut la vista, en unitats de vista. */
+        int motiuPausa() const noexcept { return motiu; }
+        double saltPausa() const noexcept { return salt; }
 
         /** Torna on ha de començar la vista. capcal i inici en les mateixes unitats; amplada = el que es veu;
             dt = segons des de la crida anterior; tempsCentrar = segons per portar el capçal de la vora al mig. */
         double pas (double capcal, double inici, double amplada, double dt, double tempsCentrar, double minInici = 0.0)
         {
             if (amplada <= 0.0 || dt <= 0.0 || pausa) return inici;
-            if (! primer && std::abs (inici - ultimaVista) > 1.0e-6 * std::max (1.0, std::abs (inici))) { pausa = true; return inici; }   // l'han mogut a mà
+            // l'han mogut a mà. 1.80: només si s'ha mogut de debò (més d'un 2 % del que es veu): un retoc petit d'un
+            // altre lloc (arrodonir, refer la barra) aturava el seguiment i el capçal se n'anava per la dreta
+            if (! primer && std::abs (inici - ultimaVista) > 0.02 * amplada) { pausa = true; motiu = 1; salt = inici - ultimaVista; return inici; }
             if (! primer)
             {
                 const double d = capcal - ultimCapcal;
@@ -76,6 +84,8 @@ namespace mibase
         SeguimentCapcal() = default;
     private:
         bool primer = true, seguint = false, pausa = false, teVelocitat = false;
+        int motiu = 0;
+        double salt = 0.0;
         double v = 0.0, vCap = 0.0, ultimCapcal = 0.0, ultimaVista = 0.0;
     };
 }

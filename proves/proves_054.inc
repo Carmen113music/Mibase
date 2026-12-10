@@ -103,6 +103,18 @@ namespace
                 comprova (! s.pausat() && ! s.actiu(), "en tornar a començar, torna a seguir");
             }
             {
+                // 1.80: un retoc petit de la vista des d'un altre lloc no atura el seguiment
+                SeguimentCapcal s; double inici = 0.0, capcal = 0.0;
+                for (int i = 0; i < 30 * 12; ++i) { capcal += dt; inici = s.pas (capcal, inici, w, dt, T); }
+                inici += w * 0.001;
+                for (int i = 0; i < 30 * 30; ++i) { capcal += dt; inici = s.pas (capcal, inici, w, dt, T); }
+                comprova (! s.pausat() && capcal - inici < w && capcal > inici, "1.80: segueix (el capçal no surt per la dreta)");
+                s.aturaPerMa();
+                const double v0 = inici;
+                for (int i = 0; i < 30; ++i) { capcal += dt; inici = s.pas (capcal, inici, w, dt, T); }
+                comprova (s.pausat() && inici == v0, "1.80: aturat a mà");
+            }
+            {
                 // amb ticks (unitats grans) també va igual
                 SeguimentCapcal s; const double tw = 7680.0 * 2.5; double inici = 0.0, capcal = 0.0, vel = 1920.0;
                 for (int i = 0; i < 30 * 40; ++i) { capcal += vel * dt; inici = s.pas (capcal, inici, tw, dt, T); }

@@ -244,7 +244,8 @@ void ServeiAudio::audioDeviceIOCallbackWithContext (const float* const* entrades
     {
         const double pas = m->fs / fsDispositiu;
         const auto& R = m->R.empty() ? m->L : m->R;
-        const double len = (double) m->L.size() - 1.0;
+        double len = (double) m->L.size() - 1.0;
+        if (m->preparat != nullptr) len = std::min (len, (double) m->preparat->load (std::memory_order_acquire) - 1.0);   // 1.91.2: el que ja està fet
         for (int i = 0; i < numMostres && previaPos < len; ++i, previaPos += pas)
         {
             const int p0 = (int) previaPos;

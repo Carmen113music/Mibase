@@ -12,6 +12,7 @@
 #include "Inserts.h"
 #include "EditorEnLinia.h"
 #include "PanellsMaster.h"
+#include "CreadorPistes.h"   // 1.79
 
 using namespace mibase;
 namespace ed = mibase::edicio;
@@ -144,14 +145,27 @@ PantallaEstudi::PantallaEstudi (const juce::File& f, const Projecte& p, juce::Pr
     };
     estat.carpeta = f.getParentDirectory();
     estat.pxPerSegon = ajustos.getDoubleValue ("estudi.zoom", 48.0);
-    estat.altPista = juce::jmax (VistaPistes::alcadaMinima, ajustos.getIntValue ("estudi.altPista", 80));
+    estat.altPista = VistaPistes::alcadaMinima;   // 1.59: sempre al mínim; cada pista es fa més alta arrossegant-ne la vora de sota
     if (! estat.projecte.pistes.empty()) estat.pistaTriada = 0;
     if (auto* t = estat.pista (estat.pistaTriada)) idTriadaAbans = t->id;   // 0.72
     posaAnalitzadorMaster ([this] (bool ambPistes, const mibase::diagnosi::Context& ctx) { return analitzaMaster (ambPistes, ctx); });   // 1.00
     posaFaderMaster ({ [this] { return estat.projecte.masterDb; },   // 1.12: el panell del màster avisa si no és a 0 dB
                        [this] { estat.desfes.abans (estat.projecte); estat.projecte.masterDb = 0.0; estat.canviat ("Volum del màster: 0,0 dB"_ca); } });
+    // 1.90: el botó BYPASS de les finestres d'efecte (el mateix que apagar l'insert)
+    {
+        auto busca = [this] (const std::string& id, int& pista, int& k) -> mibase::Insert*
+        {
+            for (int p = -1; p < estat.numPistes(); ++p)
+                if (auto* v = inserts::llista (estat, p))
+                    for (size_t i = 0; i < v->size(); ++i)
+                        if ((*v)[i].id == id) { pista = p; k = (int) i; return &(*v)[i]; }
+            return nullptr;
+        };
+        plugins.insertActiu = [busca] (const std::string& id) { int p = 0, k = 0; auto* x = busca (id, p, k); return x == nullptr || x->actiu; };
+        plugins.commutaInsert = [this, busca] (const std::string& id) { int p = 0, k = 0; if (busca (id, p, k) != nullptr) inserts::commuta (estat, &plugins, p, k); };
+    }
     // 0.78: «Implementa a pistes reals» / «Treu la cadena» des de la finestra del Vocal Studio
-    plugins.onAccioRack = [this] (const std::string& idInsert, int accio) -> int
+    plugins.onAccioRack =[this] (const std::string& idInsert, int accio) -> int
     {
         int pista = -1;
         const mibase::Insert* in = nullptr;
@@ -832,6 +846,13 @@ namespace
         std::vector<std::array<double, 3>> ara;
         for (const auto& x : trams) ara.push_back ({ x.de, x.a, (double) x.mascara });
         if (ara != abans) { cm.publicaAcords (trams); abans = std::move (ara); }
+        // 1.90: el mapa de tempo (el BUMP hi va quadrat, també amb parts que canvien el tempo)
+        std::vector<ContextMusical::TramTempo> tempos;
+        for (const auto& t : ed::mapaTempo (p)) tempos.push_back ({ t.segons, t.tick / (double) mibase::ticksPerNegra, t.tempo });
+        static std::vector<std::array<double, 3>> temposAbans;
+        std::vector<std::array<double, 3>> temposAra;
+        for (const auto& t : tempos) temposAra.push_back ({ t.segons, t.negres, t.tempo });
+        if (temposAra != temposAbans) { cm.publicaTempo (tempos); temposAbans = std::move (temposAra); }
     }
 }
 
@@ -1176,7 +1197,13 @@ void PantallaEstudi::actualitzaBarres()
 
 void PantallaEstudi::scrollBarMoved (juce::ScrollBar* barra, double inici)
 {
-    if (barra == &barraH) estat.iniciVista = juce::jmax (0.0, inici);
+    if (barra == &barraH)
+    {
+        if (estat.transport != 0 && ! seguiment.pausat())   // 1.83: per al diagnòstic
+            historial.afegeix ("Seguiment del capçal aturat per la barra de desplaçament (de "_ca + juce::String (estat.iniciVista, 2) + " a " + juce::String (inici, 2) + " s)");
+        estat.iniciVista = juce::jmax (0.0, inici);
+        seguiment.aturaPerMa();   // 1.80
+    }
     else estat.desplY = juce::jmax (0, (int) inici);
     estat.avisa();
 }
@@ -1206,6 +1233,7 @@ void PantallaEstudi::roda (const juce::MouseEvent& e, const juce::MouseWheelDeta
     else if (e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY))
     {
         estat.iniciVista = juce::jmax (0.0, estat.iniciVista - d * 300.0 / estat.pxPerSegon);
+        seguiment.aturaPerMa();   // 1.80: moure de costat amb la roda
     }
     else
     {
@@ -1847,7 +1875,11 @@ void PantallaEstudi::tic()
     {
         estat.capcal = motor.getPosicio();
         const double visibles = pistes.getWidth() / estat.pxPerSegon;
+        const bool estavaPausat = seguiment.pausat();
         const double nou = seguiment.pas (estat.capcal, estat.iniciVista, visibles, dt, segonsPerCentrar());
+        if (! estavaPausat && seguiment.pausat() && seguiment.motiuPausa() == 1)   // 1.83: per al diagnòstic (el capçal se'n va)
+            historial.afegeix ("Seguiment del capçal aturat: la vista s'ha mogut sola "_ca + juce::String (seguiment.saltPausa(), 3)
+                               + " s (es veuen " + juce::String (visibles, 2) + " s, zoom " + juce::String (estat.pxPerSegon, 1) + " px/s)");
         if (nou != estat.iniciVista)
         {
             estat.iniciVista = nou;
@@ -3078,8 +3110,7 @@ void PantallaEstudi::zoomA (double a, double b, int pistaDe, int pistaFins)
     if (b <= a || pistes.getWidth() <= 0) return;
     estat.pxPerSegon = juce::jlimit (2.0, 800000.0, pistes.getWidth() * 0.94 / (b - a));
     estat.iniciVista = juce::jmax (0.0, a - (pistes.getWidth() * 0.03) / estat.pxPerSegon);
-    const int n = juce::jmax (1, pistaFins - pistaDe + 1);
-    estat.altPista = juce::jlimit (VistaPistes::alcadaMinima, 260, (pistes.getHeight() - 8) / n);
+    juce::ignoreUnused (pistaFins);   // 1.59: Z i Maj+Z ja no toquen l'alçada de les pistes
     estat.desplY = 0;
     estat.desplY = juce::jmax (0, estat.yPista (pistaDe));
     actualitzaBarres();
@@ -4559,6 +4590,54 @@ void PantallaEstudi::treuAcords (const mibase::Clip& c0, const juce::String& nom
 
 //==============================================================================
 // 0.97: Font d'inspiració (una finestra a part, com els sintes). F8 (abans F9) o el botó l'obren i la tanquen.
+void PantallaEstudi::netejaTaulell()
+{
+    // 1.86: com un projecte nou (es queden el nom, el tempo, els busos i el màster). Ctrl+Z ho torna.
+    auto& p = estat.projecte;
+    estat.desfes.abans (p);
+    const int n = mibase::edicio::netejaTaulell (p);
+    estat.pistesTriades.clear();
+    estat.capTriat();
+    estat.iniciVista = 0.0;
+    const auto t = "Taulell net: fora "_ca + juce::String (n) + (n == 1 ? " pista"_ca : " pistes"_ca) + ", els acords i l'estructura (Ctrl+Z ho torna)"_ca;
+    estat.recalculaFiles();
+    estat.canviat (t);
+    estat.info = t;
+    estat.avisa();
+}
+
+juce::String PantallaEstudi::passaDelCreador (const mibase::creador::Proposta& r)
+{
+    // 1.79: «Passa a pistes» del Creador
+    auto& p = estat.projecte;
+    estat.desfes.abans (p);
+    // 1.85: es comença de zero; 1.86: també l'estructura, el bucle i els marcadors. Ctrl+Z ho torna.
+    const int velles = mibase::edicio::netejaTaulell (p);
+    estat.pistesTriades.clear();
+    estat.capTriat();
+    const bool buit = true;
+    const double c0 = 1.0;
+    std::vector<mibase::Pista> pl;   // 1.81: una per músic
+    for (int i = 0; i < mibase::creador::numMusics (r); ++i)
+        pl.push_back (creadorpistes::plantilla (mibase::creador::soDe (r, i), juce::jmin (i, (int) mibase::creador::PaperAcords), true));
+    const auto res = mibase::creador::passaAPistes (p, r, c0, pl, buit);
+    if (res.pistes == 0 && res.acords == 0)
+    {
+        estat.desfes.desfes (p);
+        return "La proposta no té res per passar a pistes"_ca;
+    }
+    juce::String t = "Creador: "_ca + juce::String (res.pistes) + (res.pistes == 1 ? " pista"_ca : " pistes"_ca) + ", "
+                   + juce::String (res.acords) + " acords i "_ca + juce::String (res.parts) + " parts des del compàs "_ca
+                   + juce::String (mibase::edicio::numCompas ((int) c0));
+    t += " (tempo "_ca + juce::String (juce::roundToInt (r.bpm)) + " bpm)";
+    if (velles > 0) t += ". Fora les "_ca + juce::String (velles) + " pistes d'abans (Ctrl+Z les torna)";
+    estat.recalculaFiles();
+    estat.canviat (t);
+    estat.info = t;
+    estat.avisa();
+    return t;
+}
+
 void PantallaEstudi::obreFont()
 {
     if (finestraFont != nullptr)

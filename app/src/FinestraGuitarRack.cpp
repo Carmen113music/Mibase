@@ -1,4 +1,5 @@
 #include "FinestraGuitarRack.h"
+#include "BarraBypass.h"
 
 #include "Controls.h"
 #include "DialegText.h"
@@ -2706,7 +2707,7 @@ namespace
               tancar (std::move (enTancar))
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new PanellGuitarRack (std::move (g)), true);
+            setContentOwned (ambBypass (new PanellGuitarRack (std::move (g))), true);   // 1.90: franja de bypass
             setResizable (true, true);
             setResizeLimits (1040, 700, 2600, 1600);
             if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())

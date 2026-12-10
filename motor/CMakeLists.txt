@@ -12,7 +12,22 @@ add_library(mibase_motor STATIC
     src/LectorCancons.cpp
     src/LectorEstructura.cpp
     src/LectorVeu.cpp
+    src/Creador.cpp
+    src/CreadorMelodia.cpp
+    src/CreadorGuitarra.cpp
+    src/CreadorMusics.cpp
+    src/CreadorPistes.cpp
+    src/Musics.cpp
     src/BibliotecaCancons.cpp
+    src/EscoltaPart.cpp
+    src/XarxaBateria.cpp
+    src/Internet.cpp
+    src/XarxaAmbient.cpp
+    src/DadesCanco.cpp
+    src/LectorAcomp.cpp
+    src/LectorNeteja.cpp
+    src/RevisaHarmonia.cpp
+    src/EditaEstructura.cpp
     src/LectorBateria.cpp
     src/LectorBaix.cpp
     src/Wav.cpp
@@ -53,6 +68,10 @@ add_library(mibase_motor STATIC
     src/NeoPresets.cpp
     src/Vintage.cpp
     src/VintagePresets.cpp
+    src/VocalMelody.cpp
+    src/VocalMelodyPresets.cpp
+    src/Bump.cpp
+    src/BumpPresets.cpp
     src/Limitador.cpp
     src/LimitadorPresets.cpp
     src/Doubler.cpp
