@@ -976,7 +976,7 @@ public:
     PanellFitxa()
     {
         vistaRitmes.setViewedComponent (&contRitmes, false);   // 1.58
-        vistaRitmes.setScrollBarsShown (true, false);
+        vistaRitmes.setScrollBarsShown (false, false);   // 1.97.1: es veu sencera (es desplaça tota la fitxa)
         vistaRitmes.setScrollBarThickness (10);
         addChildComponent (vistaRitmes);
         for (auto* b : { &btEstils, &btAfegeixEtiqueta, &btDoble, &btMeitat, &btPrimerTemps, &btTon, &btReferencia, &btRevisada, &btReanalitza, &btDesaBateria, &btEditaEstructura })
@@ -1067,6 +1067,7 @@ public:
             g.setFont (dibuix::lletra (13.0f));
             g.drawFittedText ("Tria una cançó de la llista per veure'n la fitxa."_ca, getLocalBounds().reduced (20), juce::Justification::centred, 3);
             amagaRitmes();
+            demanaAlcada (0);   // 1.97.1
             return;
         }
         auto r = getLocalBounds().reduced (16, 12);
@@ -1093,6 +1094,7 @@ public:
             g.drawFittedText (f->error.empty() ? "Encara no s'ha analitzat: està a la cua."_ca : "No s'ha pogut analitzar: "_ca + S (f->error),
                               zEstructura.withHeight (60), juce::Justification::topLeft, 3);
             amagaRitmes();
+            demanaAlcada (0);   // 1.97.1
             return;
         }
         // seguretat i alternatives
@@ -1162,6 +1164,14 @@ public:
         dibuixaMapa (g, *f, total);   // 1.97
         // Les progressions de cada part (una línia per nom)
         auto zl = zonaProgressions();
+        {
+            // 1.97.1: tota la fitxa es desplaça: es fa tan alta com calgui (les progressions, i la bateria i el baix sencers)
+            std::set<std::string> noms;
+            for (auto& s : f->seccions) noms.insert (s.nom);
+            const int sota = getHeight() - zl.getBottom();   // el que hi ha sota (els botons)
+            const int ritmes = f->bateria.empty() ? 16 : 16 + 24 + contRitmes.alcada() + 4;
+            demanaAlcada (zl.getY() + (int) noms.size() * 20 + 8 + ritmes + sota);
+        }
         std::set<std::string> vistes;
         for (auto& s : f->seccions)
         {
@@ -1254,7 +1264,8 @@ public:
                 g.drawText (noms[k], zXips[k], juce::Justification::centred, false);
             }
         }
-        // 1.58: la bateria i el baix, per separat, en una zona amb barra de desplaçament (abans s'encongia tot)
+        // 1.58: la bateria i el baix, per separat. 1.97.1: sencers (tota la fitxa es desplaça): la fitxa es fa tan alta com calgui
+        zl.setHeight (contRitmes.alcada() + 4);
         if (vistaRitmes.getBounds() != zl)
             juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PanellFitxa> (this), zl]
             {
@@ -1265,6 +1276,15 @@ public:
         if (! vistaRitmes.isVisible()) vistaRitmes.setVisible (true);
         contRitmes.setSize (juce::jmax (100, zl.getWidth() - vistaRitmes.getScrollBarThickness()), contRitmes.alcada());
         contRitmes.repaint();
+    }
+
+    /** 1.97.1: l'alçada que necessita la fitxa (dins de la vista que es desplaça); com a mínim, la de la vista. */
+    int alcadaMinima = 0;
+    void demanaAlcada (int h)
+    {
+        h = juce::jmax (alcadaMinima, h);
+        if (h == getHeight()) return;
+        juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PanellFitxa> (this), h] { if (sp != nullptr && sp->getHeight() != h) sp->setSize (sp->getWidth(), h); });
     }
 
     void amagaRitmes()
@@ -1979,7 +1999,7 @@ public:
         modelCancons.tria = [this] (int r)
         {
             const auto nova = r >= 0 && r < (int) cancons.size() ? cancons[(size_t) r] : std::string();
-            if (nova != cancoTriada) aturaEscolta();
+            if (nova != cancoTriada) { aturaEscolta(); vistaFitxa.setViewPosition (0, 0); }   // 1.97.1: la fitxa nova, des de dalt
             cancoTriada = nova;
             fitxa.actualitza();
         };
@@ -1987,7 +2007,10 @@ public:
         llistaCancons.setModel (&modelCancons);
         preparaLlista (llistaDiscs, 30);
         preparaLlista (llistaCancons, 40);
-        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca })
+        vistaFitxa.setViewedComponent (&fitxa, false);   // 1.97.1: tota la fitxa es desplaça
+        vistaFitxa.setScrollBarsShown (true, false);
+        vistaFitxa.setScrollBarThickness (10);
+        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &vistaFitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca })
             addChildComponent (c);
         for (auto* b : { &btAfegeixDisc, &btTreuDisc, &btCopia, &btEstilNou, &btReanomena, &btEsborraEstil }) b->setMidaText (12.5f);
         btAfegeixDisc.onClick = [this] { triaDisc(); };
@@ -2161,7 +2184,7 @@ public:
         actual = p;
         pestanyes.setTriat ((int) p);
         const bool lector = p == Pestanya::Lector, estils = p == Pestanya::Estils;
-        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca }) c->setVisible (lector);
+        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &vistaFitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca }) c->setVisible (lector);
         for (auto* c : std::initializer_list<juce::Component*> { &llistaEstils, &btEstilNou, &btReanomena, &btEsborraEstil }) c->setVisible (estils);
         if (estils) { llistaEstils.updateContent(); omplFitxaEstil(); }
         llistaFitxaEstil.setVisible (estils && ! filesEstil.empty());   // 1.45: abans es quedava a sobre de les altres pestanyes
@@ -2322,7 +2345,9 @@ public:
             llistaCancons.setBounds (mig);
             buit.setBounds (mig.reduced (24));
             r.removeFromLeft (12);
-            fitxa.setBounds (r.withTrimmedTop (-18));
+            vistaFitxa.setBounds (r.withTrimmedTop (-18));   // 1.97.1
+            fitxa.alcadaMinima = vistaFitxa.getHeight();
+            fitxa.setSize (vistaFitxa.getWidth() - vistaFitxa.getScrollBarThickness(), juce::jmax (fitxa.getHeight(), vistaFitxa.getHeight()));
             auto zb = zonaEstat.reduced (18, 4);
             btCopia.setBounds (zb.removeFromRight (btCopia.ampladaIdeal()));
             zb.removeFromRight (8);
@@ -3925,6 +3950,7 @@ private:
     ModelLlista modelDiscs, modelCancons, modelEstils;
     juce::ListBox llistaDiscs, llistaCancons, llistaEstils;
     PanellFitxa fitxa;
+    juce::Viewport vistaFitxa;   // 1.97.1
     juce::Label buit;
     Boto btAfegeixDisc { "Afegeix discs...", dibuix::Icona::Carpeta, Boto::Estil::Primari };
     Boto btSeparador { "Separa els instruments", std::nullopt, Boto::Estil::Tecla };   // 1.34
