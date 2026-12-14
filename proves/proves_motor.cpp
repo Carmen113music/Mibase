@@ -38,6 +38,7 @@
 #include "mibase/Equalitzador.h"
 #include "mibase/Bump.h"
 #include "mibase/VocalMelody.h"
+#include "mibase/Actualitzacio.h"
 
 #include <algorithm>
 #include <map>
@@ -284,15 +285,16 @@ namespace
 #include "proves_194.inc"
 #include "proves_196.inc"
 #include "proves_197.inc"
+#include "proves_198.inc"
 #include "proves_155.inc"
 
 int main()
 {
     std::printf ("Proves del motor de Mibase\n\n");
     // 1.96: MIBASE_NOMES=196 fa només les proves de la versió 1.96 (per anar de pressa mentre es fa)
-    if (const char* nomes = std::getenv ("MIBASE_NOMES"); nomes != nullptr && (std::string (nomes) == "196" || std::string (nomes) == "197"))
+    if (const char* nomes = std::getenv ("MIBASE_NOMES"); nomes != nullptr && (std::string (nomes) == "196" || std::string (nomes) == "197" || std::string (nomes) == "198"))
     {
-        if (std::string (nomes) == "196") proves196(); else proves197();
+        if (std::string (nomes) == "196") proves196(); else if (std::string (nomes) == "197") proves197(); else proves198();
         std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
         return fallades == 0 ? 0 : 1;
     }
@@ -2586,6 +2588,7 @@ int main()
     proves155();
     proves196();
     proves197();
+    proves198();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
     return fallades == 0 ? 0 : 1;

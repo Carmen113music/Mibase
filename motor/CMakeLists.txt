@@ -28,6 +28,7 @@ add_library(mibase_motor STATIC
     src/DadesCanco.cpp
     src/LectorAcomp.cpp
     src/LectorPresencia.cpp
+    src/Actualitzacio.cpp
     src/LectorNeteja.cpp
     src/RevisaHarmonia.cpp
     src/EditaEstructura.cpp

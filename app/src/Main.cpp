@@ -6,6 +6,7 @@
 #include "FinestraProgres.h"
 #include "FinestraFlotant.h"
 #include "Tancaments.h"
+#include "Actualitzacions.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -68,6 +69,7 @@ private:
             setContentOwned (principal.release(), false);
             arrencada = nullptr;
         }
+        juce::Timer::callAfterDelay (3000, [] { actualitzacions::comprova(); });   // 1.98: hi ha una versió nova?
     }
 
     tema::Aspecte aspecte;

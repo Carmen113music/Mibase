@@ -14,6 +14,12 @@ Motor propi escrit en C++; [JUCE](https://juce.com) es fa servir només per als 
 
 ## Com es fa servir
 
+### Instal·lar i actualitzar (1.98)
+
+- **Instal·lador** (Windows): a la pàgina de **Releases** de GitHub hi ha `Mibase-instalador-<versió>.exe`. Demana la **contrasenya de les baixades**, deixa triar la carpeta (de fàbrica, la de l'usuari: no cal ser administrador), crea l'accés directe i surt a «Aplicacions instal·lades» per desinstal·lar-lo. Windows pot avisar el primer cop («Windows ha protegit l'ordinador» → «Més informació» → «Executa igualment»): el programa no està signat.
+- **Actualització automàtica**: en obrir-se, Mibase mira si hi ha una versió nova. Si n'hi ha, pregunta **Actualitza ara / Més tard**. Amb «Actualitza ara» demana la contrasenya (només la primera vegada), baixa l'instal·lador, es tanca, s'instal·la a la mateixa carpeta i es torna a obrir. Els projectes, els sons i els presets no es toquen. De moment, només a Windows.
+- Les versions noves es publiquen soles quan es fa **Merge** a `main`. Cada compilació també desa l'instal·lador com a Artifact («Mibase-instalador»), per provar-lo abans.
+
 ### Pantalla d'inici
 Mibase s'obre a la **pantalla d'inici**, en tres columnes:
 
@@ -770,6 +776,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.98.0** — **Instal·lador i actualització automàtica** (Windows). Instal·lador amb contrasenya on pots triar la carpeta, accés directe i desinstal·lació. En obrir-se, Mibase mira si hi ha una versió nova a GitHub i, si dius que sí, s'actualitza sol i es torna a obrir. En fer Merge a main, GitHub Actions publica la Release amb l'instal·lador.
 - **1.97.1** — **Lector: tota la fitxa es desplaça**. La fitxa de la cançó es fa tan alta com calgui i es desplaça sencera amb la roda: ja es veuen l'estructura, el mapa, els acords i la bateria i el baix de totes les parts (abans la bateria i el baix quedaven tapats).
 - **1.97.0** — **Song Creator: qui toca a cada compàs**. El Lector desa el mapa de qui toca a cada compàs (veu, guitarra, piano, la resta, baix i bateria) i es veu a la fitxa de cada cançó. El Creador n'aprèn quan entra la veu, si s'avança a la tornada i quan entren o callen els acords. Cal tornar a analitzar les cançons. Nova opció «Mapa sencer» al menú del botó de la separació.
 - **1.96.0** — **Song Creator: l'arranjament après de les teves cançons**. A partir de la bateria, el baix i l'energia de cada compàs que el Lector ja havia desat: la intensitat de cada part, quan entren o surten la bateria i el baix dins d'una part, els parons a l'últim compàs i les pujades cap a la part següent. Es veu a «He entès», sona en escoltar i va a les pistes. No cal tornar a analitzar res. (Inclou els canvis de la 1.95 per al Mac.)
