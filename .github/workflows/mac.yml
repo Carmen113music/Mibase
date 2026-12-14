@@ -1,0 +1,60 @@
+name: Mac
+
+# 1.95: Mibase per a Mac amb xip Apple (M1, M2, M3, M4). Fa un .dmg dins de l'«Artifact» Mibase-mac.
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - name: Baixa el codi
+        uses: actions/checkout@v4
+
+      - name: Memòria cau de JUCE
+        uses: actions/cache@v4
+        with:
+          path: .deps
+          key: deps-mac-juce-8.0.15-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: deps-mac-juce-8.0.15-
+
+      - name: Prepara la compilació
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+          -DFETCHCONTENT_BASE_DIR="${{ github.workspace }}/.deps"
+          -DCMAKE_DISABLE_FIND_PACKAGE_Eigen3=TRUE
+
+      - name: Compila
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Proves del motor
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Prepara el paquet
+        run: |
+          set -e
+          APP=$(find build/app/Mibase_artefacts -maxdepth 2 -name Mibase.app | head -1)
+          echo "Programa: $APP"
+          mkdir -p paquet
+          cp -R "$APP" paquet/
+          # El separador d'instruments va dins del programa, al costat de l'executable.
+          cp build/separador/MibaseSeparador paquet/Mibase.app/Contents/MacOS/
+          # Signatura local (sense compte d'Apple): el Mac la necessita per obrir-lo amb un xip Apple.
+          codesign --force --deep --sign - paquet/Mibase.app
+          codesign --verify --deep --strict paquet/Mibase.app
+          cp README.md paquet/LLEGEIX-ME.md
+          cp LICENSE paquet/LLICENCIA.txt
+          cp extern/demucs/LICENSE paquet/LLICENCIA-DEMUCS-CPP.txt
+          ln -s /Applications paquet/Aplicacions
+          VERSIO=$(sed -n 's/^project(Mibase VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          hdiutil create -volname "Mibase $VERSIO" -srcfolder paquet -ov -format UDZO "Mibase-$VERSIO-mac.dmg"
+
+      - name: Desa el programa (Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mibase-mac
+          path: Mibase-*-mac.dmg
