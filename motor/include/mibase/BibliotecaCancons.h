@@ -120,6 +120,9 @@ namespace mibase::cancons
     /** 1.92: l'acompanyament de cada part, amb les parts de la fitxa (també les corregides a mà). Buit: no es toca. */
     void aplicaAcomp (Fitxa& f, const std::vector<lector::CompasAcomp>& c);
     void aplicaPresencia (Fitxa& f, std::vector<lector::CompasPresencia> p);   // 1.97
+    /** 1.98.1: torna a posar les correccions a mà (parts, tempo, tonalitat, acords) d'una còpia de la biblioteca a les
+        cançons d'ara que no les tenen (les parts i els acords es reubiquen pel temps). Torna quantes cançons. */
+    int recuperaCorreccions (Biblioteca& actual, const Biblioteca& copia, bool nomesCompta = false);
     /** El patró del baix d'una part de la fitxa, respecte dels seus acords («R - R - 5 - R 8»; buit si no n'hi ha). */
     std::string patroBaix (const Fitxa& f, const lector::Seccio& s);
     /** El patró de bateria d'una part de la fitxa (buit si no hi ha bateria). */

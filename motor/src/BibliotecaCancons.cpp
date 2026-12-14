@@ -381,6 +381,59 @@ namespace mibase::cancons
         reescriuGraus (f);
     }
 
+    int recuperaCorreccions (Biblioteca& actual, const Biblioteca& copia, bool nomesCompta)
+    {
+        int n = 0;
+        for (auto& f : actual.cancons)
+        {
+            const auto* c = copia.busca (f.fitxer);
+            if (c == nullptr || ! f.origen.empty()) continue;
+            const bool seccions = c->seccionsCorregides && ! f.seccionsCorregides && ! c->seccions.empty();
+            const bool bpm = c->bpmCorregit && ! f.bpmCorregit;
+            const bool ton = c->tonCorregida && ! f.tonCorregida;
+            const bool acords = c->acordsCorregits && ! f.acordsCorregits && ! c->acords.empty();
+            if (! seccions && ! bpm && ! ton && ! acords) continue;
+            ++n;
+            if (nomesCompta) continue;
+            // d'un compàs de la còpia al d'ara, pel temps (les graelles poden ser diferents); sense temps, igual
+            auto aAra = [&] (double k) -> double
+            {
+                if (c->compassos.size() < 2 || f.compassos.size() < 2) return k;
+                const int k0 = (int) std::floor (k);
+                const double fr = k - k0;
+                auto temps = [&] (int i) { return c->compassos[(size_t) std::clamp (i, 0, (int) c->compassos.size() - 1)]; };
+                const double t = temps (k0) + fr * (temps (k0 + 1) - temps (k0));
+                for (size_t j = 0; j + 1 < f.compassos.size(); ++j)
+                    if (t < f.compassos[j + 1]) return (double) j + std::max (0.0, (t - f.compassos[j]) / std::max (1e-6, f.compassos[j + 1] - f.compassos[j]));
+                return (double) f.compassos.size() - 1;
+            };
+            if (seccions)
+            {
+                f.seccions = c->seccions;
+                if (f.analitzada)
+                {
+                    for (auto& sc : f.seccions) { sc.compasIni = (int) std::lround (aAra (sc.compasIni)); sc.compasFi = (int) std::lround (aAra (sc.compasFi)); }
+                    f.seccions.erase (std::remove_if (f.seccions.begin(), f.seccions.end(), [] (const lector::Seccio& sc) { return sc.compasFi <= sc.compasIni; }),
+                                      f.seccions.end());
+                }
+                else f.compassos = c->compassos;   // a la cua: l'anàlisi les reubicarà
+                f.seccionsCorregides = true;
+            }
+            if (bpm) { f.bpm = c->bpm; f.bpmCorregit = true; }
+            if (ton) { f.to = c->to; f.menor = c->menor; f.tonCorregida = true; }
+            if (acords)
+            {
+                f.acords = c->acords;
+                if (f.analitzada)
+                    for (auto& a : f.acords) { const double ini = aAra (a.compas), fi = aAra (a.compas + a.durada); a.compas = ini; a.durada = std::max (0.125, fi - ini); }
+                f.acordsCorregits = true;
+            }
+            f.revisada = f.revisada || c->revisada;
+            if (f.analitzada) reescriuGraus (f);
+        }
+        return n;
+    }
+
     std::vector<double> iniciCompassos (const lector::Analisi& a)
     {
         std::vector<double> r;
@@ -985,7 +1038,8 @@ namespace mibase::cancons
             if (! f.origen.empty()) c["origen"] = f.origen;
             c["analitzada"] = f.analitzada;
             if (! f.error.empty()) c["error"] = f.error;
-            if (f.analitzada)
+            // 1.98.1: també si està a la cua per tornar-la a analitzar (abans es perdien les parts i les correccions)
+            if (f.analitzada || ! f.seccions.empty() || f.durada > 0.0)
             {
                 c["durada"] = f.durada;
                 c["bpm"] = f.bpm;
@@ -1148,7 +1202,7 @@ namespace mibase::cancons
             f.origen = text (c, "origen");
             f.analitzada = boolea (c, "analitzada", false);
             f.error = text (c, "error");
-            if (f.analitzada)
+            if (f.analitzada || c.contains ("seccions") || c.contains ("durada"))   // 1.98.1
             {
                 try
                 {

@@ -2542,6 +2542,7 @@ private:
         if (! v.isEmpty())
             m.addItem (0, "Última còpia: "_ca + v.getLast().getLastModificationTime().formatted ("%d/%m/%Y a les %H:%M"), false);
         m.addItem (3, "Recupera una còpia..."_ca);
+        m.addItem (4, "Recupera les parts corregides a mà (de les còpies)..."_ca);   // 1.98.1
         m.addSeparator();
         m.addSectionHeader ("Compartir"_ca);
         m.addItem (10, "Importa la biblioteca d'un altre (o un estil)..."_ca);
@@ -2572,6 +2573,7 @@ private:
             }
             else if (r == 2) triaCarpetaCopies (false);
             else if (r == 3) recuperaCopia();
+            else if (r == 4) recuperaParts();
             else if (r == 10) importaBiblioteca();
             else if (r == 11) exporta (bib, "Mibase biblioteca.json");
             else if (r == 12)
@@ -2679,6 +2681,47 @@ private:
                 });
             DialegText::mostra (*this, dialeg);
         });
+    }
+
+    // 1.98.1: torna a posar les parts (i el tempo, la tonalitat i els acords) corregits a mà que es van perdre en tornar a
+    // analitzar. Es miren totes les còpies (les de seguretat, la carpeta de còpies...), de la més nova a la més vella.
+    std::vector<juce::File> totesLesCopies()
+    {
+        std::vector<juce::File> v;
+        const auto d = carpetaSongCreator();
+        for (auto& f : d.findChildFiles (juce::File::findFiles, false, "biblioteca (*.json")) v.push_back (f);
+        for (auto& f : copiesExternes()) v.push_back (f);
+        std::sort (v.begin(), v.end(), [] (const juce::File& a, const juce::File& b) { return a.getLastModificationTime() > b.getLastModificationTime(); });
+        return v;
+    }
+
+    void recuperaParts()
+    {
+        auto prova = std::make_shared<Biblioteca> (bib);
+        int n = 0;
+        for (auto& c : totesLesCopies())
+            if (auto b = mibase::cancons::llegeix (U (c.loadFileAsString())))
+                n += mibase::cancons::recuperaCorreccions (*prova, *b);
+        if (n == 0)
+        {
+            missatge = "No hi ha cap còpia amb parts corregides que no tinguis ara"_ca;
+            repaint();
+            return;
+        }
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Recupera les parts corregides"_ca,
+            "Hi ha "_ca + juce::String (n) + " cançons amb parts (o tempo, tonalitat, acords) corregides a mà a les còpies que ara no hi són. "
+            "Es tornen a posar (la resta no es toca). La biblioteca d'ara es guarda com a «biblioteca (abans de recuperar).json».",
+            "Recupera-les", "Cancel·la"_ca, this,
+            juce::ModalCallbackFunction::create ([this, prova, n, sp = juce::Component::SafePointer<Contingut> (this)] (int res)
+            {
+                if (sp == nullptr || res != 1) return;
+                fitxerBiblioteca().copyFileTo (fitxerBiblioteca().getSiblingFile ("biblioteca (abans de recuperar).json"));
+                bib = std::move (*prova);
+                desa();
+                refresca();
+                missatge = "Recuperades les correccions de "_ca + juce::String (n) + " cançons"_ca;
+                repaint();
+            }));
     }
 
     void recuperaCopia()
