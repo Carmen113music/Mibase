@@ -59,10 +59,15 @@ namespace mibase::creador
                             const auto var = guitarra::variacioPart (*base, (PartCanco) partCancoDe (pt.nom, pt.intensitat));
                             const int vel = std::clamp (70 + 10 * pt.intensitat, 60, 112);
                             // 1.96: amb un paró a l'últim compàs, el bloc s'acaba al paró
-                            const long long llarg = (long long) n * 4 * ticksPerNegra - (pt.arr.paro > 0 ? (16 - pt.arr.paro) * ticksPerNegra / 4 : 0);
-                            auto b = guitarra::blocDe (&var, k0 * 4 * ticksPerNegra, llarg, 0.12,
-                                                       (unsigned) std::hash<std::string> {} ("gtr|" + pt.nom), vel);
-                            guitarra::posaBloc (c, b);
+                            // 1.97: i els acords poden entrar més tard o callar abans d'acabar la part (l'arranjament après)
+                            const int a = std::clamp (pt.arr.entra[3], 0, n), z = a < n ? std::clamp (pt.arr.surt[3], 0, n - a) : 0;
+                            const long long llarg = (long long) (n - a - z) * 4 * ticksPerNegra - (pt.arr.paro > 0 && z == 0 ? (16 - pt.arr.paro) * ticksPerNegra / 4 : 0);
+                            if (llarg > 0)
+                            {
+                                auto b = guitarra::blocDe (&var, (k0 + a) * 4 * ticksPerNegra, llarg, 0.12,
+                                                           (unsigned) std::hash<std::string> {} ("gtr|" + pt.nom), vel);
+                                guitarra::posaBloc (c, b);
+                            }
                         }
                         k0 += n;
                     }

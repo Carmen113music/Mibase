@@ -50,6 +50,20 @@ namespace mibase::arranjament
         const auto& baix = f.baix;
         auto batActiu = [&] (int k) { return k >= 0 && k < (int) bat.size() && copsBateria (bat[(size_t) k]) >= 3; };
         auto baixActiu = [&] (int k) { return k >= 0 && k < (int) baix.size() && notesBaix (baix[(size_t) k]) >= 3; };
+        // 1.97: la veu i l'acompanyament, del mapa (només els compassos separats de debò)
+        const auto& pr = f.presencia;
+        auto sapMapa = [&] (int k) { return k >= 0 && k < (int) pr.size() && pr[(size_t) k].valid; };
+        auto veuActiva = [&] (int k)
+        {
+            if (! sapMapa (k) || ! pr[(size_t) k].toca (lector::PVeu)) return false;
+            // la veu que només s'avança a la part següent (les notes d'entrada) no canta en aquesta part
+            if (sapMapa (k + 1))
+                if (const int s0 = lector::anticipacioVeu (pr[(size_t) k], pr[(size_t) k + 1]); s0 > 0 && (pr[(size_t) k].veu & ((1u << s0) - 1u)) == 0)
+                    return false;
+            return true;
+        };
+        auto acordsActius = [&] (int k) { return sapMapa (k) && pr[(size_t) k].acompanyament() >= 1; };
+        auto partAlMapa = [&] (int a, int b) { if (pr.empty()) return false; for (int k = a; k < b; ++k) if (! sapMapa (k)) return false; return true; };
         auto energia = [&] (int a, int b)   // mitjana de [a, b)
         {
             double s = 0.0; int n = 0;
@@ -97,10 +111,11 @@ namespace mibase::arranjament
             }
             s.dades[0] = t.fi <= (int) bat.size();
             s.dades[1] = t.fi <= (int) baix.size();
-            for (int ins = 0; ins < 2; ++ins)
+            s.dades[InsVeu] = s.dades[InsAcords] = partAlMapa (t.ini, t.fi);
+            for (int ins = 0; ins < numIns; ++ins)
             {
                 if (! s.dades[(size_t) ins]) continue;
-                auto actiu = [&] (int k) { return ins == 0 ? batActiu (k) : baixActiu (k); };
+                auto actiu = [&] (int k) { return ins == InsBateria ? batActiu (k) : ins == InsBaix ? baixActiu (k) : ins == InsVeu ? veuActiva (k) : acordsActius (k); };
                 int a = 0;
                 while (a < n && ! actiu (t.ini + a)) ++a;
                 s.entra[(size_t) ins] = a;
@@ -110,6 +125,12 @@ namespace mibase::arranjament
                     while (z < n - a && ! actiu (t.fi - 1 - z)) ++z;
                     s.surt[(size_t) ins] = z >= 2 ? z : 0;   // un sol compàs buit al final és un paró, no una sortida
                 }
+            }
+            // 1.97: la veu entra abans de l'u (s'avança a la part): canta al final del compàs d'abans i continua
+            if (i > 0 && sapMapa (t.ini - 1) && sapMapa (t.ini) && veuActiva (t.ini))
+            {
+                s.potAnticipa = true;
+                s.anticipa = lector::anticipacioVeu (pr[(size_t) (t.ini - 1)], pr[(size_t) t.ini]);
             }
             const bool hiHaDarrere = i + 1 < tr.size();
             // el paró: la bateria (i el baix) toquen el penúltim compàs i l'últim callen a partir d'un temps
@@ -165,7 +186,7 @@ namespace mibase::arranjament
                     }
                     e.pes += w;
                     if (s.nivell >= 0) { e.nivell += w * s.nivell; e.pesNivell += w; }
-                    for (int ins = 0; ins < 2; ++ins)
+                    for (int ins = 0; ins < numIns; ++ins)
                     {
                         if (! s.dades[(size_t) ins] || s.compassos <= 0) continue;
                         e.pesDades[(size_t) ins] += w;
@@ -180,6 +201,7 @@ namespace mibase::arranjament
                         if (s.paro > 0) { e.pesParo += w; e.paroPas[s.paro] += w; }
                     }
                     if (s.potPujada) { e.pesPotPujada += w; if (s.pujada) e.pesPujada += w; }
+                    if (s.potAnticipa) { e.pesPotAnticipa += w; if (s.anticipa > 0) { e.pesAnticipa += w; e.anticipaPas[s.anticipa] += w; } }
                 }
             }
         }

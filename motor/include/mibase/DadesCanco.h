@@ -4,6 +4,7 @@
 #include "mibase/LectorBaix.h"
 #include "mibase/LectorBateria.h"
 #include "mibase/LectorCancons.h"
+#include "mibase/LectorPresencia.h"
 #include "mibase/LectorVeu.h"
 #include "mibase/XarxaBateria.h"
 
@@ -31,6 +32,9 @@ namespace mibase::lector
         std::vector<NotaVeu> veu;
         bool graellaDeBateria = false, separada = false;
         std::vector<uint8_t> acompAtac, acompNivell;   // 1.92: l'acompanyament separat, per setzenes (cops i nivell)
+        // 1.97: el nivell de cada instrument separat, per setzenes (buit = no n'hi ha), i quins temps s'han separat de debò
+        std::array<std::vector<uint8_t>, numFontsPresencia> font16;
+        std::vector<uint8_t> fontValid;
     };
 
     struct Reconstruccio
@@ -40,6 +44,7 @@ namespace mibase::lector
         std::vector<CompasBaix> baix;
         std::map<std::string, EstadistiquesVeu> veu;
         std::vector<CompasAcomp> acomp;   // 1.92: per compàs (com la bateria), si hi ha l'acompanyament separat
+        std::vector<CompasPresencia> presencia;   // 1.97: qui toca a cada compàs (buit si les dades no en tenen)
     };
 
     /** 1.67: a partir d'un moment de la cançó (l'inici d'una part), l'u es mou «temps» temps (+ més tard, − més aviat).

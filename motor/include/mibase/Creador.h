@@ -84,15 +84,17 @@ namespace mibase::creador
         std::string filtreBateria;               // 1.82: «només el bombo»: «bombo» o «bombo caixa» (buit = tota la bateria)
         std::string musicAcords2;                // 1.81: el segon instrument d'acords demanat per a aquesta part («piano»)
         std::array<int, 4> intensitatPaper { -1, -1, -1, -1 };   // 1.81: la d'un instrument («la bateria suau»); -1 = la de la part
-        /** 1.96: l'arranjament après de les teves cançons (el dau d'estructura el torna a triar). Instruments: 0 bateria, 1 baix. */
+        /** 1.96: l'arranjament après de les teves cançons (el dau d'estructura el torna a triar). Instruments: 0 bateria,
+            1 baix, 2 veu, 3 acords (1.97: la veu i els acords, del mapa de qui toca a cada compàs). */
         struct Arranjament
         {
-            std::array<int, 2> entra {};   // compassos sense l'instrument a l'inici de la part (== compassos: no hi toca)
-            std::array<int, 2> surt {};    // compassos sense l'instrument al final
+            std::array<int, 4> entra {};   // compassos sense l'instrument a l'inici de la part (== compassos: no hi toca)
+            std::array<int, 4> surt {};    // compassos sense l'instrument al final
             int paro = 0;                  // a l'últim compàs, la banda (no la veu) calla des de la setzena 4 o 8; 0 = no
             bool pujada = false;           // l'últim compàs puja cap a la part següent (redoble de caixa que creix)
+            int anticipa = 0;              // 1.97: la veu entra abans de l'u, a aquesta setzena del compàs d'abans (0 = no)
             int cancons = 0;               // de quantes cançons s'ha après
-            bool buit() const { return entra == std::array<int, 2> {} && surt == std::array<int, 2> {} && paro == 0 && ! pujada; }
+            bool buit() const { return entra == std::array<int, 4> {} && surt == std::array<int, 4> {} && paro == 0 && ! pujada && anticipa == 0; }
         };
         Arranjament arr;
         bool intensitatApresa = false;     // 1.96: la intensitat ve de les teves cançons (l'última tornada no puja sola)

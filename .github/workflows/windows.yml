@@ -7,6 +7,8 @@ on:
 jobs:
   windows:
     runs-on: windows-2022
+    permissions:
+      contents: write   # 1.98: per publicar la Release (l'actualització automàtica)
     steps:
       - name: Baixa el codi
         uses: actions/checkout@v4
@@ -67,6 +69,41 @@ jobs:
         with:
           name: Mibase-windows
           path: paquet/
+
+      # 1.98: l'instal·lador (Inno Setup, amb contrasenya i xifrat). A cada compilació es desa com a Artifact; quan es fa
+      # Merge a main, es publica com a Release perquè Mibase s'actualitzi sol.
+      - name: Instal·lador
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(Mibase VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          "VERSIO=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc "/DVersio=$v" instalador\Mibase.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem sortida
+
+      - name: Desa l'instal·lador (Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mibase-instalador
+          path: sortida/
+
+      - name: Publica la Release (només a main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:VERSIO
+          $f = "sortida/Mibase-instalador-$v.exe"
+          $linia = (Select-String -Path README.md -Pattern ("^- \*\*" + [regex]::Escape($v) + "\*\*") | Select-Object -First 1).Line
+          if (-not $linia) { $linia = "Mibase $v" }
+          $notes = $linia.Substring(2) + "`n`nPer instal·lar-lo cal la contrasenya de les baixades."
+          $notes | Out-File -FilePath notes.md -Encoding utf8
+          gh release view "v$v" *> $null
+          if ($LASTEXITCODE -eq 0) { gh release upload "v$v" $f --clobber; gh release edit "v$v" --notes-file notes.md }
+          else { gh release create "v$v" $f --title "Mibase $v" --notes-file notes.md --target $env:GITHUB_SHA }
 
       # 1.34: el separador amb el model de debò (aquí sí que es pot baixar). Va després de desar el programa.
       - name: Memòria cau del model Demucs

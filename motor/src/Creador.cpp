@@ -1372,7 +1372,7 @@ namespace mibase::creador
             int part = -1;
             std::vector<bool> padCompas;   // 1.80: compassos on els acords són el pad (sense músic, o la part ho demana)
             /** 1.96: l'arranjament de cada compàs: si toquen la bateria i el baix, el paró (setzena) i la pujada. */
-            struct Masc { std::array<bool, 2> toca { true, true }; int paro = 0; bool pujada = false; };
+            struct Masc { std::array<bool, 4> toca { true, true, true, true }; int paro = 0; bool pujada = false; };   // 1.97: + veu i acords
             std::vector<Masc> masc;
             cancons::Fitxa f;
             std::vector<std::pair<int, bool>> acordPerCompas;   // arrel, menor
@@ -1402,6 +1402,45 @@ namespace mibase::creador
             return x.rol == musics::Rol::Bateria || x.rol == musics::Rol::Peca || x.rol == musics::Rol::Redobles;
         }
 
+        /** 1.97: els músics que fan l'acompanyament (els acords): Acords, Acords 2 i els instruments de més que no són ni
+            pad ni veu. Segueixen la columna «acords» de l'arranjament. */
+        bool esAcompanyament (const Proposta& r, int pp)
+        {
+            if (pp == PaperAcords || pp == PaperAcords2) return true;
+            return pp >= numPapers && pp < numMusics (r) && r.extres[(size_t) (pp - numPapers)].rol == 0;
+        }
+
+        /** 1.97: les notes d'entrada de la veu quan s'avança a una part: de «ini» fins a la primera nota de la part, a
+            corxeres, pujant per l'escala fins a la primera nota (com «i ara...» abans de la tornada). */
+        std::vector<musics::NotaSona> notesDEntrada (const Proposta& r, const musics::NotaSona& primera, int64_t ini, int64_t fi)
+        {
+            std::vector<musics::NotaSona> res;
+            const int pas = musics::ticksCompas / 8;   // corxeres
+            const int quantes = (int) std::clamp<int64_t> ((fi - ini) / pas, 1, 4);
+            auto aEscala = [&] (int n)
+            {
+                static const int maj[7] = { 0, 2, 4, 5, 7, 9, 11 }, men[7] = { 0, 2, 3, 5, 7, 8, 10 };
+                const int g = ((n - r.to) % 12 + 12) % 12;
+                for (int i = 0; i < 7; ++i) if ((r.menor ? men : maj)[i] == g) return true;
+                return false;
+            };
+            // les notes: graus de l'escala per sota de la primera, que hi pugen
+            std::vector<int> notes;
+            int n = primera.nota;
+            for (int k = 0; k < quantes; ++k) { do --n; while (! aEscala (n) && n > primera.nota - 12); notes.insert (notes.begin(), n); }
+            for (int k = 0; k < quantes; ++k)
+            {
+                musics::NotaSona x = primera;
+                x.tick = ini + (int64_t) k * pas;
+                if (x.tick >= fi) break;
+                x.nota = notes[(size_t) k];
+                x.vel = std::max (60, primera.vel - 12);
+                x.durada = (int) std::max<int64_t> (20, std::min<int64_t> (pas, fi - x.tick) - 6);
+                res.push_back (x);
+            }
+            return res;
+        }
+
         /** 1.96: l'arranjament aplicat a unes notes («paper» -1: cada nota és del seu músic, com les de la banda). La
             bateria i el baix callen als compassos on no toquen; al paró, la banda calla (i les notes llargues es tallen),
             però la veu no; al compàs de pujada, la bateria toca la pujada. Es pot fer dues vegades: el resultat és igual. */
@@ -1425,6 +1464,7 @@ namespace mibase::creador
                     const auto& m = mu.masc[(size_t) k];
                     if (pp == PaperBateria && (! m.toca[0] || m.pujada)) continue;
                     if (pp == PaperBaix && ! m.toca[1]) continue;
+                    if (! m.toca[3] && esAcompanyament (r, pp)) continue;   // 1.97: els acords entren més tard o surten abans
                     if (m.paro > 0 && x.tick >= k * tc + m.paro * tc / 16) continue;
                 }
                 for (int kk : { k, k + 1 })   // una nota que s'allarga fins dins del paró
@@ -1507,7 +1547,7 @@ namespace mibase::creador
                     acordPerCompas.push_back ({ arrel, men });
                     // 1.96: l'arranjament d'aquest compàs
                     Muntatge::Masc ms;
-                    ms.toca = { tocaAlCompas (pt, 0, k), tocaAlCompas (pt, 1, k) };
+                    ms.toca = { tocaAlCompas (pt, 0, k), tocaAlCompas (pt, 1, k), tocaAlCompas (pt, 2, k), tocaAlCompas (pt, 3, k) };
                     if (k == pt.compassos - 1) { ms.paro = pt.arr.paro; ms.pujada = pt.arr.pujada && ms.toca[0]; }
                     mu.masc.push_back (ms);
                     f.bateria.push_back (k < (int) bat.size() && ! pt.calla[PaperBateria] && ms.toca[0] ? bat[(size_t) k] : lector::Graella {});   // 1.80
@@ -1614,6 +1654,20 @@ namespace mibase::creador
                             std::vector<std::pair<int, bool>> ac;
                             for (int k = k0; k < k0 + c && k < mu.n; ++k) ac.push_back (mu.acordPerCompas[(size_t) k]);
                             auto m = melodiaDePart (r, (size_t) ip, (int64_t) k0 * musics::ticksCompas, ac, p);
+                            // 1.97: la veu entra més tard o calla abans d'acabar la part (com a les teves cançons)
+                            m.erase (std::remove_if (m.begin(), m.end(), [&] (const musics::NotaSona& x)
+                                     { return ! tocaAlCompas (pt, 2, (int) ((x.tick - (int64_t) k0 * musics::ticksCompas) / musics::ticksCompas)); }), m.end());
+                            // 1.97: la veu s'avança: unes notes d'entrada al final del compàs d'abans, que porten a la primera
+                            if (pt.arr.anticipa > 0 && ip > p0 && ! m.empty() && m.front().tick < (int64_t) k0 * musics::ticksCompas + musics::ticksTemps)
+                            {
+                                const int64_t ini = (int64_t) (k0 - 1) * musics::ticksCompas + pt.arr.anticipa * (musics::ticksCompas / 16);
+                                const int64_t fiEntrada = m.front().tick;
+                                // el que la veu cantava allà a la part d'abans, fora (i el que s'hi allarga, escurçat)
+                                nn.erase (std::remove_if (nn.begin(), nn.end(), [&] (const musics::NotaSona& x) { return x.tick >= ini; }), nn.end());
+                                for (auto& x : nn) if (x.tick + x.durada > ini - 4) x.durada = (int) std::max<int64_t> (10, ini - 4 - x.tick);
+                                auto entrada = notesDEntrada (r, m.front(), ini, fiEntrada);
+                                nn.insert (nn.end(), entrada.begin(), entrada.end());
+                            }
                             nn.insert (nn.end(), m.begin(), m.end());
                         }
                         k0 += c;

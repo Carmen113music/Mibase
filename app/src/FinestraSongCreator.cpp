@@ -155,6 +155,7 @@ namespace
     }
     bool modelInstallat() { return fitxerModel().getSize() > 50000000; }
     std::atomic<bool> separacioActiva { true };   // el botó «Separa els instruments» (es desa a separa.txt)
+    std::atomic<bool> mapaSencer { true };        // 1.97: se separa tota la cançó (el mapa de qui toca a cada compàs, sencer; es desa a mapa.txt)
     bool algunModel() { return (modelInstallat() && fitxerSeparador().existsAsFile()) || (potOnnx && modelOnnxInstallat() && fitxerSeparador (true).existsAsFile()); }
     bool separadorDisponible() { return separacioActiva.load() && algunModel(); }
 
@@ -166,6 +167,7 @@ namespace
         std::vector<mibase::lector::CompasBaix> baix;
         std::map<std::string, mibase::lector::EstadistiquesVeu> veu;
         std::vector<mibase::lector::CompasAcomp> acomp;   // 1.92   // 1.43
+        std::vector<mibase::lector::CompasPresencia> presencia;   // 1.97: qui toca a cada compàs
         juce::String avisSeparacio;     // buit si ha anat bé (o si no hi ha separador)
         juce::String dispositiu;        // 1.37: amb què s'ha separat (targeta gràfica o processador)
         double segons = 0.0;
@@ -363,7 +365,7 @@ namespace
                     rc.analisi.escoltat = a.escoltat;
                     res.analisi = std::move (rc.analisi);
                     if (! rc.bateria.empty()) res.bateria = std::move (rc.bateria);
-                    if (res.separada) { res.baix = std::move (rc.baix); res.veu = std::move (rc.veu); res.acomp = std::move (rc.acomp); }
+                    if (res.separada) { res.baix = std::move (rc.baix); res.veu = std::move (rc.veu); res.acomp = std::move (rc.acomp); res.presencia = std::move (rc.presencia); }
                 }
                 desaDades (actual, *res.dades);
             }
@@ -383,7 +385,9 @@ namespace
             const auto entrada = dir.getChildFile ("entrada.f32");
 
             // Els trossos, amb 1,5 s de context a cada costat (Demucs separa millor si sent el que hi ha abans i després)
-            const auto trossos = mibase::lector::trossosASeparar (a);
+            // 1.97: amb el mapa sencer, tota la cançó (si no, la primera vegada de cada part)
+            const auto trossos = mapaSencer && a.numCompassos() > 0 ? std::vector<mibase::lector::Tros> { { 0, a.numCompassos() } }
+                                                                     : mibase::lector::trossosASeparar (a);
             const double durada = (double) estereo.getNumSamples() / fs;
             std::vector<RangTros> rangs;   // segons a la cançó i on comença al fitxer (mostres a 44,1 kHz)
             size_t total44 = 0;
@@ -558,6 +562,19 @@ namespace
             {
                 const auto vx = recolloca ("vocals.f32");
                 dd.veu = mibase::lector::transcriuVeu (vx.data(), vx.size(), fsS, a);
+            }
+            // 1.97: el nivell de cada instrument, per setzenes (per al mapa de qui toca a cada compàs)
+            {
+                const char* fitxers[mibase::lector::numFontsPresencia] = { "drums.f32", "bass.f32", "vocals.f32", "guitar.f32", "piano.f32", "other.f32" };
+                for (int ff = 0; ff < mibase::lector::numFontsPresencia; ++ff)
+                {
+                    dd.font16[(size_t) ff].clear();
+                    if (! dir.getChildFile (fitxers[ff]).existsAsFile()) continue;
+                    const auto x = recolloca (fitxers[ff]);
+                    dd.font16[(size_t) ff] = mibase::lector::nivellPerSetzenes (x.data(), x.size(), fsS, a.temps);
+                }
+                dd.fontValid.assign (nT, 0);
+                for (size_t i = 0; i < nT; ++i) dd.fontValid[i] = separatDeDebo (i) ? 1 : 0;
             }
             res.separada = true;
             prog = 1.0f;
@@ -959,7 +976,7 @@ public:
     PanellFitxa()
     {
         vistaRitmes.setViewedComponent (&contRitmes, false);   // 1.58
-        vistaRitmes.setScrollBarsShown (true, false);
+        vistaRitmes.setScrollBarsShown (false, false);   // 1.97.1: es veu sencera (es desplaça tota la fitxa)
         vistaRitmes.setScrollBarThickness (10);
         addChildComponent (vistaRitmes);
         for (auto* b : { &btEstils, &btAfegeixEtiqueta, &btDoble, &btMeitat, &btPrimerTemps, &btTon, &btReferencia, &btRevisada, &btReanalitza, &btDesaBateria, &btEditaEstructura })
@@ -1050,6 +1067,7 @@ public:
             g.setFont (dibuix::lletra (13.0f));
             g.drawFittedText ("Tria una cançó de la llista per veure'n la fitxa."_ca, getLocalBounds().reduced (20), juce::Justification::centred, 3);
             amagaRitmes();
+            demanaAlcada (0);   // 1.97.1
             return;
         }
         auto r = getLocalBounds().reduced (16, 12);
@@ -1076,6 +1094,7 @@ public:
             g.drawFittedText (f->error.empty() ? "Encara no s'ha analitzat: està a la cua."_ca : "No s'ha pogut analitzar: "_ca + S (f->error),
                               zEstructura.withHeight (60), juce::Justification::topLeft, 3);
             amagaRitmes();
+            demanaAlcada (0);   // 1.97.1
             return;
         }
         // seguretat i alternatives
@@ -1142,8 +1161,17 @@ public:
             g.setColour (juce::Colours::white.withAlpha (0.65f));
             g.strokePath (p, juce::PathStrokeType (1.5f));
         }
+        dibuixaMapa (g, *f, total);   // 1.97
         // Les progressions de cada part (una línia per nom)
         auto zl = zonaProgressions();
+        {
+            // 1.97.1: tota la fitxa es desplaça: es fa tan alta com calgui (les progressions, i la bateria i el baix sencers)
+            std::set<std::string> noms;
+            for (auto& s : f->seccions) noms.insert (s.nom);
+            const int sota = getHeight() - zl.getBottom();   // el que hi ha sota (els botons)
+            const int ritmes = f->bateria.empty() ? 16 : 16 + 24 + contRitmes.alcada() + 4;
+            demanaAlcada (zl.getY() + (int) noms.size() * 20 + 8 + ritmes + sota);
+        }
         std::set<std::string> vistes;
         for (auto& s : f->seccions)
         {
@@ -1236,7 +1264,8 @@ public:
                 g.drawText (noms[k], zXips[k], juce::Justification::centred, false);
             }
         }
-        // 1.58: la bateria i el baix, per separat, en una zona amb barra de desplaçament (abans s'encongia tot)
+        // 1.58: la bateria i el baix, per separat. 1.97.1: sencers (tota la fitxa es desplaça): la fitxa es fa tan alta com calgui
+        zl.setHeight (contRitmes.alcada() + 4);
         if (vistaRitmes.getBounds() != zl)
             juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PanellFitxa> (this), zl]
             {
@@ -1247,6 +1276,15 @@ public:
         if (! vistaRitmes.isVisible()) vistaRitmes.setVisible (true);
         contRitmes.setSize (juce::jmax (100, zl.getWidth() - vistaRitmes.getScrollBarThickness()), contRitmes.alcada());
         contRitmes.repaint();
+    }
+
+    /** 1.97.1: l'alçada que necessita la fitxa (dins de la vista que es desplaça); com a mínim, la de la vista. */
+    int alcadaMinima = 0;
+    void demanaAlcada (int h)
+    {
+        h = juce::jmax (alcadaMinima, h);
+        if (h == getHeight()) return;
+        juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PanellFitxa> (this), h] { if (sp != nullptr && sp->getHeight() != h) sp->setSize (sp->getWidth(), h); });
     }
 
     void amagaRitmes()
@@ -1528,7 +1566,88 @@ private:
     std::vector<ZonaAcord> zonesAcord;                              // 1.50
     juce::Rectangle<int> zXips[3];
     juce::Rectangle<int> zonaFranja() const { return zEstructura.withTrimmedTop (20).withHeight (62); }
-    juce::Rectangle<int> zonaProgressions() const { return zEstructura.withTrimmedTop (92); }
+    // 1.97: el mapa de qui toca a cada compàs, just sota l'estructura
+    static constexpr int altMapa = 70;
+    juce::Rectangle<int> zonaMapa() const { return zEstructura.withTrimmedTop (88).withHeight (altMapa - 4); }
+    juce::Rectangle<int> zonaProgressions() const { return zEstructura.withTrimmedTop (92 + altMapa); }
+
+    void dibuixaMapa (juce::Graphics& g, const mibase::cancons::Fitxa& f, int total)
+    {
+        namespace lc = mibase::lector;
+        const auto zm = zonaMapa();
+        const auto franja = zonaFranja();
+        if (f.presencia.empty())
+        {
+            g.setColour (tema::suau);
+            g.setFont (dibuix::lletra (11.0f, true));
+            g.drawText ("QUI TOCA A CADA COMPÀS: TORNA A ANALITZAR LA CANÇÓ (AMB LA SEPARACIÓ ENCESA) PER VEURE'L"_ca,
+                        zm.withHeight (16), juce::Justification::centredLeft, true);
+            return;
+        }
+        // les files: només els instruments que se saben (amb 4 instruments, la guitarra i el piano van a «la resta»)
+        struct Fila { int font; const char* nom; juce::Colour color; };
+        const Fila totes[] = { { lc::PVeu, "Veu", juce::Colour (0xffe85d9a) }, { lc::PGuitarra, "Guitarra", juce::Colour (0xffff8a1f) },
+                               { lc::PPiano, "Piano", juce::Colour (0xff5b8def) }, { lc::PResta, "Resta", juce::Colour (0xffa77bf0) },
+                               { lc::PBaix, "Baix", juce::Colour (0xff3cc6c0) }, { lc::PBateria, "Bateria", juce::Colour (0xffc9c9d2) } };
+        std::vector<Fila> files;
+        for (auto& fl : totes)
+        {
+            bool sap = false;
+            for (auto& c : f.presencia) sap = sap || c.sap (fl.font);
+            if (sap) files.push_back (fl);
+        }
+        const bool senseGP = std::none_of (files.begin(), files.end(), [] (const Fila& x) { return x.font == lc::PGuitarra || x.font == lc::PPiano; });
+        int separats = 0;
+        for (auto& c : f.presencia) separats += c.valid;
+        g.setColour (tema::suau);
+        g.setFont (dibuix::lletra (11.0f, true));
+        juce::String titol = "QUI TOCA A CADA COMPÀS"_ca;
+        if (separats < (int) f.presencia.size()) titol += " \xc2\xb7 RATLLAT: NO SEPARAT (MAPA SENCER APAGAT)"_ca;
+        if (senseGP) titol += " \xc2\xb7 GUITARRES I TECLATS VAN A «RESTA»"_ca;
+        g.drawText (titol, zm.withHeight (14), juce::Justification::centredLeft, true);
+        if (files.empty()) return;
+        auto zf = zm.withTrimmedTop (16);
+        const float alt = juce::jmin (9.0f, (float) zf.getHeight() / (float) files.size());
+        const int n = (int) f.presencia.size();
+        for (size_t i = 0; i < files.size(); ++i)
+        {
+            const float y = (float) zf.getY() + (float) i * alt;
+            for (int k = 0; k < n && k < total; ++k)
+            {
+                const float x0 = (float) franja.getX() + (float) franja.getWidth() * (float) k / (float) total;
+                const float x1 = (float) franja.getX() + (float) franja.getWidth() * (float) (k + 1) / (float) total;
+                const auto rc = juce::Rectangle<float> (x0, y + 1.0f, juce::jmax (1.0f, x1 - x0 - 0.5f), alt - 2.0f);
+                const auto& c = f.presencia[(size_t) k];
+                if (! c.valid)
+                {
+                    g.setColour (juce::Colour (0xff1c1c22));
+                    g.fillRect (rc);
+                    if ((k + (int) i) % 2 == 0) { g.setColour (juce::Colour (0xff2a2a32)); g.fillRect (rc.withWidth (rc.getWidth() * 0.5f)); }
+                    continue;
+                }
+                const int v = c.sap (files[i].font) ? c.nivell[(size_t) files[i].font] : 0;
+                if (files[i].font == lc::PVeu && v > 0 && c.veu != 0 && rc.getWidth() >= 8.0f)
+                {
+                    // la veu: a quines setzenes canta (es veu si entra abans de l'u)
+                    for (int st = 0; st < 16; ++st)
+                        if ((c.veu >> st) & 1)
+                        {
+                            g.setColour (files[i].color.withAlpha (0.3f + 0.23f * (float) v));
+                            g.fillRect (rc.withX (rc.getX() + rc.getWidth() * (float) st / 16.0f).withWidth (rc.getWidth() / 16.0f + 0.3f));
+                        }
+                    continue;
+                }
+                g.setColour (v > 0 ? files[i].color.withAlpha (0.3f + 0.23f * (float) v) : juce::Colour (0xff141418));
+                g.fillRect (rc);
+            }
+            g.setFont (dibuix::lletra (9.0f, true));
+            const auto et = juce::Rectangle<float> ((float) franja.getX() + 2.0f, y, 54.0f, alt).toNearestInt();
+            g.setColour (juce::Colours::black.withAlpha (0.55f));
+            g.fillRect (et.withWidth (juce::jmin (54, (int) std::ceil (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), files[i].nom)) + 6)));
+            g.setColour (files[i].color);
+            g.drawText (files[i].nom, et.withTrimmedLeft (3), juce::Justification::centredLeft, false);
+        }
+    }
     juce::Rectangle<int> zonaSeccio (size_t i) const
     {
         auto* f = fitxa ? fitxa() : nullptr;
@@ -1880,7 +1999,7 @@ public:
         modelCancons.tria = [this] (int r)
         {
             const auto nova = r >= 0 && r < (int) cancons.size() ? cancons[(size_t) r] : std::string();
-            if (nova != cancoTriada) aturaEscolta();
+            if (nova != cancoTriada) { aturaEscolta(); vistaFitxa.setViewPosition (0, 0); }   // 1.97.1: la fitxa nova, des de dalt
             cancoTriada = nova;
             fitxa.actualitza();
         };
@@ -1888,7 +2007,10 @@ public:
         llistaCancons.setModel (&modelCancons);
         preparaLlista (llistaDiscs, 30);
         preparaLlista (llistaCancons, 40);
-        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca })
+        vistaFitxa.setViewedComponent (&fitxa, false);   // 1.97.1: tota la fitxa es desplaça
+        vistaFitxa.setScrollBarsShown (true, false);
+        vistaFitxa.setScrollBarThickness (10);
+        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &vistaFitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca })
             addChildComponent (c);
         for (auto* b : { &btAfegeixDisc, &btTreuDisc, &btCopia, &btEstilNou, &btReanomena, &btEsborraEstil }) b->setMidaText (12.5f);
         btAfegeixDisc.onClick = [this] { triaDisc(); };
@@ -1915,6 +2037,8 @@ public:
         {
             const auto f = carpetaSongCreator().getChildFile ("separa.txt");
             separacioActiva = ! f.existsAsFile() || f.loadFileAsString().trim() != "0";
+            const auto fm = carpetaSongCreator().getChildFile ("mapa.txt");   // 1.97
+            mapaSencer = ! fm.existsAsFile() || fm.loadFileAsString().trim() != "0";
         }
         actualitzaSeparador();
         btCopia.setTooltip ("Copia el resum de les cançons del disc (tempo, tonalitat, estructura i acords) per enganxar-lo on vulguis"_ca);
@@ -2060,7 +2184,7 @@ public:
         actual = p;
         pestanyes.setTriat ((int) p);
         const bool lector = p == Pestanya::Lector, estils = p == Pestanya::Estils;
-        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &fitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca }) c->setVisible (lector);
+        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &vistaFitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca }) c->setVisible (lector);
         for (auto* c : std::initializer_list<juce::Component*> { &llistaEstils, &btEstilNou, &btReanomena, &btEsborraEstil }) c->setVisible (estils);
         if (estils) { llistaEstils.updateContent(); omplFitxaEstil(); }
         llistaFitxaEstil.setVisible (estils && ! filesEstil.empty());   // 1.45: abans es quedava a sobre de les altres pestanyes
@@ -2221,7 +2345,9 @@ public:
             llistaCancons.setBounds (mig);
             buit.setBounds (mig.reduced (24));
             r.removeFromLeft (12);
-            fitxa.setBounds (r.withTrimmedTop (-18));
+            vistaFitxa.setBounds (r.withTrimmedTop (-18));   // 1.97.1
+            fitxa.alcadaMinima = vistaFitxa.getHeight();
+            fitxa.setSize (vistaFitxa.getWidth() - vistaFitxa.getScrollBarThickness(), juce::jmax (fitxa.getHeight(), vistaFitxa.getHeight()));
             auto zb = zonaEstat.reduced (18, 4);
             btCopia.setBounds (zb.removeFromRight (btCopia.ampladaIdeal()));
             zb.removeFromRight (8);
@@ -2416,6 +2542,7 @@ private:
         if (! v.isEmpty())
             m.addItem (0, "Última còpia: "_ca + v.getLast().getLastModificationTime().formatted ("%d/%m/%Y a les %H:%M"), false);
         m.addItem (3, "Recupera una còpia..."_ca);
+        m.addItem (4, "Recupera les parts corregides a mà (de les còpies)..."_ca);   // 1.98.1
         m.addSeparator();
         m.addSectionHeader ("Compartir"_ca);
         m.addItem (10, "Importa la biblioteca d'un altre (o un estil)..."_ca);
@@ -2446,6 +2573,7 @@ private:
             }
             else if (r == 2) triaCarpetaCopies (false);
             else if (r == 3) recuperaCopia();
+            else if (r == 4) recuperaParts();
             else if (r == 10) importaBiblioteca();
             else if (r == 11) exporta (bib, "Mibase biblioteca.json");
             else if (r == 12)
@@ -2553,6 +2681,47 @@ private:
                 });
             DialegText::mostra (*this, dialeg);
         });
+    }
+
+    // 1.98.1: torna a posar les parts (i el tempo, la tonalitat i els acords) corregits a mà que es van perdre en tornar a
+    // analitzar. Es miren totes les còpies (les de seguretat, la carpeta de còpies...), de la més nova a la més vella.
+    std::vector<juce::File> totesLesCopies()
+    {
+        std::vector<juce::File> v;
+        const auto d = carpetaSongCreator();
+        for (auto& f : d.findChildFiles (juce::File::findFiles, false, "biblioteca (*.json")) v.push_back (f);
+        for (auto& f : copiesExternes()) v.push_back (f);
+        std::sort (v.begin(), v.end(), [] (const juce::File& a, const juce::File& b) { return a.getLastModificationTime() > b.getLastModificationTime(); });
+        return v;
+    }
+
+    void recuperaParts()
+    {
+        auto prova = std::make_shared<Biblioteca> (bib);
+        int n = 0;
+        for (auto& c : totesLesCopies())
+            if (auto b = mibase::cancons::llegeix (U (c.loadFileAsString())))
+                n += mibase::cancons::recuperaCorreccions (*prova, *b);
+        if (n == 0)
+        {
+            missatge = "No hi ha cap còpia amb parts corregides que no tinguis ara"_ca;
+            repaint();
+            return;
+        }
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Recupera les parts corregides"_ca,
+            "Hi ha "_ca + juce::String (n) + " cançons amb parts (o tempo, tonalitat, acords) corregides a mà a les còpies que ara no hi són. "
+            "Es tornen a posar (la resta no es toca). La biblioteca d'ara es guarda com a «biblioteca (abans de recuperar).json».",
+            "Recupera-les", "Cancel·la"_ca, this,
+            juce::ModalCallbackFunction::create ([this, prova, n, sp = juce::Component::SafePointer<Contingut> (this)] (int res)
+            {
+                if (sp == nullptr || res != 1) return;
+                fitxerBiblioteca().copyFileTo (fitxerBiblioteca().getSiblingFile ("biblioteca (abans de recuperar).json"));
+                bib = std::move (*prova);
+                desa();
+                refresca();
+                missatge = "Recuperades les correccions de "_ca + juce::String (n) + " cançons"_ca;
+                repaint();
+            }));
     }
 
     void recuperaCopia()
@@ -2998,6 +3167,7 @@ private:
         mibase::cancons::aplicaAnalisi (*f, r.analisi);
         if (r.separada) { mibase::cancons::aplicaBaix (*f, r.baix); mibase::cancons::aplicaVeu (*f, r.veu); }
         if (r.separada) mibase::cancons::aplicaAcomp (*f, r.acomp);   // 1.92: amb les parts de la fitxa (també les corregides)
+        if (r.separada) mibase::cancons::aplicaPresencia (*f, r.presencia);   // 1.97
         if (! r.bateria.empty()) mibase::cancons::aplicaBateria (*f, r.bateria);   // 1.52: també sense separar (xarxa)
         if (r.dispositiu.isNotEmpty())
         {
@@ -3227,6 +3397,7 @@ private:
         r.baix = std::move (rc.baix);
         r.veu = std::move (rc.veu);
         r.acomp = std::move (rc.acomp);   // 1.92
+        r.presencia = std::move (rc.presencia);   // 1.97
         r.separada = dades->separada;
         r.graellaDeBateria = dades->graellaDeBateria;
         analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f));
@@ -3453,23 +3624,21 @@ private:
     void clicSeparador()
     {
         if (! fitxerSeparador().existsAsFile() || baixada != nullptr) return;
-        if (potOnnx && modelInstallat() && ! modelOnnxInstallat())
+        if (algunModel())
         {
-            // 1.37: ja hi ha el model antic (processador): s'ofereix també el de la targeta gràfica
+            // 1.97: un menú: encendre o apagar, el mapa sencer i (1.37) el model per a la targeta gràfica
             juce::PopupMenu m;
             m.addItem (1, separacioActiva ? "Apaga la separació"_ca : "Encén la separació"_ca);
-            m.addItem (2, "Baixa el model per a la targeta gràfica (174 MB, molt més ràpid)"_ca);
+            m.addItem (3, "Mapa sencer: separa tota la cançó (més lent, però se sap qui toca a cada compàs)"_ca, true, mapaSencer.load());
+            if (potOnnx && modelInstallat() && ! modelOnnxInstallat())
+                m.addItem (2, "Baixa el model per a la targeta gràfica (174 MB, molt més ràpid)"_ca);
             m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btSeparador), [sp = juce::Component::SafePointer<Contingut> (this)] (int r)
             {
                 if (sp == nullptr) return;
                 if (r == 1) sp->commutaSeparacio();
                 else if (r == 2) sp->comencaBaixada();
+                else if (r == 3) sp->commutaMapaSencer();
             });
-            return;
-        }
-        if (algunModel())
-        {
-            commutaSeparacio();
             return;
         }
         juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Separació d'instruments"_ca,
@@ -3484,6 +3653,16 @@ private:
             {
                 if (sp != nullptr && r == 1) sp->comencaBaixada();
             }));
+    }
+
+    void commutaMapaSencer()   // 1.97
+    {
+        mapaSencer = ! mapaSencer.load();
+        carpetaSongCreator().createDirectory();
+        carpetaSongCreator().getChildFile ("mapa.txt").replaceWithText (mapaSencer ? "1" : "0");
+        missatge = mapaSencer ? "Mapa sencer: les cançons que s'analitzin se separaran senceres (més lent)"_ca
+                              : "Mapa parcial: només se separa la primera vegada de cada part (més ràpid)"_ca;
+        repaint();
     }
 
     void commutaSeparacio()
@@ -3814,6 +3993,7 @@ private:
     ModelLlista modelDiscs, modelCancons, modelEstils;
     juce::ListBox llistaDiscs, llistaCancons, llistaEstils;
     PanellFitxa fitxa;
+    juce::Viewport vistaFitxa;   // 1.97.1
     juce::Label buit;
     Boto btAfegeixDisc { "Afegeix discs...", dibuix::Icona::Carpeta, Boto::Estil::Primari };
     Boto btSeparador { "Separa els instruments", std::nullopt, Boto::Estil::Tecla };   // 1.34

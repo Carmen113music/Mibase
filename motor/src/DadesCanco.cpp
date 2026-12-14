@@ -275,6 +275,7 @@ namespace mibase::lector
                 r.acomp[k].valid = valid;
             }
         }
+        if (! d.fontValid.empty()) r.presencia = presenciaPerCompas (d.font16, d.fontValid, (int) t0, nComp);   // 1.97
         return r;
     }
 
@@ -316,6 +317,14 @@ namespace mibase::lector
         // 1.92: al final (els fitxers d'abans no ho tenen i es llegeixen igual)
         w.n (d.acompAtac.size());
         for (size_t i = 0; i < d.acompAtac.size(); ++i) { w.v (d.acompAtac[i]); w.v (i < d.acompNivell.size() ? d.acompNivell[i] : (uint8_t) 0); }
+        // 1.97: el mapa de presència (al final: els fitxers d'abans no ho tenen)
+        if (! d.fontValid.empty())
+        {
+            w.s += "PRES";
+            w.n (d.fontValid.size());
+            for (auto x : d.fontValid) w.v (x);
+            for (auto& f : d.font16) { w.n (f.size()); for (auto x : f) w.v (x); }
+        }
         return w.s;
     }
 
@@ -362,6 +371,16 @@ namespace mibase::lector
             for (size_t i = 0; i < na && l.bo; ++i) { at[i] = l.v<uint8_t>(); nv[i] = l.v<uint8_t>(); }
             if (! l.bo) return std::nullopt;   // tallat
             d.acompAtac = std::move (at); d.acompNivell = std::move (nv);
+        }
+        if (l.p + 4 <= bytes.size() && bytes.compare (l.p, 4, "PRES") == 0)   // 1.97
+        {
+            l.p += 4;
+            std::vector<uint8_t> v (l.n());
+            for (auto& x : v) x = l.v<uint8_t>();
+            std::array<std::vector<uint8_t>, numFontsPresencia> f;
+            for (auto& c : f) { c.resize (l.n()); for (auto& x : c) x = l.v<uint8_t>(); if (! l.bo) break; }
+            if (! l.bo) return std::nullopt;
+            d.fontValid = std::move (v); d.font16 = std::move (f);
         }
         return d;
     }
