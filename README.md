@@ -1,6 +1,6 @@
 # Mibase
 
-DAW (estudi de gravació) personal per a **Windows**, fet a mida per a un sol músic i pensat per crear.
+DAW (estudi de gravació) personal per a **Windows** i **Mac amb xip Apple** (1.95), fet a mida per a un sol músic i pensat per crear.
 Neix de les idees provades a **Riffs**, una app d'Android per gravar idees musicals i muntar-les en un estudi multipista, ara amb el que dona un ordinador:
 
 - **ASIO** i poc retard (també WASAPI).
@@ -315,6 +315,7 @@ Menú **Song Creator** de la barra de dalt (al costat de Fitxer): **Song Creator
   - **Passa a pistes**: la guitarra arriba com a **blocs de patró que segueixen la pista d'Acords** (un per part): després pots canviar el patró d'un compàs, la forma, les posicions...
 - **El Lector aprèn de l'acompanyament** (1.92): de la pista «altres instruments» del separador (guitarres, sintes i teclats junts) en treu, per a cada part, on cauen els cops dins del compàs, si sona sostingut o tallat, i si sona o calla. Cal tornar a analitzar (amb la separació) les cançons que ja tens.
   - **Torna a analitzar el disc** pregunta si també les revisades; d'aquestes es manté el que has revisat (parts, tempo, tonalitat, acords i banderetes de l'u). Al menú del grup, «Torna a analitzar tots els seus discs, també les revisades».
+- **Arranjament après de les teves cançons** (1.96): el Creador mira com estan arranjades les cançons que encaixen amb la petició (amb la bateria i el baix separats) i ho fa igual: la **intensitat** de cada part (la primera tornada, l'última, el pont...); si la **bateria o el baix entren més tard** dins d'una part (per exemple, al compàs 9 de la primera estrofa), si **no hi toquen** (una intro només amb acords) o si **en surten** abans d'acabar; els **parons** a l'últim compàs d'una part (la banda calla des del temps 2 o el 3; la veu, no) i les **pujades** (l'últim compàs, un redoble de caixa que creix cap a la tornada). Ho fa només si almenys 3 cançons en parlen, i a l'atzar segons com de sovint passa (el dau d'estructura en tria un altre). El que diu la frase i el que tries a mà manen: «una intro amb bateria», una intensitat triada. A «He entès», les línies **Arranjament** diuen què n'ha après («Estrofa 1a: la bateria entra al compàs 9 · paró a l'últim compàs (al temps 2) (après de 7 cançons)»). No cal tornar a analitzar res.
 - **La veu canta la melodia** (1.91): a cada proposta hi ha un músic més, la **Veu**, que fa la melodia i la taral·leja amb el **Vocal Melody**. Canta a l'Estrofa, el Pont, la Tornada i la C (a la intro, el solo i el final, no), i on la frase ho demana («una intro amb veus», «sense veu»). A «He entès», el xip **Veu** l'encén o l'apaga a cada part.
   - **D'on surt la melodia**: de com canta la veu a les teves cançons que encaixen amb la petició (intervals, notes de l'escala, on comencen les notes i registre; mai una melodia concreta). La targeta diu de quantes cançons l'aprèn. Si n'hi ha menys de 20 amb la veu analitzada (cal haver-les analitzat amb la separació d'instruments), es completa amb regles generals.
   - Les frases són de 2 compassos amb un pla A A B A, i les parts que es diuen igual canten el mateix (com una tornada de debò). A les parts fortes canta notes de l'acord, i l'última frase de cada part acaba en una nota de l'acord.
@@ -727,6 +728,14 @@ Un instrument de pista que sona amb els teus SoundFonts de guitarra.
 4. Descomprimeix-lo on vulguis i obre `Mibase.exe`. No cal instal·lar res.
 5. Per a ASIO, cal el controlador de la targeta d'àudio (Scarlett: «Focusrite Control»; Alesis: «Steinberg built-in ASIO Driver», ASIO4ALL o FlexASIO).
 
+### Al Mac (xip Apple: M1, M2, M3, M4) — 1.95
+1. A **Actions**, obre l'última compilació correcta del workflow **Mac** i baixa `Mibase-mac` (és un .zip amb un `.dmg` a dins).
+2. Obre el `.dmg` i arrossega **Mibase** a **Aplicacions**.
+3. **El primer cop** el Mac dirà que no pot comprovar el programa (no està signat amb un compte d'Apple). Ves a **Configuració del Sistema → Privadesa i seguretat**, baixa fins a «S'ha bloquejat Mibase» i clica **Obre igualment**. Només cal fer-ho un cop.
+   - Si diu que «està malmès», obre el Terminal i escriu: `xattr -cr /Applications/Mibase.app`
+4. Quan demani el **micròfon**, digues que sí: sense aquest permís les entrades de la targeta graven silenci.
+5. Al Mac no cal ASIO: la targeta va amb **Core Audio**, que ja té poc retard. Els plugins VST3 es busquen a `/Library/Audio/Plug-Ins/VST3`. Les dreceres de teclat, de moment, són les de Windows (Ctrl, no Cmd).
+
 ## Com es compila
 Es compila sol amb **GitHub Actions** a cada pujada (workflow `.github/workflows/windows.yml`), i hi passa les proves del motor.
 
@@ -736,6 +745,14 @@ Per compilar-lo a mà a Windows (Visual Studio 2022 i CMake):
 cmake -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 ctest --test-dir build -C Release
+```
+
+Al Mac (workflow `.github/workflows/mac.yml`, Xcode i CMake):
+
+```
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_DISABLE_FIND_PACKAGE_Eigen3=TRUE
+cmake --build build
+ctest --test-dir build
 ```
 
 Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -DMIBASE_APP=OFF`.
@@ -752,6 +769,8 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.96.0** — **Song Creator: l'arranjament après de les teves cançons**. A partir de la bateria, el baix i l'energia de cada compàs que el Lector ja havia desat: la intensitat de cada part, quan entren o surten la bateria i el baix dins d'una part, els parons a l'últim compàs i les pujades cap a la part següent. Es veu a «He entès», sona en escoltar i va a les pistes. No cal tornar a analitzar res. (Inclou els canvis de la 1.95 per al Mac.)
+- **1.95.0** — **Mibase per a Mac** (xip Apple: M1–M4). Workflow nou `mac.yml` que compila el programa, hi passa les proves del motor i fa un `.dmg` (Artifact `Mibase-mac`) amb el separador d'instruments a dins. Al Mac, el programa demana el permís del micròfon per poder gravar, la targeta surt com a «Core Audio (Mac)» i el separador es compila sense AVX (que només tenen els processadors Intel/AMD). Windows no canvia.
 - **1.94.0** — **Creador: tot al seu lloc.** Abans de sonar i en passar a pistes, cada nota del baix, els acords, el piano, les cordes, les guitarres, els pads i la veu es comprova amb l'acord del compàs: la que no hi encaixa va a la nota de l'acord més propera, i la que es queda sonant dins d'un acord on ja no encaixa es talla al canvi d'acord. Només es deixen les notes de pas curtes (i les d'aproximació d'una setzena). En escoltar la proposta, el baix ja no es torna a moure una setzena (el podia fer sonar dins de l'acord següent). La bateria no es toca.
 - **1.93.1** — **Arreglat**: els instruments d'acords de Jammer (cordes, piano, pads) podien tocar tensions de les formes «6/9» que no són de la tonalitat (la 6a major damunt de C#m a C# menor). Ara, una veu de l'acord que no és de la tonalitat va a la nota de l'acord més propera.
 - **1.93.0** — **Song Creator: el baix après va a temps i el shaker ja no fa de caixa**. Quan fa servir el baix i la bateria de les teves cançons, si tot el baix cau sistemàticament una setzena tard o aviat respecte del bombo i la caixa, el mou; i cada nota que cau just al costat d'un cop de bombo (o caixa) va amb el cop. Els cops de «caixa» fluixos fora del 2 i el 4 (el shaker o la pandereta que el separador pren per caixa) passen al charles; els redobles forts es queden. Les dades analitzades no es toquen: no cal tornar a analitzar res.

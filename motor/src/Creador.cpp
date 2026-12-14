@@ -815,7 +815,8 @@ namespace mibase::creador
         else if (r.cancons < 5) r.avis = "Nom\xC3\xA9s hi ha " + std::to_string (r.cancons) + " can\xC3\xA7ons que hi encaixin: la proposta ser\xC3\xA0 poc variada.";
         if (! r.cadenatTempo) tornaTempo (r, b, p);
         if (! r.cadenatTon) dauTonalitat (r, b, p, atzar);
-        if (! r.cadenatEstructura || r.parts.empty()) dauEstructura (r, b, p, atzar);
+        const bool estructuraNova = ! r.cadenatEstructura || r.parts.empty();
+        if (estructuraNova) dauEstructura (r, b, p, atzar);
         // una progressió per nom de part. 1.72: per ordre de paper, perquè cada una es triï pensant en les altres
         triaAcordsDeTotes (r, b, p, atzar);
         // 1.60: un sol groove per a tota la cançó (amb cadenat, es queda) i la intensitat de cada part
@@ -823,6 +824,7 @@ namespace mibase::creador
         if (! r.groove.cadenat) dauBanda (r, p, atzar);   // 1.75: els músics (amb cadenat, es queden)
         allargaMinim (r);           // 1.80: com a mínim 2:30 (les parts repetides porten els seus acords)
         retallaMaxim (r);           // 1.82: i com a màxim 4:30
+        if (estructuraNova) dauArranjament (r, b, p, atzar);   // 1.96: intensitats, entrades, parons i pujades de les teves cançons
         omplBaixosApresos (r, b, p);   // 1.86
         omplVeuApresa (r, b, p);       // 1.91
         omplAcompApres (r, b, p);      // 1.92
@@ -1067,7 +1069,7 @@ namespace mibase::creador
             {
                 int quantes = 0, ultima = -1;
                 for (size_t i = 0; i < r.parts.size(); ++i) if (r.parts[i].nom == "Tornada") { ++quantes; ultima = (int) i; }
-                if (quantes >= 2 && (int) part == ultima) niv = std::min (3, niv + 1);
+                if (quantes >= 2 && (int) part == ultima && ! pt.intensitatApresa) niv = std::min (3, niv + 1);   // 1.96: l'apresa ja hi compta
             }
             return niv;
         }
@@ -1369,6 +1371,9 @@ namespace mibase::creador
         {
             int part = -1;
             std::vector<bool> padCompas;   // 1.80: compassos on els acords són el pad (sense músic, o la part ho demana)
+            /** 1.96: l'arranjament de cada compàs: si toquen la bateria i el baix, el paró (setzena) i la pujada. */
+            struct Masc { std::array<bool, 2> toca { true, true }; int paro = 0; bool pujada = false; };
+            std::vector<Masc> masc;
             cancons::Fitxa f;
             std::vector<std::pair<int, bool>> acordPerCompas;   // arrel, menor
             std::vector<musics::NotaSona> notesB;
@@ -1380,6 +1385,68 @@ namespace mibase::creador
         {
             if (x.grup >= 0) return x.grup;   // 1.78 (1.81: també els extres)
             return x.rol == musics::Rol::Baix ? 1 : (x.rol == musics::Rol::Ritme || x.rol == musics::Rol::Melodia) ? 2 : 0;
+        }
+
+        // 1.96: el compàs de pujada: bombo a l'1 i al 3 i la caixa a corxeres (setzenes a l'últim temps) cada cop més forta
+        constexpr int velPujada (int st) { return st < 12 ? 55 + 5 * st : 105 + 5 * (st - 12); }
+        lector::Graella compasPujada()
+        {
+            lector::Graella g {};
+            g[lector::Bombo][0] = g[lector::Bombo][8] = 100;
+            for (int st = 0; st < 16; ++st) if (st >= 12 || st % 2 == 0) g[lector::Caixa][(size_t) st] = (uint8_t) velPujada (st);
+            return g;
+        }
+
+        bool esBateria (const musics::NotaSona& x)
+        {
+            return x.rol == musics::Rol::Bateria || x.rol == musics::Rol::Peca || x.rol == musics::Rol::Redobles;
+        }
+
+        /** 1.96: l'arranjament aplicat a unes notes («paper» -1: cada nota és del seu músic, com les de la banda). La
+            bateria i el baix callen als compassos on no toquen; al paró, la banda calla (i les notes llargues es tallen),
+            però la veu no; al compàs de pujada, la bateria toca la pujada. Es pot fer dues vegades: el resultat és igual. */
+        void aplicaArranjament (std::vector<musics::NotaSona>& nn, const Proposta& r, const Muntatge& mu, int paper)
+        {
+            if (mu.masc.empty() || nn.empty()) return;
+            const int64_t tc = musics::ticksCompas;
+            const int nm = (int) mu.masc.size();
+            auto esVeu = [&] (int pp) { return pp >= numPapers && pp < numMusics (r) && r.extres[(size_t) (pp - numPapers)].rol == 2; };
+            bool hiHaBat = false;
+            std::vector<musics::NotaSona> out;
+            out.reserve (nn.size());
+            for (auto x : nn)
+            {
+                const int pp = paper >= 0 ? paper : (esBateria (x) ? (int) PaperBateria : paperDeNota (x));
+                if (pp == PaperBateria) hiHaBat = true;
+                if (esVeu (pp)) { out.push_back (x); continue; }
+                const int k = (int) (x.tick / tc);
+                if (k >= 0 && k < nm)
+                {
+                    const auto& m = mu.masc[(size_t) k];
+                    if (pp == PaperBateria && (! m.toca[0] || m.pujada)) continue;
+                    if (pp == PaperBaix && ! m.toca[1]) continue;
+                    if (m.paro > 0 && x.tick >= k * tc + m.paro * tc / 16) continue;
+                }
+                for (int kk : { k, k + 1 })   // una nota que s'allarga fins dins del paró
+                    if (kk >= 0 && kk < nm && mu.masc[(size_t) kk].paro > 0)
+                    {
+                        const int64_t tall = kk * tc + mu.masc[(size_t) kk].paro * tc / 16;
+                        if (x.tick < tall && x.tick + x.durada > tall) x.durada = (int) std::max<int64_t> (1, tall - x.tick);
+                    }
+                out.push_back (x);
+            }
+            if (paper == PaperBateria || (paper < 0 && hiHaBat))
+                for (int k = 0; k < nm; ++k)
+                {
+                    if (! mu.masc[(size_t) k].pujada) continue;
+                    const auto g = compasPujada();
+                    for (int c = 0; c < lector::numCarrils; ++c)
+                        for (int st = 0; st < 16; ++st)
+                            if (const int v = g[(size_t) c][(size_t) st]; v > 0)
+                                out.push_back ({ (int64_t) k * tc + st * (tc / 16), lector::notaGM[c], v, 30, musics::Rol::Bateria, PaperBateria });
+                }
+            std::stable_sort (out.begin(), out.end(), [] (const musics::NotaSona& a, const musics::NotaSona& b) { return a.tick < b.tick; });
+            nn = std::move (out);
         }
 
         Muntatge munta (const Proposta& r, int part)
@@ -1438,7 +1505,14 @@ namespace mibase::creador
                     bool men = r.menor;
                     if (! pt.graus.empty()) arrelDeGrau (pt.graus[(size_t) grauDeCompas ((int) pt.graus.size(), k)], r.to, arrel, men);
                     acordPerCompas.push_back ({ arrel, men });
-                    f.bateria.push_back (k < (int) bat.size() && ! pt.calla[PaperBateria] ? bat[(size_t) k] : lector::Graella {});   // 1.80
+                    // 1.96: l'arranjament d'aquest compàs
+                    Muntatge::Masc ms;
+                    ms.toca = { tocaAlCompas (pt, 0, k), tocaAlCompas (pt, 1, k) };
+                    if (k == pt.compassos - 1) { ms.paro = pt.arr.paro; ms.pujada = pt.arr.pujada && ms.toca[0]; }
+                    mu.masc.push_back (ms);
+                    f.bateria.push_back (k < (int) bat.size() && ! pt.calla[PaperBateria] && ms.toca[0] ? bat[(size_t) k] : lector::Graella {});   // 1.80
+                    if (ms.pujada && ! pt.calla[PaperBateria]) f.bateria.back() = compasPujada();
+                    if (ms.paro > 0) for (auto& c : f.bateria.back()) for (int st = ms.paro; st < 16; ++st) c[(size_t) st] = 0;
                     if (! pt.filtreBateria.empty())   // 1.82: només algunes peces («només el bombo»)
                         for (int c = 0; c < lector::numCarrils; ++c)
                         {
@@ -1447,7 +1521,7 @@ namespace mibase::creador
                             if (! queda) f.bateria.back()[(size_t) c] = {};
                         }
                     lector::CompasBaix cb;
-                    if (k < (int) bx.size() && ! pt.calla[PaperBaix])
+                    if (k < (int) bx.size() && ! pt.calla[PaperBaix] && ms.toca[1])
                     {
                         const int base = 28 + ((arrel - 4) % 12 + 12) % 12;   // l'arrel entre E1 i D#2
                         for (int s = 0; s < 16; ++s)
@@ -1457,6 +1531,7 @@ namespace mibase::creador
                                 cb.atac[(size_t) s] = bx[(size_t) k].second[(size_t) s];
                             }
                     }
+                    if (ms.paro > 0) for (int st = ms.paro; st < 16; ++st) { cb.nota[(size_t) st] = -1; cb.atac[(size_t) st] = 0; }
                     f.baix.push_back (cb);
                 }
                 // 1.80: el pad d'aquesta part (si els acords no són de cap músic aquí, o la part el demana)
@@ -1492,6 +1567,7 @@ namespace mibase::creador
                 std::stable_sort (resta.begin(), resta.end(), [] (const musics::NotaSona& a, const musics::NotaSona& b) { return a.tick < b.tick; });
                 mu.notesB = std::move (resta);
             }
+            aplicaArranjament (mu.notesB, r, mu, -1);   // 1.96
             return mu;
         }
 
@@ -1610,6 +1686,7 @@ namespace mibase::creador
         std::vector<musics::NotaSona> notesDe (const Proposta& r, const Muntatge& mu, int p)
         {
             auto nn = notesDeSenseRevisar (r, mu, p);
+            aplicaArranjament (nn, r, mu, p);   // 1.96: qui entra o surt, parons i pujades
             if (p == PaperBateria || nn.empty()) return nn;
             ToleranciaHarmonia tol;
             if (p == PaperBaix) tol.pas = musics::ticksCompas / 16;                                          // el baix: poca cosa
@@ -1693,7 +1770,8 @@ namespace mibase::creador
                 if (k >= (int) mu.padCompas.size() || ! mu.padCompas[(size_t) k]) continue;   // 1.80
                 const auto [arrel, men] = acordPerCompas[(size_t) k];
                 const int base = 52 + ((arrel - 4) % 12 + 12) % 12;   // arrel entre E3 i D#4
-                for (int iv : { 0, men ? 3 : 4, 7 }) notaPad (*m, base + iv, k * compas, (k + 1) * compas - 0.02, 0.07f);
+                const double fiPad = k < (int) mu.masc.size() && mu.masc[(size_t) k].paro > 0 ? (k + mu.masc[(size_t) k].paro / 16.0) * compas : (k + 1) * compas - 0.02;   // 1.96
+                for (int iv : { 0, men ? 3 : 4, 7 }) notaPad (*m, base + iv, k * compas, fiPad, 0.07f);
             }
         const double segTick = 60.0 / (r.bpm * musics::ticksTemps);
         std::vector<musics::NotaSona> deProva;

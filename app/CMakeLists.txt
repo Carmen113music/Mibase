@@ -2,6 +2,10 @@ juce_add_gui_app(Mibase
     PRODUCT_NAME "Mibase"
     VERSION ${PROJECT_VERSION}
     COMPANY_NAME "Carmen113music"
+    BUNDLE_ID "com.carmen113music.mibase"
+    # 1.95: al Mac, sense aquest permís el micròfon i les entrades de la targeta graven silenci.
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Mibase necessita les entrades d'àudio per gravar."
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/recursos/icona.png")
 
 target_sources(Mibase PRIVATE

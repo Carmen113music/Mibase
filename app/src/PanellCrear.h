@@ -60,6 +60,7 @@ public:
             omplAcordsBuits();
             mibase::creador::allargaMinim (proposta);   // 1.80
             mibase::creador::aplicaPerParts (proposta, peticio);
+            mibase::creador::dauArranjament (proposta, bib, peticio, atzar);   // 1.96: com ho fan les teves cançons
             posaSonsRecordats();
             refesFiles();
         };
@@ -1281,7 +1282,7 @@ private:
         mibase::creador::reescriuAcords (proposta);
         // 1.60: les parts noves o reanomenades: la intensitat d'una altra amb el mateix nom (o la de partida)
         for (auto& pt : proposta.parts)
-            if (! pt.intensitatTriada)
+            if (! pt.intensitatTriada && ! pt.intensitatApresa)   // 1.96: l'apresa es queda
             {
                 bool feta = false;
                 for (auto& q : proposta.parts) if (&q != &pt && q.nom == pt.nom && q.intensitatTriada) { pt.intensitat = q.intensitat; feta = true; break; }
@@ -1587,7 +1588,7 @@ private:
             else if (r == 4) std::swap (ps[i], ps[i + 1]);
             else if (r == 5) ps.insert (ps.begin() + (long) i + 1, ps[i]);
             else if (r == 6) ps.erase (ps.begin() + (long) i);
-            else if (r >= 100 && r < 100 + (int) nn.size()) { ps[i].nom = nn[(size_t) r - 100]; ps[i].graus.clear(); ps[i].cadenat = false; }
+            else if (r >= 100 && r < 100 + (int) nn.size()) { ps[i].nom = nn[(size_t) r - 100]; ps[i].graus.clear(); ps[i].cadenat = false; ps[i].arr = {}; ps[i].intensitatApresa = false; }
             else if (r >= 200 && r < 200 + (int) nn.size())
             {
                 mibase::creador::Part p;

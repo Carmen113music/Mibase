@@ -105,6 +105,7 @@ juce::String ServeiAudio::nomCatalaTipus (const juce::String& tipus)
     if (tipus == "Windows Audio (Exclusive Mode)")   return "Windows Audio (exclusiu)";
     if (tipus == "Windows Audio (Low Latency Mode)") return "Windows Audio (baix retard)";
     if (tipus == "ALSA")                             return "ALSA (Linux)";
+    if (tipus == "CoreAudio")                        return "Core Audio (Mac)";
     return tipus;
 }
 

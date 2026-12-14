@@ -41,8 +41,11 @@ target_link_libraries(MibaseSeparador PRIVATE Threads::Threads)
 if(MSVC)
     # AVX2: Eigen va molt més ràpid (ordinadors de 2013 cap endavant).
     target_compile_options(MibaseSeparador PRIVATE /O2 /bigobj /arch:AVX2 /fp:fast /utf-8 /W0)
-else()
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|i.86" AND NOT CMAKE_OSX_ARCHITECTURES MATCHES "arm64")
     target_compile_options(MibaseSeparador PRIVATE -O3 -mavx2 -mfma -ffast-math -fno-finite-math-only -w)
+else()
+    # 1.95: Mac amb xip Apple (M1…M4) i altres ARM: sense AVX (Eigen hi fa servir NEON tot sol).
+    target_compile_options(MibaseSeparador PRIVATE -O3 -ffast-math -fno-finite-math-only -w)
 endif()
 
 # 1.37: MibaseSeparadorGPU — el mateix programa amb ONNX Runtime + DirectML (la targeta gràfica). Només a Windows: la

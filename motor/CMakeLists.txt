@@ -17,6 +17,8 @@ add_library(mibase_motor STATIC
     src/CreadorGuitarra.cpp
     src/CreadorMusics.cpp
     src/CreadorPistes.cpp
+    src/CreadorArranjament.cpp
+    src/Arranjament.cpp
     src/Musics.cpp
     src/BibliotecaCancons.cpp
     src/EscoltaPart.cpp

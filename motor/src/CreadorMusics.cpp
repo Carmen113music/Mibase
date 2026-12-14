@@ -607,6 +607,7 @@ namespace mibase::creador
             if (quants == 0) afegeix ("ning\xC3\xBA");
             res.push_back (t);
         }
+        for (auto& l : textArranjament (r)) res.push_back (l);   // 1.96
         return res;
     }
 

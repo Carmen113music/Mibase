@@ -84,6 +84,18 @@ namespace mibase::creador
         std::string filtreBateria;               // 1.82: «només el bombo»: «bombo» o «bombo caixa» (buit = tota la bateria)
         std::string musicAcords2;                // 1.81: el segon instrument d'acords demanat per a aquesta part («piano»)
         std::array<int, 4> intensitatPaper { -1, -1, -1, -1 };   // 1.81: la d'un instrument («la bateria suau»); -1 = la de la part
+        /** 1.96: l'arranjament après de les teves cançons (el dau d'estructura el torna a triar). Instruments: 0 bateria, 1 baix. */
+        struct Arranjament
+        {
+            std::array<int, 2> entra {};   // compassos sense l'instrument a l'inici de la part (== compassos: no hi toca)
+            std::array<int, 2> surt {};    // compassos sense l'instrument al final
+            int paro = 0;                  // a l'últim compàs, la banda (no la veu) calla des de la setzena 4 o 8; 0 = no
+            bool pujada = false;           // l'últim compàs puja cap a la part següent (redoble de caixa que creix)
+            int cancons = 0;               // de quantes cançons s'ha après
+            bool buit() const { return entra == std::array<int, 2> {} && surt == std::array<int, 2> {} && paro == 0 && ! pujada; }
+        };
+        Arranjament arr;
+        bool intensitatApresa = false;     // 1.96: la intensitat ve de les teves cançons (l'última tornada no puja sola)
     };
 
     /** 1.77: el so triat per a un instrument de la proposta (el que tindrà la pista quan es creï). Buit = so de prova. */
@@ -162,6 +174,13 @@ namespace mibase::creador
     void tornaTempo (Proposta& r, const cancons::Biblioteca& b, const Peticio& p);       // segons p.tempo (no és a l'atzar)
     void dauTonalitat (Proposta& r, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar);
     void dauEstructura (Proposta& r, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar);
+    /** 1.96: la intensitat i l'arranjament de cada part (qui entra o surt, parons, pujades), après de les cançons que
+        encaixen amb la petició. No toca el que en Roger ha triat o demanat. Sense prou cançons (3), no fa res. */
+    void dauArranjament (Proposta& r, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar);
+    /** 1.96: si un instrument (0 bateria, 1 baix) toca al compàs «k» de la part, segons l'arranjament. */
+    bool tocaAlCompas (const Part& pt, int instrument, int k);
+    /** 1.96: per a «He entès»: l'arranjament de cada part que en té («Arranjament · Estrofa 1a: la bateria entra al compàs 5»). */
+    std::vector<std::string> textArranjament (const Proposta& r);
     void dauAcords (Proposta& r, size_t part, const cancons::Biblioteca& b, const Peticio& p, std::mt19937& atzar);
     /** Torna a escriure els acords de totes les parts en la tonalitat de la proposta (després de canviar-la). */
     void reescriuAcords (Proposta& r);
