@@ -65,8 +65,10 @@ namespace mibase::lector
     DadesCanco ambAjustos (const DadesCanco& d, int desplacament, const std::vector<AjustU>& ajustos);
 
     /** Passa una llista de compassos (16 setzenes cadascun, a partir del temps «t0») a setzenes de tota la cançó, i a l'inrevés. */
-    void compassosASetzenes (const std::vector<CompasBaix>& c, int t0, size_t numTemps, std::vector<int8_t>& nota, std::vector<uint8_t>& atac);
-    void compassosASetzenes (const std::vector<Graella>& c, int t0, size_t numTemps, std::vector<std::array<uint8_t, numCarrils>>& s);
+    void compassosASetzenes (const std::vector<CompasBaix>& c, int t0, size_t numTemps, std::vector<int8_t>& nota, std::vector<uint8_t>& atac,
+                             int tempsPerCompas = 4);
+    void compassosASetzenes (const std::vector<Graella>& c, int t0, size_t numTemps, std::vector<std::array<uint8_t, numCarrils>>& s,
+                             int tempsPerCompas = 4);
 
     /** Arrodoneix els nombres a 16 bits (com es desen: ocupa la meitat) perquè el que es fa ara i el que es farà amb el
         fitxer siguin idèntics. desa() ja ho fa; s'ha de cridar abans de reconstrueix() a la primera anàlisi. */

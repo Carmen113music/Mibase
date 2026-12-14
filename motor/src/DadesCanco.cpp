@@ -59,25 +59,29 @@ namespace mibase::lector
         for (auto& nv : d.veu) { nv.ini = (double) (float) nv.ini; nv.fi = (double) (float) nv.fi; }
     }
 
-    void compassosASetzenes (const std::vector<CompasBaix>& c, int t0, size_t numTemps, std::vector<int8_t>& nota, std::vector<uint8_t>& atac)
+    void compassosASetzenes (const std::vector<CompasBaix>& c, int t0, size_t numTemps, std::vector<int8_t>& nota, std::vector<uint8_t>& atac,
+                             int tempsPerCompas)
     {
+        const size_t S = (size_t) std::clamp (tempsPerCompas, 2, 4) * 4;
         nota.assign (numTemps * 4, -1);
         atac.assign (numTemps * 4, 0);
         for (size_t k = 0; k < c.size(); ++k)
-            for (size_t j = 0; j < 16; ++j)
+            for (size_t j = 0; j < S; ++j)
             {
-                const size_t i = (size_t) t0 * 4 + k * 16 + j;
+                const size_t i = (size_t) t0 * 4 + k * S + j;
                 if (i < nota.size()) { nota[i] = c[k].nota[j]; atac[i] = c[k].atac[j]; }
             }
     }
 
-    void compassosASetzenes (const std::vector<Graella>& c, int t0, size_t numTemps, std::vector<std::array<uint8_t, numCarrils>>& s)
+    void compassosASetzenes (const std::vector<Graella>& c, int t0, size_t numTemps, std::vector<std::array<uint8_t, numCarrils>>& s,
+                             int tempsPerCompas)
     {
+        const size_t S = (size_t) std::clamp (tempsPerCompas, 2, 4) * 4;
         s.assign (numTemps * 4, {});
         for (size_t k = 0; k < c.size(); ++k)
-            for (size_t j = 0; j < 16; ++j)
+            for (size_t j = 0; j < S; ++j)
             {
-                const size_t i = (size_t) t0 * 4 + k * 16 + j;
+                const size_t i = (size_t) t0 * 4 + k * S + j;
                 if (i < s.size()) for (int q = 0; q < numCarrils; ++q) s[i][(size_t) q] = c[k][(size_t) q][j];
             }
     }
@@ -85,8 +89,10 @@ namespace mibase::lector
     DadesCanco ambAjustos (const DadesCanco& d, int desplacament, const std::vector<AjustU>& ajustos)
     {
         DadesCanco r = d;
-        const int fase = ((d.escoltat.fase + desplacament) % 4 + 4) % 4;
+        const int N = std::clamp (d.escoltat.tempsPerCompas, 2, 4);   // 1.99: temps per compàs
+        const int fase = ((faseDeCompas (d.escoltat) + desplacament) % N + N) % N;
         r.escoltat.fase = fase;
+        if (N != 4) r.escoltat.faseN = fase;
         const auto& T = d.escoltat.temps;
         if (ajustos.empty() || T.size() < 9) return r;
         // 1. els temps nous: a cada ajust, el compàs d'abans fa 4 + d temps (repartits en 4)
@@ -95,17 +101,17 @@ namespace mibase::lector
         std::sort (ordenats.begin(), ordenats.end(), [] (const AjustU& x, const AjustU& y) { return x.segons < y.segons; });
         for (auto& aj : ordenats)
         {
-            int dd = ((aj.temps % 4) + 4) % 4;
-            if (dd > 2) dd -= 4;
+            int dd = ((aj.temps % N) + N) % N;
+            if (dd > N / 2) dd -= N;
             if (dd == 0) continue;
             int iT = 0;   // l'u més a prop del moment de l'ajust
             for (int i = 0; i + 1 < (int) U.size(); ++i)
-                if ((i - fase) % 4 == 0 && std::abs (U[(size_t) i] - aj.segons) < std::abs (U[(size_t) iT] - aj.segons)) iT = i;
-            if ((iT - fase) % 4 != 0) continue;
-            const int p = iT - 4, q = iT + dd;
+                if ((i - fase) % N == 0 && std::abs (U[(size_t) i] - aj.segons) < std::abs (U[(size_t) iT] - aj.segons)) iT = i;
+            if ((iT - fase) % N != 0) continue;
+            const int p = iT - N, q = iT + dd;
             if (p < 0 || q <= p || q >= (int) U.size()) continue;
             std::vector<double> nou (U.begin(), U.begin() + p + 1);
-            for (int j = 1; j < 4; ++j) nou.push_back (U[(size_t) p] + (U[(size_t) q] - U[(size_t) p]) * j / 4.0);
+            for (int j = 1; j < N; ++j) nou.push_back (U[(size_t) p] + (U[(size_t) q] - U[(size_t) p]) * j / (double) N);
             nou.insert (nou.end(), U.begin() + q, U.end());
             U = std::move (nou);
         }
@@ -221,6 +227,7 @@ namespace mibase::lector
         auto& a = r.analisi;
         if (! a.correcte) return r;
         const size_t t0 = (size_t) temps1 (a), nComp = (size_t) a.numCompassos();
+        const size_t S = (size_t) a.tempsPerCompas * 4;   // 1.99: setzenes per compàs (16, 12 o 8)
         // la bateria: amb els cops de la xarxa (com la primera vegada) o, si no n'hi havia, tornant a tallar les setzenes
         bool hiHaCops = false;
         for (auto& c : d.cops) hiHaCops = hiHaCops || ! c.empty();
@@ -229,9 +236,9 @@ namespace mibase::lector
         {
             r.bateria.assign (nComp, Graella {});
             for (size_t k = 0; k < nComp; ++k)
-                for (size_t j = 0; j < 16; ++j)
+                for (size_t j = 0; j < S; ++j)
                 {
-                    const size_t i = t0 * 4 + k * 16 + j;
+                    const size_t i = t0 * 4 + k * S + j;
                     if (i < d.bateria16.size()) for (int q = 0; q < numCarrils; ++q) r.bateria[k][(size_t) q][j] = d.bateria16[i][(size_t) q];
                 }
         }
@@ -243,15 +250,15 @@ namespace mibase::lector
             r.baix.assign (nComp, CompasBaix {});
             std::vector<uint8_t> valid (nComp * 2, 1);
             for (size_t k = 0; k < nComp; ++k)
-                for (size_t j = 0; j < 16; ++j)
+                for (size_t j = 0; j < S; ++j)
                 {
-                    const size_t i = t0 * 4 + k * 16 + j;
+                    const size_t i = t0 * 4 + k * S + j;
                     const bool hi = i < d.baixNota.size();
                     r.baix[k].nota[j] = hi ? d.baixNota[i] : (int8_t) -1;
                     r.baix[k].atac[j] = hi ? d.baixAtac[i] : (uint8_t) 0;
-                    if (! hi || i >= d.baixValid.size() || ! d.baixValid[i]) valid[k * 2 + j / 8] = 0;
+                    if (! hi || i >= d.baixValid.size() || ! d.baixValid[i]) valid[k * 2 + (j >= (size_t) ((a.tempsPerCompas + 1) / 2 * 4) ? 1 : 0)] = 0;
                 }
-            auto mig = baixPerMig (r.baix);
+            auto mig = baixPerMig (r.baix, a.tempsPerCompas);
             for (size_t m = 0; m < mig.size(); ++m) if (m >= valid.size() || ! valid[m]) mig[m] = -1;
             milloraAmbBaix (a, mig);
         }
@@ -263,9 +270,9 @@ namespace mibase::lector
             for (size_t k = 0; k < nComp; ++k)
             {
                 bool valid = true;
-                for (size_t j = 0; j < 16; ++j)
+                for (size_t j = 0; j < S; ++j)
                 {
-                    const size_t i = t0 * 4 + k * 16 + j;
+                    const size_t i = t0 * 4 + k * S + j;
                     if (i >= d.acompAtac.size()) { valid = false; break; }
                     r.acomp[k].atac[j] = d.acompAtac[i];
                     r.acomp[k].nivell[j] = i < d.acompNivell.size() ? d.acompNivell[i] : (uint8_t) 0;
@@ -275,7 +282,7 @@ namespace mibase::lector
                 r.acomp[k].valid = valid;
             }
         }
-        if (! d.fontValid.empty()) r.presencia = presenciaPerCompas (d.font16, d.fontValid, (int) t0, nComp);   // 1.97
+        if (! d.fontValid.empty()) r.presencia = presenciaPerCompas (d.font16, d.fontValid, (int) t0, nComp, a.tempsPerCompas);   // 1.97
         return r;
     }
 

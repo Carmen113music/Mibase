@@ -35,7 +35,7 @@ namespace mibase::lector
     /** El mapa per compassos a partir dels nivells de cada instrument per setzenes (buit = no se sap) i de quins temps
         s'han separat de debò. Cada instrument es mesura respecte del que és fort en aquella cançó. */
     std::vector<CompasPresencia> presenciaPerCompas (const std::array<std::vector<uint8_t>, numFontsPresencia>& nivells,
-                                                     const std::vector<uint8_t>& validPerTemps, int t0, size_t numCompassos);
+                                                     const std::vector<uint8_t>& validPerTemps, int t0, size_t numCompassos, int tempsPerCompas = 4);
 
     /** Un compàs en text (per desar-lo a la biblioteca): «x» si no s'ha separat; si no, 6 xifres (0..3, o «-») i, si la
         veu canta, «:» i les setzenes en 4 xifres hexadecimals. */

@@ -349,6 +349,10 @@ namespace mibase::cancons
         f.error = a.correcte ? std::string() : a.error;
         if (! a.correcte) return;
         f.durada = a.durada;
+        // 1.99: el compàs amb què s'ha fet l'anàlisi (si en Roger l'havia corregit, és el seu)
+        f.tempsPerCompas = std::clamp (a.tempsPerCompas, 2, 4);
+        f.ternari = a.ternari;
+        if (! f.compasCorregit) { f.compas = a.nomCompas; f.seguretatCompas = a.seguretatCompas; }
         if (! f.bpmCorregit) { f.bpm = a.bpm; f.bpmAlternatiu = a.bpmAlternatiu; }
         f.seguretatBpm = a.seguretatBpm;
         if (! f.tonCorregida) { f.to = a.to; f.menor = a.menor; }
@@ -1018,6 +1022,14 @@ namespace mibase::cancons
             if (f.cercadaInternet) c["cercadaInternet"] = true;
             if (! f.generesInternet.empty()) c["generesInternet"] = f.generesInternet;
             if (f.desplacamentCompas != 0) c["desplacamentCompas"] = f.desplacamentCompas;
+            if (f.compas != "4/4" || f.compasCorregit || f.ternari)   // 1.99
+            {
+                c["compas"] = f.compas;
+                c["tempsPerCompas"] = f.tempsPerCompas;
+                c["segCompas"] = std::round (f.seguretatCompas * 100.0f) / 100.0f;
+                if (f.compasCorregit) c["compasCorregit"] = true;
+                if (f.ternari) c["ternari"] = true;
+            }
             if (! f.ajustosU.empty())
             {
                 auto v = nlohmann::json::array();
@@ -1187,6 +1199,12 @@ namespace mibase::cancons
             f.cercadaInternet = boolea (c, "cercadaInternet", false);
             f.generesInternet = textos (c, "generesInternet");
             f.desplacamentCompas = (int) nombre (c, "desplacamentCompas", 0.0);
+            f.compas = text (c, "compas");   // 1.99
+            if (f.compas.empty()) f.compas = "4/4";
+            f.tempsPerCompas = std::clamp ((int) nombre (c, "tempsPerCompas", 4.0), 2, 4);
+            f.seguretatCompas = (float) nombre (c, "segCompas", 0.0);
+            f.compasCorregit = boolea (c, "compasCorregit", false);
+            f.ternari = boolea (c, "ternari", false);
             if (c.contains ("ajustosU") && c["ajustosU"].is_array())
                 for (auto& x : c["ajustosU"])
                     if (x.is_array() && x.size() == 2 && x[0].is_number() && x[1].is_number()) f.ajustosU.push_back ({ x[0].get<double>(), x[1].get<int>() });

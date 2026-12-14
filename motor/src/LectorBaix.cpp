@@ -20,7 +20,7 @@ namespace mibase::lector
     double iniciDeCompas (const Analisi& a, int compas)
     {
         if (a.temps.empty()) return 0.0;
-        const size_t i = primerTemps (a) + (size_t) std::max (0, compas) * 4;
+        const size_t i = primerTemps (a) + (size_t) std::max (0, compas) * (size_t) std::clamp (a.tempsPerCompas, 2, 4);   // 1.99
         if (i < a.temps.size()) return a.temps[i];
         // més enllà de l'últim temps: s'allarga amb el tempo
         const double t = 60.0 / std::max (1.0, a.bpm);
@@ -195,9 +195,9 @@ namespace mibase::lector
         r.assign ((size_t) numC, CompasBaix {});
         int anterior = -1;
         for (int c = 0; c < numC; ++c)
-            for (int tb = 0; tb < 4; ++tb)
+            for (int tb = 0; tb < a.tempsPerCompas; ++tb)   // 1.99
             {
-                const size_t ib = fase + (size_t) (c * 4 + tb);
+                const size_t ib = fase + (size_t) (c * a.tempsPerCompas + tb);
                 if (ib + 1 >= a.temps.size()) break;
                 const double t0 = a.temps[ib], t1 = a.temps[ib + 1], pas = (t1 - t0) / 4.0;
                 for (int s = 0; s < 4; ++s)
@@ -232,19 +232,20 @@ namespace mibase::lector
         return r;
     }
 
-    std::vector<int> baixPerMig (const std::vector<CompasBaix>& b)
+    std::vector<int> baixPerMig (const std::vector<CompasBaix>& b, int tempsPerCompas)
     {
         std::vector<int> r (b.size() * 2, -1);
+        const int N = std::clamp (tempsPerCompas, 2, 4), mig = (N + 1) / 2 * 4;   // 1.99: on comença la segona meitat
         for (size_t c = 0; c < b.size(); ++c)
             for (int m = 0; m < 2; ++m)
             {
                 std::map<int, int> compte;
                 int sabuts = 0;
-                for (int k = m * 8; k < m * 8 + 8; ++k)
+                for (int k = m ? mig : 0; k < (m ? N * 4 : mig); ++k)
                     if (b[c].nota[(size_t) k] >= 0) { ++compte[b[c].nota[(size_t) k] % 12]; ++sabuts; }
                 int millor = -1, quants = 0;
                 for (auto& [pc, q] : compte) if (q > quants) { quants = q; millor = pc; }
-                if (sabuts >= 3) r[c * 2 + (size_t) m] = millor;   // almenys 3 de les 8 setzenes amb nota
+                if (sabuts >= 3 || (sabuts >= 2 && N < 4)) r[c * 2 + (size_t) m] = millor;   // almenys 3 de les 8 setzenes amb nota (de 4 si el mig és d'un temps)
             }
         return r;
     }

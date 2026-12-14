@@ -1,4 +1,5 @@
 #include "mibase/EditaEstructura.h"
+#include "mibase/LectorMetrica.h"
 #include "mibase/Arranjament.h"
 // Proves automàtiques del motor de Mibase.
 // S'executen a qualsevol sistema (Linux a la sessió de Claude, Windows a GitHub Actions).
@@ -286,15 +287,16 @@ namespace
 #include "proves_196.inc"
 #include "proves_197.inc"
 #include "proves_198.inc"
+#include "proves_199.inc"
 #include "proves_155.inc"
 
 int main()
 {
     std::printf ("Proves del motor de Mibase\n\n");
     // 1.96: MIBASE_NOMES=196 fa només les proves de la versió 1.96 (per anar de pressa mentre es fa)
-    if (const char* nomes = std::getenv ("MIBASE_NOMES"); nomes != nullptr && (std::string (nomes) == "196" || std::string (nomes) == "197" || std::string (nomes) == "198"))
+    if (const char* nomes = std::getenv ("MIBASE_NOMES"); nomes != nullptr && (std::string (nomes) == "196" || std::string (nomes) == "197" || std::string (nomes) == "198" || std::string (nomes) == "199"))
     {
-        if (std::string (nomes) == "196") proves196(); else if (std::string (nomes) == "197") proves197(); else proves198();
+        if (std::string (nomes) == "196") proves196(); else if (std::string (nomes) == "197") proves197(); else if (std::string (nomes) == "198") proves198(); else proves199();
         std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
         return fallades == 0 ? 0 : 1;
     }
@@ -2589,6 +2591,7 @@ int main()
     proves196();
     proves197();
     proves198();
+    proves199();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
     return fallades == 0 ? 0 : 1;

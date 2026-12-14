@@ -65,9 +65,10 @@ namespace mibase::lector
             if (i + 1 >= tp.size()) return false;
             const double frac = (t - tp[i]) / std::max (1e-6, tp[i + 1] - tp[i]);
             const size_t temps = i - fase;
-            compas = (int) (temps / 4);
-            setzena = (int) (temps % 4) * 4 + std::clamp ((int) std::lround (frac * 4.0), 0, 4);
-            if (setzena >= 16) { setzena -= 16; ++compas; }
+            const size_t N = (size_t) std::clamp (a.tempsPerCompas, 2, 4);   // 1.99
+            compas = (int) (temps / N);
+            setzena = (int) (temps % N) * 4 + std::clamp ((int) std::lround (frac * 4.0), 0, 4);
+            if (setzena >= (int) N * 4) { setzena -= (int) N * 4; ++compas; }
             return compas < a.numCompassos();
         }
 

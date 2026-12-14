@@ -37,9 +37,9 @@ namespace mibase::estructura
         enrere). Treu les àncores que hi havia i en posa una a cada compàs. */
     void ambTempoFix (const lector::DadesCanco& d, int desplacament, std::vector<lector::AjustU>& ajustos, double bpm, double ref);
     /** 1.89: el tempo exacte entre la primera i l'última bandereta (els compassos sencers que hi caben a «bpmAprox»). 0 si no es pot. */
-    double bpmDeBanderetes (std::vector<double> banderetes, double bpmAprox);
+    double bpmDeBanderetes (std::vector<double> banderetes, double bpmAprox, int tempsPerCompas = 4);
     /** 1.89: el tempo mitjà d'uns compassos. */
-    double bpmDeCompassos (const std::vector<double>& c);
+    double bpmDeCompassos (const std::vector<double>& c, int tempsPerCompas = 4);
 
     /** Les parts passades d'una graella de compassos a una altra (pel temps). */
     Parts reubica (const Parts& s, const std::vector<double>& de, const std::vector<double>& a);

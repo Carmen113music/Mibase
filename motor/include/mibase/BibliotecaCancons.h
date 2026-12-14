@@ -82,6 +82,11 @@ namespace mibase::cancons
         // Correccions a mà (manen sobre l'anàlisi)
         bool bpmCorregit = false, tonCorregida = false, seccionsCorregides = false;
         bool acordsCorregits = false;       // 1.50: s'ha corregit algun acord a mà (tornar a analitzar no els canvia)
+        // 1.99: el compàs («4/4», «3/4», «6/8», «12/8»): el que ha trobat el Lector o, si compasCorregit, el que hi ha posat en Roger
+        std::string compas = "4/4";
+        bool compasCorregit = false, ternari = false;
+        int tempsPerCompas = 4;             // quants temps del Lector fa cada compàs (4, 3 o 2)
+        float seguretatCompas = 0.0f;
 
         /** Seguretat global (0..1): la mitjana de tempo, tonalitat i acords. */
         float seguretat() const;
@@ -123,6 +128,8 @@ namespace mibase::cancons
     /** 1.98.1: torna a posar les correccions a mà (parts, tempo, tonalitat, acords) d'una còpia de la biblioteca a les
         cançons d'ara que no les tenen (les parts i els acords es reubiquen pel temps). Torna quantes cançons. */
     int recuperaCorreccions (Biblioteca& actual, const Biblioteca& copia, bool nomesCompta = false);
+    /** 1.99: el compàs que ha de fer servir el Lector per a aquesta cançó: buit si el tria ell (no s'ha corregit a mà). */
+    inline std::string compasForcat (const Fitxa& f) { return f.compasCorregit ? f.compas : std::string(); }
     /** El patró del baix d'una part de la fitxa, respecte dels seus acords («R - R - 5 - R 8»; buit si no n'hi ha). */
     std::string patroBaix (const Fitxa& f, const lector::Seccio& s);
     /** El patró de bateria d'una part de la fitxa (buit si no hi ha bateria). */
