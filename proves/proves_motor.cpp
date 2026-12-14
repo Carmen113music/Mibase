@@ -283,15 +283,16 @@ namespace
 #include "proves_1931.inc"
 #include "proves_194.inc"
 #include "proves_196.inc"
+#include "proves_197.inc"
 #include "proves_155.inc"
 
 int main()
 {
     std::printf ("Proves del motor de Mibase\n\n");
     // 1.96: MIBASE_NOMES=196 fa només les proves de la versió 1.96 (per anar de pressa mentre es fa)
-    if (const char* nomes = std::getenv ("MIBASE_NOMES"); nomes != nullptr && std::string (nomes) == "196")
+    if (const char* nomes = std::getenv ("MIBASE_NOMES"); nomes != nullptr && (std::string (nomes) == "196" || std::string (nomes) == "197"))
     {
-        proves196();
+        if (std::string (nomes) == "196") proves196(); else proves197();
         std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
         return fallades == 0 ? 0 : 1;
     }
@@ -2584,6 +2585,7 @@ int main()
     proves194();
     proves155();
     proves196();
+    proves197();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
     return fallades == 0 ? 0 : 1;

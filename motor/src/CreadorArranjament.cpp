@@ -36,7 +36,7 @@ namespace mibase::creador
 
     bool tocaAlCompas (const Part& pt, int instrument, int k)
     {
-        if (instrument < 0 || instrument > 1) return true;
+        if (instrument < 0 || instrument > 3) return true;
         const int n = std::max (1, pt.compassos);
         return k >= pt.arr.entra[(size_t) instrument] && k < n - pt.arr.surt[(size_t) instrument];
     }
@@ -78,10 +78,13 @@ namespace mibase::creador
                 }
             }
 
-            // la bateria i el baix: si hi entren més tard, si no hi toquen o si en surten abans d'acabar
-            for (int ins = 0; ins < 2; ++ins)
+            // la bateria, el baix, la veu i els acords (1.97): si hi entren més tard, si no hi toquen o si en surten abans d'acabar
+            for (int ins = 0; ins < 4; ++ins)
             {
-                if (esmenta (p, pt.nom, ins == 0 ? "bateria" : "baix")) continue;
+                if (ins == 0 && esmenta (p, pt.nom, "bateria")) continue;
+                if (ins == 1 && esmenta (p, pt.nom, "baix")) continue;
+                if (ins == 2 && (esmenta (p, pt.nom, "veu") || pt.nom == "Intro" || pt.nom == "Final")) continue;   // la veu ja sap on canta
+                if (ins == 3 && (esmenta (p, pt.nom, "guitar") || esmenta (p, pt.nom, "piano") || esmenta (p, pt.nom, "acord") || esmenta (p, pt.nom, "pad"))) continue;
                 const double pd = e->pesDades[(size_t) ins];
                 if (pd <= 0.0) continue;
                 const double pCalla = e->pesCalla[(size_t) ins] / pd, pEntra = e->pesEntra[(size_t) ins] / pd, pSurt = e->pesSurt[(size_t) ins] / pd;
@@ -93,6 +96,17 @@ namespace mibase::creador
                 {
                     const int z = arranjament::aCompassos (arranjament::mediana (e->fraccSurt[(size_t) ins]), n);
                     if (n - pt.arr.entra[(size_t) ins] - z >= 2) pt.arr.surt[(size_t) ins] = z;
+                }
+            }
+
+            // 1.97: la veu s'avança a la part (comença al final del compàs d'abans)
+            if (i > 0 && e->pesPotAnticipa > 0.0 && ! esmenta (p, pt.nom, "veu") && pt.arr.entra[2] == 0)
+            {
+                const double pa = e->pesAnticipa / e->pesPotAnticipa;
+                if (pa >= 0.2 && u (atzar) < pa)
+                {
+                    double millor = -1.0;
+                    for (auto& [pas, w] : e->anticipaPas) if (w > millor) { millor = w; pt.arr.anticipa = pas; }
                 }
             }
 
@@ -133,14 +147,21 @@ namespace mibase::creador
             t += ":";
             int quants = 0;
             auto afegeix = [&] (const std::string& x) { t += (quants++ ? " \xC2\xB7 " : " ") + x; };
-            for (int ins = 0; ins < 2; ++ins)
+            static const char* noms[4] = { "la bateria", "el baix", "la veu", "els acords" };
+            static const char* sense[4] = { "sense bateria", "sense baix", "sense veu", "sense acords" };
+            for (int ins = 0; ins < 4; ++ins)
             {
-                const std::string nom = ins == 0 ? "la bateria" : "el baix";
+                const std::string nom = noms[ins];
                 const int a = pt.arr.entra[(size_t) ins], z = pt.arr.surt[(size_t) ins];
-                if (a >= n) afegeix (ins == 0 ? "sense bateria" : "sense baix");
-                else if (a > 0) afegeix (nom + " entra al comp\xC3\xA0s " + std::to_string (a + 1));
-                if (a < n && z > 0) afegeix (nom + " calla els " + std::to_string (z) + " \xC3\xBAltims compassos");
+                const std::string entra = ins == 3 ? " entren al comp\xC3\xA0s " : " entra al comp\xC3\xA0s ";
+                const std::string calla = ins == 3 ? " callen els " : " calla els ";
+                if (a >= n) afegeix (sense[ins]);
+                else if (a > 0) afegeix (nom + entra + std::to_string (a + 1));
+                if (a < n && z > 0) afegeix (nom + calla + std::to_string (z) + " \xC3\xBAltims compassos");
             }
+            if (pt.arr.anticipa > 0)
+                afegeix (std::string ("la veu s'avan\xC3\xA7" "a: comen\xC3\xA7" "a al temps ") + std::to_string (pt.arr.anticipa / 4 + 1)
+                         + (pt.arr.anticipa % 4 ? " i mig" : "") + " del comp\xC3\xA0s d'abans");
             if (pt.arr.paro > 0) afegeix (std::string ("par\xC3\xB3 a l'\xC3\xBAltim comp\xC3\xA0s (al temps ") + (pt.arr.paro == 4 ? "2" : "3") + ")");
             if (pt.arr.pujada) afegeix ("pujada cap a la part seg\xC3\xBC" "ent");
             t += " (apr\xC3\xA8s de " + std::to_string (pt.arr.cancons) + " can\xC3\xA7ons)";

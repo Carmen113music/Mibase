@@ -14,7 +14,10 @@
 
 namespace mibase::arranjament
 {
-    /** El que fa una cançó en una de les seves parts. Instruments: 0 = bateria, 1 = baix. */
+    /** Els instruments que s'aprenen (1.97: també la veu i l'acompanyament, del mapa de qui toca a cada compàs). */
+    enum Ins { InsBateria = 0, InsBaix, InsVeu, InsAcords, numIns };
+
+    /** El que fa una cançó en una de les seves parts. */
     struct Seccio
     {
         std::string nom;                     // «Estrofa», «Tornada»...
@@ -22,13 +25,15 @@ namespace mibase::arranjament
         bool ultima = false;                 // l'última d'aquest nom (si n'hi ha més d'una)
         int compassos = 0;
         int nivell = -1;                     // 0 suau .. 3 màxima (respecte de la resta de la cançó); -1 = no se sap
-        std::array<bool, 2> dades {};        // hi ha la bateria / el baix separats
-        std::array<int, 2> entra {};         // compassos sense l'instrument a l'inici (== compassos: no hi toca gens)
-        std::array<int, 2> surt {};          // compassos sense l'instrument al final (abans de l'últim)
+        std::array<bool, numIns> dades {};   // se sap què fa l'instrument a tota la part
+        std::array<int, numIns> entra {};    // compassos sense l'instrument a l'inici (== compassos: no hi toca gens)
+        std::array<int, numIns> surt {};     // compassos sense l'instrument al final (abans de l'últim)
         bool potParo = false;                // es pot saber si hi ha paró (dades i una part darrere)
         int paro = 0;                        // a l'últim compàs, la bateria i el baix callen des de la setzena 4 o 8 (0 = no)
         bool potPujada = false;              // hi ha una part darrere
         bool pujada = false;                 // els dos últims compassos pugen (energia i caixa) cap a la part següent
+        bool potAnticipa = false;            // 1.97: se sap si la veu entra abans de l'u (hi ha el compàs d'abans al mapa)
+        int anticipa = 0;                    // 1.97: la veu comença al compàs d'abans, a aquesta setzena (8..14); 0 = no
     };
 
     /** Les parts d'una cançó analitzada (sense les de 2 compassos o menys; les seguides amb el mateix nom, juntes). */
@@ -43,11 +48,13 @@ namespace mibase::arranjament
         int num = 0;                              // cançons
         double pes = 0.0;
         double nivell = 0.0, pesNivell = 0.0;     // mitjana ponderada
-        std::array<double, 2> pesDades {}, pesCalla {}, pesEntra {}, pesSurt {};
-        std::array<std::vector<std::pair<double, double>>, 2> fraccEntra, fraccSurt;   // (fracció de la part, pes)
+        std::array<double, numIns> pesDades {}, pesCalla {}, pesEntra {}, pesSurt {};
+        std::array<std::vector<std::pair<double, double>>, numIns> fraccEntra, fraccSurt;   // (fracció de la part, pes)
         double pesPotParo = 0.0, pesParo = 0.0;
         std::map<int, double> paroPas;            // setzena → pes
         double pesPotPujada = 0.0, pesPujada = 0.0;
+        double pesPotAnticipa = 0.0, pesAnticipa = 0.0;   // 1.97
+        std::map<int, double> anticipaPas;                // setzena → pes
         std::vector<std::string> exemples;        // «Gun (Soundgarden)»
     };
 

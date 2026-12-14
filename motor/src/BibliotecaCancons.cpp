@@ -410,6 +410,8 @@ namespace mibase::cancons
         f.acomp = lector::estadistiquesAcomp (c, sc);
     }
 
+    void aplicaPresencia (Fitxa& f, std::vector<lector::CompasPresencia> p) { if (! p.empty()) f.presencia = std::move (p); }
+
     std::map<std::string, lector::EstadistiquesVeu> veuDelGrup (const Biblioteca& b, const std::string& grup)
     {
         std::map<std::string, lector::EstadistiquesVeu> r;
@@ -1037,6 +1039,11 @@ namespace mibase::cancons
                         v[part] = nlohmann::json::array ({ e.compassos, e.ambSo, std::round (e.sostingut * 100.0) / 100.0, std::round (e.nivell * 100.0) / 100.0, at });
                     }
                 }
+                if (! f.presencia.empty())   // 1.97
+                {
+                    auto& v = c["presencia"] = nlohmann::json::array();
+                    for (auto& x : f.presencia) v.push_back (lector::codificaPresencia (x));
+                }
                 c["bpmCorregit"] = f.bpmCorregit;
                 c["tonCorregida"] = f.tonCorregida;
                 c["seccionsCorregides"] = f.seccionsCorregides;
@@ -1213,6 +1220,13 @@ namespace mibase::cancons
                             e.compassos = (int) num (v[0]); e.ambSo = (int) num (v[1]); e.sostingut = num (v[2]); e.nivell = num (v[3]);
                             if (v[4].is_array()) for (size_t i = 0; i < 16 && i < v[4].size(); ++i) e.atac[i] = num (v[4][i]);
                             f.acomp[part] = e;
+                        }
+                    if (auto ip = c.find ("presencia"); ip != c.end() && ip->is_array())   // 1.97
+                        for (auto& t : *ip)
+                        {
+                            lector::CompasPresencia cp;
+                            if (t.is_string() && lector::descodificaPresencia (t.get<std::string>(), cp)) f.presencia.push_back (cp);
+                            else { f.presencia.clear(); break; }
                         }
                     f.bpmCorregit = boolea (c, "bpmCorregit", false);
                     f.tonCorregida = boolea (c, "tonCorregida", false);
