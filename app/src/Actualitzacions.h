@@ -165,7 +165,7 @@ namespace actualitzacions
        #if JUCE_WINDOWS
         juce::Thread::launch ([]
         {
-            const juce::URL u (juce::String (mibase::actualitzacio::urlUltimaVersio()));
+            const juce::URL u { juce::String (mibase::actualitzacio::urlUltimaVersio()) };
             auto op = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
                           .withExtraHeaders ("User-Agent: " + juce::String::fromUTF8 (mibase::internet::agentUsuari (MIBASE_VERSIO).c_str())
                                              + "\r\nAccept: application/vnd.github+json")
