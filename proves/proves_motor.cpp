@@ -290,15 +290,16 @@ namespace
 #include "proves_199.inc"
 #include "proves_1100.inc"
 #include "proves_1101.inc"
+#include "proves_1102.inc"
 #include "proves_155.inc"
 
 int main()
 {
     std::printf ("Proves del motor de Mibase\n\n");
     // 1.96: MIBASE_NOMES=196 fa només les proves de la versió 1.96 (per anar de pressa mentre es fa)
-    if (const char* nomes = std::getenv ("MIBASE_NOMES"); nomes != nullptr && (std::string (nomes) == "196" || std::string (nomes) == "197" || std::string (nomes) == "198" || std::string (nomes) == "199" || std::string (nomes) == "1100" || std::string (nomes) == "1101"))
+    if (const char* nomes = std::getenv ("MIBASE_NOMES"); nomes != nullptr && (std::string (nomes) == "196" || std::string (nomes) == "197" || std::string (nomes) == "198" || std::string (nomes) == "199" || std::string (nomes) == "1100" || std::string (nomes) == "1101" || std::string (nomes) == "1102"))
     {
-        if (std::string (nomes) == "196") proves196(); else if (std::string (nomes) == "197") proves197(); else if (std::string (nomes) == "198") proves198(); else if (std::string (nomes) == "199") proves199(); else if (std::string (nomes) == "1100") proves1100(); else proves1101();
+        if (std::string (nomes) == "196") proves196(); else if (std::string (nomes) == "197") proves197(); else if (std::string (nomes) == "198") proves198(); else if (std::string (nomes) == "199") proves199(); else if (std::string (nomes) == "1100") proves1100(); else if (std::string (nomes) == "1101") proves1101(); else proves1102();
         std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
         return fallades == 0 ? 0 : 1;
     }
@@ -2596,6 +2597,7 @@ int main()
     proves199();
     proves1100();
     proves1101();
+    proves1102();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
     return fallades == 0 ? 0 : 1;

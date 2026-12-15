@@ -88,6 +88,7 @@ namespace mibase::cancons
         std::string compas = "4/4";
         bool compasCorregit = false, ternari = false;
         int tempsPerCompas = 4;             // quants temps del Lector fa cada compàs (4, 3 o 2)
+        double factorTemps = 1.0;           // 1.102: «x2» / «/2»: els temps del Lector, doblats (2, 4) o a la meitat (0,5, 0,25)
         float seguretatCompas = 0.0f;
 
         /** Seguretat global (0..1): la mitjana de tempo, tonalitat i acords. */

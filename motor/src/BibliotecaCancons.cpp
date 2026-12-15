@@ -360,6 +360,30 @@ namespace mibase::cancons
         f.toAlternatiu = a.toAlternatiu;
         f.menorAlternatiu = a.menorAlternatiu;
         f.energia = a.energiaCompas;
+        if (f.acordsCorregits && f.compassos.size() >= 2 && ! a.temps.empty())
+        {
+            // 1.102: els acords corregits a mà es reubiquen pel temps (si els compassos han canviat: l'u, el tempo, el compàs)
+            const auto nous = iniciCompassos (a);
+            auto segons = [&] (double k)
+            {
+                const auto& v = f.compassos;
+                const int k0 = std::clamp ((int) std::floor (k), 0, (int) v.size() - 2);
+                return v[(size_t) k0] + (k - k0) * (v[(size_t) k0 + 1] - v[(size_t) k0]);
+            };
+            auto compasNou = [&] (double t)
+            {
+                if (nous.size() < 2) return 0.0;
+                for (size_t j = 0; j + 1 < nous.size(); ++j)
+                    if (t < nous[j + 1]) return (double) j + std::max (0.0, (t - nous[j]) / std::max (1e-6, nous[j + 1] - nous[j]));
+                return (double) nous.size() - 1;
+            };
+            for (auto& ac : f.acords)
+            {
+                const double ini = compasNou (segons (ac.compas)), fi = compasNou (segons (ac.compas + ac.durada));
+                ac.compas = std::round (ini * 8.0) / 8.0;
+                ac.durada = std::max (0.125, std::round ((fi - ini) * 8.0) / 8.0);
+            }
+        }
         if (! f.acordsCorregits)
         {
             f.acords.clear();
@@ -1167,6 +1191,7 @@ namespace mibase::cancons
             if (f.cercadaInternet) c["cercadaInternet"] = true;
             if (! f.generesInternet.empty()) c["generesInternet"] = f.generesInternet;
             if (f.desplacamentCompas != 0) c["desplacamentCompas"] = f.desplacamentCompas;
+            if (std::abs (f.factorTemps - 1.0) > 1e-9) c["factorTemps"] = f.factorTemps;   // 1.102
             if (f.compas != "4/4" || f.compasCorregit || f.ternari)   // 1.99
             {
                 c["compas"] = f.compas;
@@ -1345,6 +1370,7 @@ namespace mibase::cancons
             f.cercadaInternet = boolea (c, "cercadaInternet", false);
             f.generesInternet = textos (c, "generesInternet");
             f.desplacamentCompas = (int) nombre (c, "desplacamentCompas", 0.0);
+            f.factorTemps = std::clamp (nombre (c, "factorTemps", 1.0), 0.25, 4.0);   // 1.102
             f.compas = text (c, "compas");   // 1.99
             if (f.compas.empty()) f.compas = "4/4";
             f.tempsPerCompas = std::clamp ((int) nombre (c, "tempsPerCompas", 4.0), 2, 4);

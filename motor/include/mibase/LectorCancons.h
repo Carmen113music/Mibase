@@ -113,6 +113,8 @@ namespace mibase::lector
         std::string nomCompas = "4/4";
     };
 
+    /** 1.102: on cau l'u (0..3) segons on canvien els acords i pica el baix (com a la primera anàlisi). */
+    int faseDelsAcords (const Escoltat& e);
     /** 1.99: el primer u (0..tempsPerCompas-1) amb el compàs d'«e», sense moure'l. */
     int faseDeCompas (const Escoltat& e);
     /** 1.99: quants temps fa el compàs «nom» («4/4», «3/4», «6/8», «12/8»). En 6/8, si el temps no és ternari i és ràpid

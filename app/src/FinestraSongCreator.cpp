@@ -225,9 +225,11 @@ namespace
         std::function<void (const std::string&, const Resultat&)> onFet;   // al fil de missatges
 
         /** 1.62: el primer temps mogut a mà (0..3 temps) d'una cançó, per a la propera anàlisi. */
-        void posaDesplacament (const std::string& f, int d, const std::vector<mibase::lector::AjustU>& aj = {}, const std::string& compas = {})
+        void posaDesplacament (const std::string& f, int d, const std::vector<mibase::lector::AjustU>& aj = {}, const std::string& compas = {},
+                               double factorTemps = 1.0)
         {
             const juce::ScopedLock l (cs);
+            if (std::abs (factorTemps - 1.0) < 1e-9) factorsTemps.erase (f); else factorsTemps[f] = factorTemps;   // 1.102
             if (compas.empty()) compassosForcats.erase (f); else compassosForcats[f] = compas;   // 1.99
             if (d == 0) desplacaments.erase (f); else desplacaments[f] = d;
             if (aj.empty()) ajustos.erase (f); else ajustos[f] = aj;   // 1.67
@@ -376,7 +378,21 @@ namespace
             {
                 res.dades->separada = res.separada;
                 mibase::lector::arrodoneix (*res.dades);
-                auto rc = mibase::lector::reconstrueix (*res.dades, desplacamentActual, ajustosActuals);
+                // 1.102: si en Roger ha doblat o partit el tempo, el resultat surt dels temps refets (les dades es desen com eren)
+                double factor = 1.0;
+                std::string forcat;
+                {
+                    const juce::ScopedLock l (cs);
+                    if (auto it = factorsTemps.find (actual); it != factorsTemps.end()) factor = it->second;
+                    if (auto it = compassosForcats.find (actual); it != compassosForcats.end()) forcat = it->second;
+                }
+                auto ambTempo = *res.dades;
+                if (std::abs (factor - 1.0) > 1e-9)
+                {
+                    mibase::lector::canviaTempo (ambTempo, factor);
+                    mibase::lector::posaMetrica (ambTempo, forcat);
+                }
+                auto rc = mibase::lector::reconstrueix (ambTempo, desplacamentActual, ajustosActuals);
                 if (rc.analisi.correcte)
                 {
                     rc.analisi.escoltat = a.escoltat;
@@ -609,6 +625,7 @@ namespace
         std::string actual;
         std::map<std::string, int> desplacaments;   // 1.62
         std::map<std::string, std::string> compassosForcats;   // 1.99: el compàs triat a mà
+        std::map<std::string, double> factorsTemps;            // 1.102: el tempo doblat o a la meitat
         int desplacamentActual = 0;                 // 1.66
         std::map<std::string, std::vector<mibase::lector::AjustU>> ajustos;   // 1.67
         std::vector<mibase::lector::AjustU> ajustosActuals;
@@ -988,6 +1005,7 @@ public:
     std::function<void()> onEditaEstructura;   // 1.87
     std::function<void (int)> onDesplaca;
     std::function<void (const std::string&)> onCompas;   // 1.99: «» = el que trobi el Lector
+    std::function<void (double)> onTempo;                // 1.102: «x2» (2) o «/2» (0,5)
     std::function<void (double, int)> onAjustaU;   // 1.67: segons on comença la part, temps (0 = treu l'ajust)   // 1.62: el primer temps nou (0..3), i es torna a analitzar
     std::function<void()> onDesaBateria;   // 1.51
     std::function<void (std::function<void (const std::string&)>)> onEstilNou;
@@ -1041,8 +1059,9 @@ public:
 
         btEstils.onClick = [this] { menuEstils(); };
         btAfegeixEtiqueta.onClick = [this] { menuEtiquetes(); };
-        btDoble.onClick = [this] { if (auto* f = fitxa()) { mibase::cancons::corregeixBpm (*f, f->bpm * 2.0); canviat ("Tempo doblat"); } };
-        btMeitat.onClick = [this] { if (auto* f = fitxa()) { mibase::cancons::corregeixBpm (*f, f->bpm / 2.0); canviat ("Tempo a la meitat"); } };
+        // 1.102: doblar o partir el tempo també refà els temps (i els compassos) de la cançó
+        btDoble.onClick = [this] { if (onTempo) onTempo (2.0); };
+        btMeitat.onClick = [this] { if (onTempo) onTempo (0.5); };
         btTon.onClick = [this] { menuTonalitat(); };
         btReferencia.onClick = [this] { if (auto* f = fitxa()) { f->referencia = btReferencia.getToggleState(); canviat (f->referencia ? "Marcada com a referència" : "Ja no és de referència"); } };
         btRevisada.onClick = [this] { if (auto* f = fitxa()) { f->revisada = btRevisada.getToggleState(); canviat (f->revisada ? "Revisada" : "Torna a estar per revisar"); } };
@@ -1729,7 +1748,13 @@ private:
         else if (&e == &edBpm && f->analitzada)
         {
             const double v = e.getText().replaceCharacter (',', '.').getDoubleValue();
-            if (v >= 30.0 && v <= 300.0 && std::abs (v - f->bpm) > 0.04) { mibase::cancons::corregeixBpm (*f, v); canviat ("Tempo corregit"); }
+            const double q = f->bpm > 0.0 ? v / f->bpm : 1.0;
+            if (v >= 30.0 && v <= 300.0 && (std::abs (q - 2.0) < 0.06 || std::abs (q - 0.5) < 0.015) && onTempo)   // 1.102: el doble o la meitat
+            {
+                onTempo (q > 1.0 ? 2.0 : 0.5);
+                if (auto* g = fitxa(); g != nullptr && std::abs (g->bpm - v) > 0.04) { mibase::cancons::corregeixBpm (*g, v); canviat ("Tempo corregit"); }
+            }
+            else if (v >= 30.0 && v <= 300.0 && std::abs (v - f->bpm) > 0.04) { mibase::cancons::corregeixBpm (*f, v); canviat ("Tempo corregit"); }
             else e.setText (textBpm (f->bpm), false);
         }
     }
@@ -2142,6 +2167,32 @@ public:
                 if (fitxa.onReanalitza) fitxa.onReanalitza();
                 missatge = "S'ha mogut l'u a partir d'aquesta part: com que es va analitzar amb una versió d'abans, es torna a analitzar"_ca;
             }
+            repaint();
+        };
+        fitxa.onTempo = [this] (double x)   // 1.102
+        {
+            auto* f = bib.busca (cancoTriada);
+            if (f == nullptr || ! f->origen.empty() || ! f->analitzada) return;
+            const double nou = f->factorTemps * x;
+            if (nou < 0.24 || nou > 4.1) { missatge = "El tempo ja no es pot doblar o partir més"_ca; repaint(); return; }
+            f->factorTemps = nou;
+            mibase::cancons::corregeixBpm (*f, f->bpm * x);
+            if (! f->compasCorregit)   // el compàs es torna a mirar amb els temps nous (un 6/8 a 170 passa a ser a 85)
+                if (auto d = llegeixDadesDe (f->fitxer))
+                {
+                    mibase::lector::canviaTempo (*d, f->factorTemps);
+                    f->compas = mibase::lector::detectaMetrica (*d).nom;
+                }
+            desa();
+            const auto text = (x > 1.0 ? "Tempo doblat"_ca : "Tempo a la meitat"_ca) + " (" + textBpm (f->bpm) + " bpm)";
+            if (refaCompassos (cancoTriada))
+            {
+                missatge = text + ": s'han refet els compassos; les parts que havies corregit es queden al seu lloc"_ca;
+                repaint();
+                return;
+            }
+            if (fitxa.onReanalitza) fitxa.onReanalitza();
+            missatge = text + ": com que aquesta cançó es va analitzar amb una versió d'abans, es torna a analitzar"_ca;
             repaint();
         };
         fitxa.onCompas = [this] (const std::string& nom)   // 1.99
@@ -3550,6 +3601,7 @@ private:
     std::optional<mibase::lector::DadesCanco> dadesAmbCompas (const mibase::cancons::Fitxa& f)
     {
         auto d = llegeixDadesDe (f.fitxer);
+        if (d) mibase::lector::canviaTempo (*d, f.factorTemps);   // 1.102
         if (d) mibase::lector::posaMetrica (*d, f.compas);
         return d;
     }
@@ -3589,7 +3641,7 @@ private:
         r.presencia = std::move (rc.presencia);   // 1.97
         r.separada = dades->separada;
         r.graellaDeBateria = dades->graellaDeBateria;
-        analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f));
+        analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f), f->factorTemps);
         analitzada (fitxer, r);
         return true;
     }
@@ -3597,7 +3649,7 @@ private:
     /** 1.62: a la cua d'anàlisi, amb el primer temps que hagi mogut en Roger. */
     void cuaAnalisi (const std::string& fitxer)
     {
-        if (const auto* f = bib.busca (fitxer)) analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f));
+        if (const auto* f = bib.busca (fitxer)) analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f), f->factorTemps);
         analitzador.afegeix (fitxer);
     }
 

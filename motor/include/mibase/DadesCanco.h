@@ -66,6 +66,11 @@ namespace mibase::lector
     /** Els compassos de tot plegat, amb l'u mogut «desplacament» temps respecte del que es va trobar (a tota la cançó)
         i els ajustos de l'u de cada part. */
     Reconstruccio reconstrueix (const DadesCanco& d, int desplacament, const std::vector<AjustU>& ajustos = {});
+    /** 1.102: el tempo doblat (factor 2, «x2») o a la meitat (0,5, «/2»; també 4 i 0,25): els temps es refan (a la
+        meitat, un de cada dos; al doble, un de nou entre cada dos) i tot el que s'ha sentit s'hi reparteix. */
+    void canviaTempo (DadesCanco& d, double factor);
+    /** El que s'ha sentit als temps «T», repartit als temps «U». */
+    DadesCanco ambTempsNous (const DadesCanco& d, const std::vector<double>& T, const std::vector<double>& U);
     /** Les dades amb els temps refets segons els ajustos (la fase ja hi inclou «desplacament»). */
     DadesCanco ambAjustos (const DadesCanco& d, int desplacament, const std::vector<AjustU>& ajustos);
 
