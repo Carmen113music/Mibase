@@ -88,59 +88,12 @@ namespace mibase::lector
             }
     }
 
-    DadesCanco ambAjustos (const DadesCanco& d, int desplacament, const std::vector<AjustU>& ajustos)
+    // El que s'ha sentit als temps «T», repartit als temps nous «U» (1.67; 1.102: també per doblar o partir el tempo, i
+    // el mapa de qui toca). «d» ja porta la fase i el compàs que toquen.
+    DadesCanco ambTempsNous (const DadesCanco& dOrig, const std::vector<double>& T, const std::vector<double>& U)
     {
-        DadesCanco r = d;
-        const int N = std::clamp (d.escoltat.tempsPerCompas, 2, 4);   // 1.99: temps per compàs
-        const int fase = ((faseDeCompas (d.escoltat) + desplacament) % N + N) % N;
-        r.escoltat.fase = fase;
-        if (N != 4) r.escoltat.faseN = fase;
-        const auto& T = d.escoltat.temps;
-        if (ajustos.empty() || T.size() < 9) return r;
-        // 1. els temps nous: a cada ajust, el compàs d'abans fa 4 + d temps (repartits en 4)
-        std::vector<double> U = T;
-        auto ordenats = ajustos;
-        std::sort (ordenats.begin(), ordenats.end(), [] (const AjustU& x, const AjustU& y) { return x.segons < y.segons; });
-        for (auto& aj : ordenats)
-        {
-            int dd = ((aj.temps % N) + N) % N;
-            if (dd > N / 2) dd -= N;
-            if (dd == 0) continue;
-            int iT = 0;   // l'u més a prop del moment de l'ajust
-            for (int i = 0; i + 1 < (int) U.size(); ++i)
-                if ((i - fase) % N == 0 && std::abs (U[(size_t) i] - aj.segons) < std::abs (U[(size_t) iT] - aj.segons)) iT = i;
-            if ((iT - fase) % N != 0) continue;
-            const int p = iT - N, q = iT + dd;
-            if (p < 0 || q <= p || q >= (int) U.size()) continue;
-            std::vector<double> nou (U.begin(), U.begin() + p + 1);
-            for (int j = 1; j < N; ++j) nou.push_back (U[(size_t) p] + (U[(size_t) q] - U[(size_t) p]) * j / (double) N);
-            nou.insert (nou.end(), U.begin() + q, U.end());
-            U = std::move (nou);
-        }
-        // 1.88: les àncores (banderetes): els temps es mouen perquè l'u caigui exactament on en Roger l'ha posat
-        {
-            std::vector<std::pair<double, double>> anc;
-            for (auto& aj : ajustos) if (aj.cap >= 0.0) anc.push_back ({ aj.segons, aj.cap - aj.segons });
-            std::sort (anc.begin(), anc.end());
-            if (! anc.empty())
-            {
-                auto desfas = [&] (double t)
-                {
-                    if (t <= anc.front().first) return anc.front().second;
-                    if (t >= anc.back().first) return anc.back().second;
-                    for (size_t k = 0; k + 1 < anc.size(); ++k)
-                        if (t <= anc[k + 1].first)
-                        {
-                            const double f = (t - anc[k].first) / std::max (1e-9, anc[k + 1].first - anc[k].first);
-                            return anc[k].second + f * (anc[k + 1].second - anc[k].second);
-                        }
-                    return anc.back().second;
-                };
-                for (auto& t : U) t = std::max (0.0, t + desfas (t));
-                for (size_t k = 1; k < U.size(); ++k) U[k] = std::max (U[k], U[k - 1] + 1e-3);
-            }
-        }
-        if (U == T) return r;
+        const DadesCanco& d = dOrig;
+        DadesCanco r = dOrig;
         // 2. el que s'ha sentit, repartit als temps nous (per la part de cada temps vell que cau a cada temps nou)
         const size_t nV = T.size() - 1, nN = U.size() - 1;
         auto vellDe = [&] (double t)   // el temps vell que conté «t»
@@ -215,8 +168,111 @@ namespace mibase::lector
             for (size_t s2 = 0; s2 < nN * 4; ++s2)
                 if (const size_t v = setzenaVella (s2); v < d.bateria16.size()) r.bateria16[s2] = d.bateria16[v];
         }
+        // 1.102: el mapa de qui toca (per setzenes) i quins temps s'han separat de debò
+        for (int ff = 0; ff < numFontsPresencia; ++ff)
+        {
+            const auto& v = d.font16[(size_t) ff];
+            if (v.empty()) continue;
+            auto& n = r.font16[(size_t) ff];
+            n.assign (nN * 4, 0);
+            for (size_t s2 = 0; s2 < nN * 4; ++s2) if (const size_t q = setzenaVella (s2); q < v.size()) n[s2] = v[q];
+        }
+        if (! d.fontValid.empty())
+        {
+            r.fontValid.assign (nN, 1);
+            for (size_t i = 0; i < nN; ++i)
+                for (size_t j = vellDe (U[i]); j < nV && T[j] < U[i + 1]; ++j)
+                    if (std::min (U[i + 1], T[j + 1]) - std::max (U[i], T[j]) > 0.05 * (T[j + 1] - T[j]) && (j >= d.fontValid.size() || ! d.fontValid[j])) r.fontValid[i] = 0;
+        }
         r.escoltat.temps = U;
         return r;
+    }
+
+    void canviaTempo (DadesCanco& d, double factor)
+    {
+        // 1.102: «/2» agafa un temps de cada dos (els que cauen a l'u); «x2» posa un temps nou entre cada dos
+        for (int volta = 0; volta < 4 && (factor > 1.5 || factor < 0.75); ++volta)
+        {
+            auto& e = d.escoltat;
+            const auto& T = e.temps;
+            if (T.size() < 9) return;
+            std::vector<double> U;
+            if (factor < 0.75)
+            {
+                for (size_t i = (size_t) (((e.fase % 2) + 2) % 2); i < T.size(); i += 2) U.push_back (T[i]);
+                if (U.back() < T.back() - 1e-9) U.push_back (T.back());
+                factor *= 2.0;
+            }
+            else
+            {
+                for (size_t i = 0; i + 1 < T.size(); ++i) { U.push_back (T[i]); U.push_back (0.5 * (T[i] + T[i + 1])); }
+                U.push_back (T.back());
+                factor /= 2.0;
+            }
+            const bool meitat = U.size() < T.size();
+            auto r = ambTempsNous (d, T, U);
+            r.escoltat.bpm = e.bpm * (meitat ? 0.5 : 2.0);
+            r.escoltat.bpmAlternatiu = e.bpmAlternatiu * (meitat ? 0.5 : 2.0);
+            r.escoltat.fase = faseDelsAcords (r.escoltat);
+            r.escoltat.faseN = -1;
+            d = std::move (r);
+        }
+    }
+
+    DadesCanco ambAjustos (const DadesCanco& d, int desplacament, const std::vector<AjustU>& ajustos)
+    {
+        DadesCanco r = d;
+        const int N = std::clamp (d.escoltat.tempsPerCompas, 2, 4);   // 1.99: temps per compàs
+        const int fase = ((faseDeCompas (d.escoltat) + desplacament) % N + N) % N;
+        r.escoltat.fase = fase;
+        if (N != 4) r.escoltat.faseN = fase;
+        const auto& T = d.escoltat.temps;
+        if (ajustos.empty() || T.size() < 9) return r;
+        // 1. els temps nous: a cada ajust, el compàs d'abans fa 4 + d temps (repartits en 4)
+        std::vector<double> U = T;
+        auto ordenats = ajustos;
+        std::sort (ordenats.begin(), ordenats.end(), [] (const AjustU& x, const AjustU& y) { return x.segons < y.segons; });
+        for (auto& aj : ordenats)
+        {
+            int dd = ((aj.temps % N) + N) % N;
+            if (dd > N / 2) dd -= N;
+            if (dd == 0) continue;
+            int iT = 0;   // l'u més a prop del moment de l'ajust
+            for (int i = 0; i + 1 < (int) U.size(); ++i)
+                if ((i - fase) % N == 0 && std::abs (U[(size_t) i] - aj.segons) < std::abs (U[(size_t) iT] - aj.segons)) iT = i;
+            if ((iT - fase) % N != 0) continue;
+            const int p = iT - N, q = iT + dd;
+            if (p < 0 || q <= p || q >= (int) U.size()) continue;
+            std::vector<double> nou (U.begin(), U.begin() + p + 1);
+            for (int j = 1; j < N; ++j) nou.push_back (U[(size_t) p] + (U[(size_t) q] - U[(size_t) p]) * j / (double) N);
+            nou.insert (nou.end(), U.begin() + q, U.end());
+            U = std::move (nou);
+        }
+        // 1.88: les àncores (banderetes): els temps es mouen perquè l'u caigui exactament on en Roger l'ha posat
+        {
+            std::vector<std::pair<double, double>> anc;
+            for (auto& aj : ajustos) if (aj.cap >= 0.0) anc.push_back ({ aj.segons, aj.cap - aj.segons });
+            std::sort (anc.begin(), anc.end());
+            if (! anc.empty())
+            {
+                auto desfas = [&] (double t)
+                {
+                    if (t <= anc.front().first) return anc.front().second;
+                    if (t >= anc.back().first) return anc.back().second;
+                    for (size_t k = 0; k + 1 < anc.size(); ++k)
+                        if (t <= anc[k + 1].first)
+                        {
+                            const double f = (t - anc[k].first) / std::max (1e-9, anc[k + 1].first - anc[k].first);
+                            return anc[k].second + f * (anc[k + 1].second - anc[k].second);
+                        }
+                    return anc.back().second;
+                };
+                for (auto& t : U) t = std::max (0.0, t + desfas (t));
+                for (size_t k = 1; k < U.size(); ++k) U[k] = std::max (U[k], U[k - 1] + 1e-3);
+            }
+        }
+        if (U == T) return r;
+        return ambTempsNous (r, T, U);
     }
 
     Reconstruccio reconstrueix (const DadesCanco& dOriginal, int desplacament, const std::vector<AjustU>& ajustos)

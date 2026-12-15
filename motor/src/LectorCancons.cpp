@@ -1227,6 +1227,8 @@ namespace mibase::lector
     }
 
     // ---- 1.99: el compàs ----------------------------------------------------------------------------------------------
+    int faseDelsAcords (const Escoltat& e) { return faseDe (e, 4); }
+
     int faseDeCompas (const Escoltat& e)
     {
         const int N = std::clamp (e.tempsPerCompas, 2, 4);
