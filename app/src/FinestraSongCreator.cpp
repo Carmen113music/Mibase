@@ -570,6 +570,7 @@ namespace
             {
                 const auto bx = recolloca ("bass.f32");
                 auto baix = mibase::lector::transcriuBaix (bx.data(), bx.size(), fsS, a);
+                dd.baixNotes = mibase::lector::notesBaix (bx.data(), bx.size(), fsS, a);   // 1.100: en segons (setzenes i tresets)
                 mibase::lector::ompleDesDelOrigen (baix, origen, mibase::lector::CompasBaix {});
                 mibase::lector::compassosASetzenes (baix, t0, nT, dd.baixNota, dd.baixAtac, a.tempsPerCompas);
                 dd.baixValid.assign (dd.baixNota.size(), 0);
@@ -587,9 +588,13 @@ namespace
                 for (int ff = 0; ff < mibase::lector::numFontsPresencia; ++ff)
                 {
                     dd.font16[(size_t) ff].clear();
+                    dd.copsFont[(size_t) ff].clear();
                     if (! dir.getChildFile (fitxers[ff]).existsAsFile()) continue;
                     const auto x = recolloca (fitxers[ff]);
                     dd.font16[(size_t) ff] = mibase::lector::nivellPerSetzenes (x.data(), x.size(), fsS, a.temps);
+                    // 1.100: els cops de la guitarra, el piano i la resta, en segons (per als ritmes en tresets o de 3 temps)
+                    if (ff == mibase::lector::PGuitarra || ff == mibase::lector::PPiano || ff == mibase::lector::PResta)
+                        dd.copsFont[(size_t) ff] = mibase::lector::copsInstrument (x.data(), x.size(), fsS);
                 }
                 dd.fontValid.assign (nT, 0);
                 for (size_t i = 0; i < nT; ++i) dd.fontValid[i] = separatDeDebo (i) ? 1 : 0;

@@ -5,6 +5,63 @@
 
 namespace mibase::lector
 {
+    std::vector<std::pair<double, float>> copsInstrument (const float* x, size_t n, double fs)
+    {
+        std::vector<std::pair<double, float>> r;
+        if (x == nullptr || n == 0 || fs <= 0.0) return r;
+        // la mateixa «novetat» que acompPerSetzenes (finestres de 128 mostres, sense greus i amb els aguts reforçats)
+        const int salt = 128;
+        const size_t nf = n / (size_t) salt;
+        std::vector<float> rms (nf, 0.0f), nov (nf, 0.0f);
+        constexpr double pi = 3.14159265358979323846;
+        const double a1 = std::exp (-2.0 * pi * 120.0 / fs), a2 = std::exp (-2.0 * pi * 1500.0 / fs);
+        double lp1 = 0.0, lp2 = 0.0, antL = 0.0, antH = 0.0;
+        for (size_t f = 0; f < nf; ++f)
+        {
+            double eL = 0.0, eH = 0.0;
+            for (int i = 0; i < salt; ++i)
+            {
+                const double v = x[f * (size_t) salt + (size_t) i];
+                lp1 = a1 * lp1 + (1.0 - a1) * v;
+                lp2 = a2 * lp2 + (1.0 - a2) * v;
+                eL += (v - lp1) * (v - lp1);
+                eH += (v - lp2) * (v - lp2);
+            }
+            eL /= salt; eH /= salt;
+            rms[f] = (float) std::sqrt (eL);
+            const double lL = std::log (eL + 1e-9), lH = std::log (eH + 1e-9);
+            nov[f] = (float) (std::max (0.0, lL - antL) * std::sqrt (eL) + 1.5 * std::max (0.0, lH - antH) * std::sqrt (eH));
+            antL = lL; antH = lH;
+        }
+        auto p95 = [] (std::vector<float> v)
+        {
+            v.erase (std::remove_if (v.begin(), v.end(), [] (float q) { return q <= 0.0f; }), v.end());
+            if (v.empty()) return 0.0f;
+            const size_t k = (size_t) (0.95 * (double) (v.size() - 1));
+            std::nth_element (v.begin(), v.begin() + (long) k, v.end());
+            return v[k];
+        };
+        // un cop: el màxim de la novetat en ±30 ms, prou fort i amb so (no en silenci)
+        const float ref = p95 (nov), refR = p95 (rms);
+        if (ref <= 0.0f) return r;
+        const long long ample = std::max (1LL, (long long) std::lround (0.030 * fs / salt));
+        double darrer = -1.0;
+        for (long long f = 0; f < (long long) nf; ++f)
+        {
+            const float v = nov[(size_t) f];
+            if (v < 0.25f * ref || rms[(size_t) std::min ((long long) nf - 1, f + 2)] < 0.05f * refR) continue;
+            bool maxim = true;
+            for (long long g = std::max (0LL, f - ample); g <= std::min ((long long) nf - 1, f + ample) && maxim; ++g)
+                if (nov[(size_t) g] > v || (nov[(size_t) g] == v && g < f)) maxim = false;
+            if (! maxim) continue;
+            const double t = (double) f * salt / fs;
+            if (t - darrer < 0.05) continue;
+            r.push_back ({ t, std::min (2.0f, v / ref) });
+            darrer = t;
+        }
+        return r;
+    }
+
     void acompPerSetzenes (const float* x, size_t n, double fs, const std::vector<double>& temps,
                            std::vector<uint8_t>& atac, std::vector<uint8_t>& nivell)
     {

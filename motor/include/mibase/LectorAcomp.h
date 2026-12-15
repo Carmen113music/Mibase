@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 /** 1.92: el que s'aprèn de la pista «altres instruments» del separador (guitarres, sintes i teclats junts).
@@ -16,6 +17,10 @@ namespace mibase::lector
 {
     /** Per setzenes (4 per temps, des del primer temps de «temps»): la força del cop que comença a cada setzena i el nivell
         de so (0..255; 200 = el que és fort en aquella cançó). */
+    /** 1.100: els cops (atacs) d'un instrument separat, en segons, amb la força (1 = el que hi és fort): per tornar a fer
+        els ritmes amb qualsevol graella (setzenes o tresets) sense tornar a analitzar. */
+    std::vector<std::pair<double, float>> copsInstrument (const float* x, size_t n, double fs);
+
     void acompPerSetzenes (const float* x, size_t n, double fs, const std::vector<double>& temps,
                            std::vector<uint8_t>& atac, std::vector<uint8_t>& nivell);
 

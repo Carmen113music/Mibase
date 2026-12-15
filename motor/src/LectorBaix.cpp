@@ -232,6 +232,92 @@ namespace mibase::lector
         return r;
     }
 
+    std::vector<NotaBaix> notesBaix (const float* x, size_t n, double fs, const Analisi& a)
+    {
+        std::vector<NotaBaix> r;
+        if (x == nullptr || n == 0 || ! a.correcte || a.temps.size() < 8) return r;
+        double fsN = fs;
+        const auto y = aBaix (x, n, fs, fsN);
+        const int w = std::max (64, (int) std::lround (0.075 * fsN));
+        const int hop = std::max (1, (int) std::lround (0.005 * fsN));
+        const int numT = (int) (y.size() / (size_t) hop) + 1;
+        std::vector<float> niv ((size_t) numT);
+        float mx = -200.0f;
+        for (int f = 0; f < numT; ++f)
+        {
+            double s = 0.0;
+            const int i0 = f * hop, i1 = std::min ((int) y.size(), i0 + (int) (0.02 * fsN));
+            for (int i = i0; i < i1; ++i) s += (double) y[(size_t) i] * y[(size_t) i];
+            niv[(size_t) f] = (float) (10.0 * std::log10 (s / std::max (1, i1 - i0) + 1e-14));
+            mx = std::max (mx, niv[(size_t) f]);
+        }
+        const float silenci = mx - 30.0f;
+        auto nivA = [&] (double t) { const int f = (int) std::lround (t * fsN / hop); return f >= 0 && f < numT ? niv[(size_t) f] : -200.0f; };
+        auto notaA = [&] (double tn)
+        {
+            const long long i0 = (long long) std::lround (tn * fsN);
+            if (nivA (tn + 0.01) <= silenci || i0 < 0 || (size_t) (i0 + w) >= y.size()) return -1;
+            const double f0 = yin (&y[(size_t) i0], w, fsN, 35.0, 400.0);
+            if (f0 <= 0.0) return -1;
+            const int m = (int) std::lround (69.0 + 12.0 * std::log2 (f0 / 440.0) - a.afinacio);
+            return m >= 23 && m <= 67 ? m : -1;
+        };
+        auto puja = [&] (double t)
+        {
+            float abans = 200.0f;
+            for (double d = 0.01; d <= 0.04; d += 0.005) abans = std::min (abans, nivA (t - d));
+            float ara = -200.0f;
+            for (double d = -0.01; d <= 0.025; d += 0.005) ara = std::max (ara, nivA (t + d));
+            return ara - abans > 4.0f;
+        };
+        // cada temps, en 12 trossos (setzenes = cada 3, tresets de corxera = cada 4). Primer, la nota i si el so puja
+        constexpr int parts = 12;
+        std::vector<double> tt;
+        std::vector<int> nt;
+        std::vector<uint8_t> pj;
+        for (size_t i = 0; i + 1 < a.temps.size(); ++i)
+        {
+            const double t0 = a.temps[i], t1 = a.temps[i + 1], pas = (t1 - t0) / parts;
+            for (int s = 0; s < parts; ++s)
+            {
+                const double t = t0 + pas * s;
+                tt.push_back (t);
+                nt.push_back (notaA (t + std::min (0.02, (t1 - t0) / 4.0 * 0.3)));
+                pj.push_back (puja (t) ? 1 : 0);
+            }
+        }
+        // la finestra de la nota mira endavant: si la nota canvia just abans d'un cop, el canvi és al cop
+        for (size_t k = 1; k < nt.size(); ++k)
+            if (nt[k] != nt[k - 1] && ! pj[k])
+                for (size_t q = k + 1; q < nt.size() && q <= k + 2 && tt[q] - tt[k] <= 0.09; ++q)
+                    if (pj[q]) { nt[k] = nt[k - 1]; break; }
+        NotaBaix ara;
+        bool sona = false;
+        int anterior = -1;
+        double darrerAtac = -1.0;
+        for (size_t k = 0; k < nt.size(); ++k)
+        {
+            const double t = tt[k];
+            const int nota = nt[k];
+            const bool atac = nota >= 0 && (pj[k] || nota != anterior) && t - darrerAtac > 0.06;
+            if (sona && (nota < 0 || atac || nota != ara.midi))
+            {
+                ara.fi = t;
+                if (ara.fi - ara.ini >= 0.05) r.push_back (ara);
+                sona = false;
+            }
+            if (! sona && nota >= 0 && (atac || nota != anterior))
+            {
+                ara = NotaBaix { t, t, nota };
+                sona = true;
+                darrerAtac = t;
+            }
+            anterior = nota;
+        }
+        if (sona) { ara.fi = a.temps.back(); if (ara.fi - ara.ini >= 0.05) r.push_back (ara); }
+        return r;
+    }
+
     std::vector<int> baixPerMig (const std::vector<CompasBaix>& b, int tempsPerCompas)
     {
         std::vector<int> r (b.size() * 2, -1);

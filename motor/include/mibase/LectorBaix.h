@@ -52,6 +52,11 @@ namespace mibase::lector
     std::vector<CompasBaix> transcriuBaix (const float* baix, size_t n, double fs, const Analisi& a);
     /** La nota del baix (classe de to) que més sona a cada mig compàs, o -1 (per a milloraAmbBaix). */
     std::vector<int> baixPerMig (const std::vector<CompasBaix>& b, int tempsPerCompas = 4);
+
+    /** 1.100: les notes del baix com a esdeveniments (segons), mirant cada dotzè de temps: així hi caben tant les
+        setzenes com els tresets (6/8, 12/8, shuffle) i es poden tornar a posar a qualsevol graella sense tornar a analitzar. */
+    struct NotaBaix { double ini = 0.0, fi = 0.0; int midi = 40; };
+    std::vector<NotaBaix> notesBaix (const float* baix, size_t n, double fs, const Analisi& a);
     /** El patró del baix d'una part [ini, fi), per corxeres i respecte de l'acord: «R - R - 5 - R 8» (un compàs) o
         dos compassos separats per «|». Buit si no hi ha baix. */
     std::string patroBaix (const std::vector<CompasBaix>& b, const Analisi& a, int ini, int fi);

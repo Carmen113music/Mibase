@@ -35,6 +35,11 @@ namespace mibase::lector
         // 1.97: el nivell de cada instrument separat, per setzenes (buit = no n'hi ha), i quins temps s'han separat de debò
         std::array<std::vector<uint8_t>, numFontsPresencia> font16;
         std::vector<uint8_t> fontValid;
+        // 1.100: el baix com a notes i els cops de la guitarra, el piano i la resta, en segons: no depenen de la graella,
+        // així que amb aquestes dades es poden fer ritmes en tresets (6/8, 12/8) o de 3 temps sense tornar a analitzar
+        std::vector<NotaBaix> baixNotes;
+        std::array<std::vector<std::pair<double, float>>, numFontsPresencia> copsFont;
+        bool teEsdeveniments() const;
     };
 
     struct Reconstruccio

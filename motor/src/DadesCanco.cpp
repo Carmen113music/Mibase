@@ -57,6 +57,8 @@ namespace mibase::lector
         for (auto& c : d.acomp) for (auto& x : c) x = arrodoneix16 (x);
         for (auto& c : d.cops) for (auto& p : c) { p.first = (double) (float) p.first; p.second = arrodoneix16 (p.second); }
         for (auto& nv : d.veu) { nv.ini = (double) (float) nv.ini; nv.fi = (double) (float) nv.fi; }
+        for (auto& nb : d.baixNotes) { nb.ini = (double) (float) nb.ini; nb.fi = (double) (float) nb.fi; }   // 1.100
+        for (auto& c : d.copsFont) for (auto& p : c) { p.first = (double) (float) p.first; p.second = arrodoneix16 (p.second); }
     }
 
     void compassosASetzenes (const std::vector<CompasBaix>& c, int t0, size_t numTemps, std::vector<int8_t>& nota, std::vector<uint8_t>& atac,
@@ -332,6 +334,14 @@ namespace mibase::lector
             for (auto x : d.fontValid) w.v (x);
             for (auto& f : d.font16) { w.n (f.size()); for (auto x : f) w.v (x); }
         }
+        // 1.100: les notes del baix i els cops dels instruments, en segons (al final: els fitxers d'abans no ho tenen)
+        if (d.teEsdeveniments())
+        {
+            w.s += "ESDV";
+            w.n (d.baixNotes.size());
+            for (auto& nb : d.baixNotes) { w.v ((float) nb.ini); w.v ((float) nb.fi); w.v ((int8_t) nb.midi); }
+            for (auto& c : d.copsFont) { w.n (c.size()); for (auto& [t, f] : c) { w.v ((float) t); w.v (a16 (f)); } }
+        }
         return w.s;
     }
 
@@ -389,6 +399,28 @@ namespace mibase::lector
             if (! l.bo) return std::nullopt;
             d.fontValid = std::move (v); d.font16 = std::move (f);
         }
+        if (l.p + 4 <= bytes.size() && bytes.compare (l.p, 4, "ESDV") == 0)   // 1.100
+        {
+            l.p += 4;
+            std::vector<NotaBaix> nb (l.n());
+            for (auto& x : nb) { x.ini = (double) l.v<float>(); x.fi = (double) l.v<float>(); x.midi = l.v<int8_t>(); if (! l.bo) break; }
+            std::array<std::vector<std::pair<double, float>>, numFontsPresencia> cf;
+            for (auto& c : cf)
+            {
+                if (! l.bo) break;
+                c.resize (l.n());
+                for (auto& [t, f] : c) { t = (double) l.v<float>(); f = de16 (l.v<uint16_t>()); if (! l.bo) break; }
+            }
+            if (! l.bo) return std::nullopt;
+            d.baixNotes = std::move (nb); d.copsFont = std::move (cf);
+        }
         return d;
+    }
+
+    bool DadesCanco::teEsdeveniments() const
+    {
+        if (! baixNotes.empty()) return true;
+        for (auto& c : copsFont) if (! c.empty()) return true;
+        return false;
     }
 }
