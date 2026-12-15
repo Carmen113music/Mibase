@@ -2631,6 +2631,10 @@ private:
         m.addSubMenu ("Exporta un estil..."_ca, e, ! bib.estils.empty());
         m.addItem (11, "Exporta tota la biblioteca..."_ca);
         m.addSeparator();
+        m.addSectionHeader ("Els teus ordinadors (casa, feina, portàtil)"_ca);   // 1.101
+        m.addItem (20, "Exporta per a un altre ordinador meu..."_ca);
+        m.addItem (21, "Ajunta la biblioteca d'un altre ordinador meu..."_ca);
+        m.addSeparator();
         m.addSectionHeader ("Internet"_ca);
         m.addItem (12, "Equivalències d'etiquetes (energetic = canyera...)"_ca);
         m.addItem (13, fitxerClauLastfm().loadFileAsString().trim().isEmpty() ? "Clau de Last.fm (opcional)..."_ca : "Clau de Last.fm (posada)..."_ca);
@@ -2648,6 +2652,8 @@ private:
             else if (r == 4) recuperaParts();
             else if (r == 10) importaBiblioteca();
             else if (r == 11) exporta (bib, "Mibase biblioteca.json");
+            else if (r == 20) exportaPerOrdinador();   // 1.101
+            else if (r == 21) ajuntaDOrdinador();
             else if (r == 12)
             {
                 fitxerTaulaInternet().startAsProcess();
@@ -2721,6 +2727,108 @@ private:
             missatge = f.replaceWithText (S (text), false, false, "\n") ? "Exportades "_ca + juce::String (n) + " cançons a "_ca + f.getFullPathName()
                                                                          : "No s'ha pogut desar a "_ca + f.getFullPathName();
             repaint();
+        });
+    }
+
+    // ---- 1.101: la biblioteca d'en Roger en més d'un ordinador -----------------------------------------------------------
+    // Un .zip amb la biblioteca (només les cançons teves) i les dades de cada cançó (el que s'ha sentit), per ajuntar-ho a
+    // l'altre ordinador sense tornar a analitzar.
+    void exportaPerOrdinador()
+    {
+        const auto nom = "Mibase per a un altre ordinador " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d") + ".zip";
+        tria = std::make_unique<juce::FileChooser> ("On el vols desar? (un pendrive, Google Drive, OneDrive...)"_ca,
+                                                    juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile (nom), "*.zip");
+        tria->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                           [this, sp = juce::Component::SafePointer<Contingut> (this)] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr) return;
+            auto f = fc.getResult();
+            if (f == juce::File()) return;
+            if (! f.hasFileExtension ("zip")) f = f.withFileExtension ("zip");
+            Biblioteca meva = bib;
+            meva.cancons.erase (std::remove_if (meva.cancons.begin(), meva.cancons.end(), [] (const mibase::cancons::Fitxa& x) { return ! x.origen.empty(); }),
+                                meva.cancons.end());
+            const auto text = mibase::cancons::desa (meva);
+            juce::ZipFile::Builder zb;
+            zb.addEntry (new juce::MemoryInputStream (text.data(), text.size(), true), 9, "biblioteca.json", juce::Time::getCurrentTime());
+            int ambDades = 0;
+            for (auto& c : meva.cancons)
+                if (const auto d = fitxerDades (c.fitxer); d.existsAsFile()) { zb.addFile (d, 0, "dades/" + d.getFileName()); ++ambDades; }
+            const auto tmp = f.getSiblingFile (f.getFileNameWithoutExtension() + " (s'esta desant).tmp");
+            bool be = false;
+            {
+                tmp.deleteFile();
+                juce::FileOutputStream out (tmp);
+                be = out.openedOk() && zb.writeToStream (out, nullptr);
+                out.flush();
+                be = be && out.getStatus().wasOk();
+            }
+            be = be && tmp.moveFileTo (f);
+            if (! be) tmp.deleteFile();
+            missatge = be ? "Desat: "_ca + juce::String ((int) meva.cancons.size()) + " cançons (" + juce::String (ambDades) + " amb les dades). A l'altre ordinador: Biblioteca > Ajunta la biblioteca d'un altre ordinador meu."
+                          : "No s'ha pogut desar a "_ca + f.getFullPathName();
+            repaint();
+        });
+    }
+
+    void ajuntaDOrdinador()
+    {
+        tria = std::make_unique<juce::FileChooser> ("Tria el fitxer que has exportat a l'altre ordinador"_ca, juce::File::getSpecialLocation (juce::File::userDesktopDirectory), "*.zip");
+        tria->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                           [this, sp = juce::Component::SafePointer<Contingut> (this)] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr) return;
+            const auto fz = fc.getResult();
+            if (! fz.existsAsFile()) return;
+            auto zip = std::make_shared<juce::ZipFile> (fz);
+            const int ij = zip->getIndexOfFileName ("biblioteca.json");
+            std::optional<Biblioteca> altra;
+            if (ij >= 0)
+                if (std::unique_ptr<juce::InputStream> in (zip->createStreamForEntry (ij)); in != nullptr)
+                    altra = mibase::cancons::llegeix (U (in->readEntireStreamAsString()));
+            if (! altra) { missatge = "Aquest fitxer no és una biblioteca exportada des d'un altre ordinador (Biblioteca > Exporta per a un altre ordinador meu)"_ca; repaint(); return; }
+            auto nova = std::make_shared<Biblioteca> (bib);
+            const auto res = std::make_shared<mibase::cancons::ResultatAjunta> (
+                mibase::cancons::ajunta (*nova, *altra, [] (const std::string& c) { return juce::File::isAbsolutePath (S (c)) && juce::File (S (c)).existsAsFile(); }));
+            juce::String text = "Cançons que ja tenies: "_ca + juce::String (res->iguals) + " (es queden les d'aquí)\n"
+                + "Cançons que són a tots dos llocs i es queden les de l'altre ordinador (tenen més correccions o són més noves): "_ca + juce::String (res->dAlla) + "\n"
+                + "Cançons noves: "_ca + juce::String (res->afegides) + "\n";
+            if (res->ambCorreccions > 0) text += "Cançons a les quals s'afegeixen correccions de l'altre ordinador: "_ca + juce::String (res->ambCorreccions) + "\n";
+            if (res->noTrobades > 0) text += "Cançons que no es troben en aquest ordinador (no s'afegeixen): "_ca + juce::String (res->noTrobades) + "\n";
+            text += "\nLa biblioteca d'ara es guarda com a «biblioteca (abans d'ajuntar).json»."_ca;
+            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Ajunta la biblioteca"_ca, text, "Ajunta-les", "Cancel·la"_ca, this,
+                juce::ModalCallbackFunction::create ([this, sp, nova, res, zip] (int r)
+                {
+                    if (sp == nullptr || r != 1) return;
+                    fitxerBiblioteca().copyFileTo (fitxerBiblioteca().getSiblingFile ("biblioteca (abans d'ajuntar).json"));
+                    int copiades = 0;
+                    for (auto& [alla, aqui] : res->dadesACopiar)
+                    {
+                        const auto nomZip = "dades/" + juce::String::toHexString (juce::String (S (alla)).hashCode64()) + ".mbd";
+                        const int i = zip->getIndexOfFileName (nomZip);
+                        if (i < 0) continue;
+                        std::unique_ptr<juce::InputStream> in (zip->createStreamForEntry (i));
+                        if (in == nullptr) continue;
+                        juce::MemoryBlock mb;
+                        in->readIntoMemoryBlock (mb);
+                        const auto desti = fitxerDades (aqui);
+                        desti.getParentDirectory().createDirectory();
+                        if (desti.replaceWithData (mb.getData(), mb.getSize())) ++copiades;
+                    }
+                    for (auto& [alla, aqui] : res->dadesACopiar)   // la mida i la data, les del fitxer d'aquest ordinador
+                        if (auto* f = nova->busca (aqui))
+                        {
+                            const juce::File fl (S (aqui));
+                            f->mida = fl.getSize();
+                            f->data = fl.getLastModificationTime().toMilliseconds();
+                        }
+                    bib = std::move (*nova);
+                    desa();
+                    refresca();
+                    missatge = "Biblioteca ajuntada: "_ca + juce::String (res->afegides) + " cançons noves, " + juce::String (res->dAlla)
+                             + " de l'altre ordinador, " + juce::String (res->iguals) + " ja hi eren (" + juce::String (copiades) + " amb les dades copiades)";
+                    repaint();
+                }));
         });
     }
 
@@ -3248,6 +3356,7 @@ private:
         }
         if (r.avisSeparacio.isNotEmpty()) missatge = "«"_ca + S (f->meta.titol) + "»: "_ca + r.avisSeparacio;
         const juce::File fl (S (fitxer));
+        f->analitzadaEl = juce::Time::currentTimeMillis();   // 1.101: per saber quina és la més nova si s'ajunten dues biblioteques
         f->mida = fl.getSize();
         f->data = fl.getLastModificationTime().toMilliseconds();
         // les etiquetes que proposa el Lector no s'hi posen soles: es mostren al menú «Afegeix»

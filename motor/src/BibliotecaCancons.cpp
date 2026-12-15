@@ -438,6 +438,151 @@ namespace mibase::cancons
         return n;
     }
 
+    // ---- 1.101: ajuntar la biblioteca d'un altre ordinador ------------------------------------------------------------
+    namespace
+    {
+        std::string normal (const std::string& t)   // minúscules, només lletres i xifres (els accents UTF-8 es queden)
+        {
+            std::string r;
+            for (unsigned char c : t)
+                if (c >= 0x80 || std::isalnum (c)) r += (char) std::tolower (c);
+            return r;
+        }
+        std::string nomFitxer (const std::string& cami)
+        {
+            const auto p = cami.find_last_of ("/\\");
+            auto n = p == std::string::npos ? cami : cami.substr (p + 1);
+            if (const auto q = n.find_last_of ('.'); q != std::string::npos && q > 0) n = n.substr (0, q);
+            return n;
+        }
+        std::string clau (const Fitxa& f)
+        {
+            const auto t = normal (f.meta.titol);
+            return t.empty() ? "f:" + normal (nomFitxer (f.fitxer)) : normal (f.meta.grup) + "|" + t;
+        }
+        int puntsCorreccions (const Fitxa& f)
+        {
+            return (f.seccionsCorregides ? 4 : 0) + (f.acordsCorregits ? 2 : 0) + (f.bpmCorregit ? 1 : 0) + (f.tonCorregida ? 1 : 0)
+                 + (f.compasCorregit ? 1 : 0) + (f.revisada ? 1 : 0) + (f.desplacamentCompas != 0 ? 1 : 0)
+                 + (! f.ajustosU.empty() || ! f.ancoresU.empty() ? 1 : 0);
+        }
+        std::vector<std::string> trossos (const std::string& cami)
+        {
+            std::vector<std::string> r;
+            std::string ara;
+            for (char c : cami) { if (c == '/' || c == '\\') { r.push_back (ara); ara.clear(); } else ara += c; }
+            r.push_back (ara);
+            return r;
+        }
+        // el canvi de carpeta entre dos camins de la mateixa cançó: (inici a l'altre, inici aquí)
+        std::pair<std::string, std::string> canviDeCarpeta (const std::string& alla, const std::string& aqui)
+        {
+            const auto a = trossos (alla), b = trossos (aqui);
+            size_t k = 0;
+            while (k < a.size() && k < b.size() && normal (a[a.size() - 1 - k]) == normal (b[b.size() - 1 - k]) && ! a[a.size() - 1 - k].empty()) ++k;
+            if (k == 0) return {};
+            size_t llargA = 0, llargB = 0;   // quants caràcters fa la part de davant (amb la barra)
+            for (size_t i = 0; i + k < a.size(); ++i) llargA += a[i].size() + 1;
+            for (size_t i = 0; i + k < b.size(); ++i) llargB += b[i].size() + 1;
+            return { alla.substr (0, llargA), aqui.substr (0, llargB) };
+        }
+    }
+
+    ResultatAjunta ajunta (Biblioteca& local, const Biblioteca& remota, const std::function<bool (const std::string&)>& existeix)
+    {
+        ResultatAjunta r;
+        std::map<std::string, std::vector<size_t>> perClau;
+        for (size_t i = 0; i < local.cancons.size(); ++i)
+            if (local.cancons[i].origen.empty()) perClau[clau (local.cancons[i])].push_back (i);
+        auto trobaAqui = [&] (const Fitxa& f) -> Fitxa*
+        {
+            if (auto* x = local.busca (f.fitxer); x != nullptr && x->origen.empty()) return x;   // el mateix camí
+            auto it = perClau.find (clau (f));
+            if (it == perClau.end()) return nullptr;
+            Fitxa* millor = nullptr;
+            double dif = 1e9;
+            for (size_t i : it->second)
+            {
+                auto& c = local.cancons[i];
+                const double d = c.durada > 0.0 && f.durada > 0.0 ? std::abs (c.durada - f.durada) : 0.5;
+                if (d < 2.0 && d < dif) { dif = d; millor = &c; }
+            }
+            return millor;
+        };
+        std::map<std::pair<std::string, std::string>, int> canvis;
+        std::vector<const Fitxa*> noves;
+        for (auto& f : remota.cancons)
+        {
+            if (! f.origen.empty() || ! f.analitzada) continue;   // les importades d'altres i les que no s'han analitzat, no
+            Fitxa* aqui = trobaAqui (f);
+            if (aqui == nullptr) { noves.push_back (&f); continue; }
+            if (auto c = canviDeCarpeta (f.fitxer, aqui->fitxer); ! c.first.empty() || ! c.second.empty()) ++canvis[c];
+            // quina es queda: més correccions; si no, l'anàlisi més nova; si no, la d'aquí
+            const int pa = puntsCorreccions (*aqui), pr = puntsCorreccions (f);
+            const bool remotaGuanya = aqui->analitzada ? (pr > pa || (pr == pa && f.analitzadaEl > aqui->analitzadaEl)) : true;
+            Fitxa guanya = remotaGuanya ? f : *aqui;
+            const Fitxa& perd = remotaGuanya ? *aqui : f;
+            if (remotaGuanya)
+            {
+                guanya.fitxer = aqui->fitxer; guanya.mida = aqui->mida; guanya.data = aqui->data; guanya.meta = aqui->meta;
+                r.dadesACopiar.push_back ({ f.fitxer, aqui->fitxer });
+                ++r.dAlla;
+            }
+            else ++r.iguals;
+            for (auto& e : perd.estils) if (std::find (guanya.estils.begin(), guanya.estils.end(), e) == guanya.estils.end()) guanya.estils.push_back (e);
+            for (auto& e : perd.etiquetes) if (std::find (guanya.etiquetes.begin(), guanya.etiquetes.end(), e) == guanya.etiquetes.end()) guanya.etiquetes.push_back (e);
+            guanya.revisada = guanya.revisada || perd.revisada;
+            guanya.referencia = guanya.referencia || perd.referencia;
+            if (perd.analitzada)
+            {
+                // les correccions de l'altra que aquesta no té (les parts, reubicades pel temps)
+                Biblioteca bg, bp;
+                bg.cancons.push_back (guanya);
+                bp.cancons.push_back (perd);
+                bp.cancons[0].fitxer = guanya.fitxer;
+                bp.cancons[0].origen.clear();
+                if (recuperaCorreccions (bg, bp) > 0) ++r.ambCorreccions;
+                guanya = std::move (bg.cancons[0]);
+            }
+            *aqui = std::move (guanya);
+        }
+        // les noves: amb el canvi de carpeta més habitual (o el mateix camí, si hi és)
+        std::pair<std::string, std::string> canvi;
+        int vegades = 0;
+        for (auto& [c, n] : canvis) if (n > vegades) { vegades = n; canvi = c; }
+        for (auto* f : noves)
+        {
+            std::string cami;
+            if (vegades > 0 && f->fitxer.compare (0, canvi.first.size(), canvi.first) == 0)
+            {
+                cami = canvi.second + f->fitxer.substr (canvi.first.size());
+                const char bona = canvi.second.find ('\\') != std::string::npos ? '\\' : canvi.second.find ('/') != std::string::npos ? '/' : 0;
+                if (bona != 0) for (size_t i = canvi.second.size(); i < cami.size(); ++i) if (cami[i] == '/' || cami[i] == '\\') cami[i] = bona;
+            }
+            if (cami.empty() || ! existeix (cami)) cami = existeix (f->fitxer) ? f->fitxer : std::string();
+            if (cami.empty()) { ++r.noTrobades; continue; }
+            if (auto* ja = local.busca (cami))   // ja hi és però sense analitzar (o amb un altre títol): es queda la d'allà
+            {
+                if (ja->analitzada || ! ja->origen.empty()) { ++r.iguals; continue; }
+                Fitxa n = *f;
+                n.fitxer = cami; n.mida = ja->mida; n.data = ja->data;
+                *ja = std::move (n);
+                r.dadesACopiar.push_back ({ f->fitxer, cami });
+                ++r.dAlla;
+                continue;
+            }
+            Fitxa n = *f;
+            n.fitxer = cami;
+            local.cancons.push_back (std::move (n));
+            r.dadesACopiar.push_back ({ f->fitxer, cami });
+            ++r.afegides;
+        }
+        for (auto& f : local.cancons)
+            for (auto& e : f.estils)
+                if (std::find (local.estils.begin(), local.estils.end(), e) == local.estils.end()) local.estils.push_back (e);
+        return r;
+    }
+
     std::vector<double> iniciCompassos (const lector::Analisi& a)
     {
         std::vector<double> r;
@@ -1047,6 +1192,7 @@ namespace mibase::cancons
             if (! f.etiquetesEscoltades.empty()) c["etiquetesEscoltades"] = f.etiquetesEscoltades;
             c["referencia"] = f.referencia;
             c["revisada"] = f.revisada;
+            if (f.analitzadaEl > 0) c["analitzadaEl"] = f.analitzadaEl;   // 1.101
             if (! f.origen.empty()) c["origen"] = f.origen;
             c["analitzada"] = f.analitzada;
             if (! f.error.empty()) c["error"] = f.error;
@@ -1217,6 +1363,7 @@ namespace mibase::cancons
             f.etiquetesEscoltades = textos (c, "etiquetesEscoltades");
             f.referencia = boolea (c, "referencia", false);
             f.revisada = boolea (c, "revisada", false);
+            f.analitzadaEl = (long long) nombre (c, "analitzadaEl", 0.0);   // 1.101
             f.origen = text (c, "origen");
             f.analitzada = boolea (c, "analitzada", false);
             f.error = text (c, "error");

@@ -7,6 +7,7 @@
 #include "mibase/LectorPresencia.h"
 #include "mibase/LectorVeu.h"
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -53,6 +54,7 @@ namespace mibase::cancons
         std::vector<std::string> etiquetesEscoltades;   // 1.63: les que proposa Mibase escoltant la cançó (en català)
         bool referencia = false;            // pesa més a l'estil
         bool revisada = false;              // en Roger ja l'ha revisada
+        long long analitzadaEl = 0;         // 1.101: quan es va analitzar (ms des de 1970; 0 = abans de la 1.101)
         std::string origen;                 // 1.50: buit = meva; si no, de qui s'ha importat («Alfredo»). La clau porta «[Alfredo] » davant
 
         // El que n'ha tret el Lector
@@ -128,6 +130,23 @@ namespace mibase::cancons
     /** 1.98.1: torna a posar les correccions a mà (parts, tempo, tonalitat, acords) d'una còpia de la biblioteca a les
         cançons d'ara que no les tenen (les parts i els acords es reubiquen pel temps). Torna quantes cançons. */
     int recuperaCorreccions (Biblioteca& actual, const Biblioteca& copia, bool nomesCompta = false);
+    /** 1.101: ajuntar la biblioteca d'un altre ordinador d'en Roger (la del portàtil, la de la feina...). Cada cançó de
+        «remota» es reconeix a «local» pel grup, el títol i la durada (els camins poden ser diferents). Si és a totes dues,
+        en queda una: la que té més correccions a mà (o, si en tenen igual, la que s'ha analitzat més tard; si no, la
+        d'aquí), i de l'altra s'hi afegeixen les correccions que no tingui (parts, tempo, tonalitat, acords), els estils i
+        les etiquetes. Les que no hi són s'afegeixen si l'àudio és en aquest ordinador: el camí es troba amb el canvi de
+        carpeta que fan les cançons reconegudes («existeix» diu si un fitxer hi és). */
+    struct ResultatAjunta
+    {
+        int iguals = 0;          // a totes dues: es queda la d'aquí
+        int dAlla = 0;           // a totes dues: es queda la de l'altre ordinador
+        int afegides = 0;        // només hi eren a l'altre
+        int noTrobades = 0;      // només hi eren a l'altre, i l'àudio no és en aquest ordinador
+        int ambCorreccions = 0;  // cançons on s'han afegit correccions de l'altra
+        std::vector<std::pair<std::string, std::string>> dadesACopiar;   // (camí a l'altre, camí aquí): les dades a copiar
+    };
+    ResultatAjunta ajunta (Biblioteca& local, const Biblioteca& remota, const std::function<bool (const std::string&)>& existeix);
+
     /** 1.99: el compàs que ha de fer servir el Lector per a aquesta cançó: buit si el tria ell (no s'ha corregit a mà). */
     inline std::string compasForcat (const Fitxa& f) { return f.compasCorregit ? f.compas : std::string(); }
     /** El patró del baix d'una part de la fitxa, respecte dels seus acords («R - R - 5 - R 8»; buit si no n'hi ha). */
