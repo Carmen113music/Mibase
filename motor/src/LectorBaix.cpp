@@ -20,7 +20,7 @@ namespace mibase::lector
     double iniciDeCompas (const Analisi& a, int compas)
     {
         if (a.temps.empty()) return 0.0;
-        const size_t i = primerTemps (a) + (size_t) std::max (0, compas) * 4;
+        const size_t i = primerTemps (a) + (size_t) std::max (0, compas) * (size_t) std::clamp (a.tempsPerCompas, 2, 4);   // 1.99
         if (i < a.temps.size()) return a.temps[i];
         // més enllà de l'últim temps: s'allarga amb el tempo
         const double t = 60.0 / std::max (1.0, a.bpm);
@@ -195,9 +195,9 @@ namespace mibase::lector
         r.assign ((size_t) numC, CompasBaix {});
         int anterior = -1;
         for (int c = 0; c < numC; ++c)
-            for (int tb = 0; tb < 4; ++tb)
+            for (int tb = 0; tb < a.tempsPerCompas; ++tb)   // 1.99
             {
-                const size_t ib = fase + (size_t) (c * 4 + tb);
+                const size_t ib = fase + (size_t) (c * a.tempsPerCompas + tb);
                 if (ib + 1 >= a.temps.size()) break;
                 const double t0 = a.temps[ib], t1 = a.temps[ib + 1], pas = (t1 - t0) / 4.0;
                 for (int s = 0; s < 4; ++s)
@@ -232,19 +232,106 @@ namespace mibase::lector
         return r;
     }
 
-    std::vector<int> baixPerMig (const std::vector<CompasBaix>& b)
+    std::vector<NotaBaix> notesBaix (const float* x, size_t n, double fs, const Analisi& a)
+    {
+        std::vector<NotaBaix> r;
+        if (x == nullptr || n == 0 || ! a.correcte || a.temps.size() < 8) return r;
+        double fsN = fs;
+        const auto y = aBaix (x, n, fs, fsN);
+        const int w = std::max (64, (int) std::lround (0.075 * fsN));
+        const int hop = std::max (1, (int) std::lround (0.005 * fsN));
+        const int numT = (int) (y.size() / (size_t) hop) + 1;
+        std::vector<float> niv ((size_t) numT);
+        float mx = -200.0f;
+        for (int f = 0; f < numT; ++f)
+        {
+            double s = 0.0;
+            const int i0 = f * hop, i1 = std::min ((int) y.size(), i0 + (int) (0.02 * fsN));
+            for (int i = i0; i < i1; ++i) s += (double) y[(size_t) i] * y[(size_t) i];
+            niv[(size_t) f] = (float) (10.0 * std::log10 (s / std::max (1, i1 - i0) + 1e-14));
+            mx = std::max (mx, niv[(size_t) f]);
+        }
+        const float silenci = mx - 30.0f;
+        auto nivA = [&] (double t) { const int f = (int) std::lround (t * fsN / hop); return f >= 0 && f < numT ? niv[(size_t) f] : -200.0f; };
+        auto notaA = [&] (double tn)
+        {
+            const long long i0 = (long long) std::lround (tn * fsN);
+            if (nivA (tn + 0.01) <= silenci || i0 < 0 || (size_t) (i0 + w) >= y.size()) return -1;
+            const double f0 = yin (&y[(size_t) i0], w, fsN, 35.0, 400.0);
+            if (f0 <= 0.0) return -1;
+            const int m = (int) std::lround (69.0 + 12.0 * std::log2 (f0 / 440.0) - a.afinacio);
+            return m >= 23 && m <= 67 ? m : -1;
+        };
+        auto puja = [&] (double t)
+        {
+            float abans = 200.0f;
+            for (double d = 0.01; d <= 0.04; d += 0.005) abans = std::min (abans, nivA (t - d));
+            float ara = -200.0f;
+            for (double d = -0.01; d <= 0.025; d += 0.005) ara = std::max (ara, nivA (t + d));
+            return ara - abans > 4.0f;
+        };
+        // cada temps, en 12 trossos (setzenes = cada 3, tresets de corxera = cada 4). Primer, la nota i si el so puja
+        constexpr int parts = 12;
+        std::vector<double> tt;
+        std::vector<int> nt;
+        std::vector<uint8_t> pj;
+        for (size_t i = 0; i + 1 < a.temps.size(); ++i)
+        {
+            const double t0 = a.temps[i], t1 = a.temps[i + 1], pas = (t1 - t0) / parts;
+            for (int s = 0; s < parts; ++s)
+            {
+                const double t = t0 + pas * s;
+                tt.push_back (t);
+                nt.push_back (notaA (t + std::min (0.02, (t1 - t0) / 4.0 * 0.3)));
+                pj.push_back (puja (t) ? 1 : 0);
+            }
+        }
+        // la finestra de la nota mira endavant: si la nota canvia just abans d'un cop, el canvi és al cop
+        for (size_t k = 1; k < nt.size(); ++k)
+            if (nt[k] != nt[k - 1] && ! pj[k])
+                for (size_t q = k + 1; q < nt.size() && q <= k + 2 && tt[q] - tt[k] <= 0.09; ++q)
+                    if (pj[q]) { nt[k] = nt[k - 1]; break; }
+        NotaBaix ara;
+        bool sona = false;
+        int anterior = -1;
+        double darrerAtac = -1.0;
+        for (size_t k = 0; k < nt.size(); ++k)
+        {
+            const double t = tt[k];
+            const int nota = nt[k];
+            const bool atac = nota >= 0 && (pj[k] || nota != anterior) && t - darrerAtac > 0.06;
+            if (sona && (nota < 0 || atac || nota != ara.midi))
+            {
+                ara.fi = t;
+                if (ara.fi - ara.ini >= 0.05) r.push_back (ara);
+                sona = false;
+            }
+            if (! sona && nota >= 0 && (atac || nota != anterior))
+            {
+                ara = NotaBaix { t, t, nota };
+                sona = true;
+                darrerAtac = t;
+            }
+            anterior = nota;
+        }
+        if (sona) { ara.fi = a.temps.back(); if (ara.fi - ara.ini >= 0.05) r.push_back (ara); }
+        return r;
+    }
+
+    std::vector<int> baixPerMig (const std::vector<CompasBaix>& b, int tempsPerCompas)
     {
         std::vector<int> r (b.size() * 2, -1);
+        const int N = std::clamp (tempsPerCompas, 2, 4), mig = (N + 1) / 2 * 4;   // 1.99: on comença la segona meitat
         for (size_t c = 0; c < b.size(); ++c)
             for (int m = 0; m < 2; ++m)
             {
                 std::map<int, int> compte;
                 int sabuts = 0;
-                for (int k = m * 8; k < m * 8 + 8; ++k)
+                for (int k = m ? mig : 0; k < (m ? N * 4 : mig); ++k)
                     if (b[c].nota[(size_t) k] >= 0) { ++compte[b[c].nota[(size_t) k] % 12]; ++sabuts; }
                 int millor = -1, quants = 0;
                 for (auto& [pc, q] : compte) if (q > quants) { quants = q; millor = pc; }
-                if (sabuts >= 3) r[c * 2 + (size_t) m] = millor;   // almenys 3 de les 8 setzenes amb nota
+                if (sabuts >= 3 || (sabuts >= 2 && N < 4)) r[c * 2 + (size_t) m] = millor;   // almenys 3 de les 8 setzenes amb nota (de 4 si el mig és d'un temps)
             }
         return r;
     }

@@ -79,7 +79,8 @@ namespace mibase::estructura
         std::vector<double> c;
         if (T.size() < 2) return c;
         const int fase = r.escoltat.fase;
-        for (size_t i = (size_t) fase; i < T.size(); i += 4) c.push_back (T[i]);
+        const size_t N = (size_t) std::clamp (d.escoltat.tempsPerCompas, 2, 4);   // 1.99
+        for (size_t i = (size_t) fase; i < T.size(); i += N) c.push_back (T[i]);
         if (c.empty() || c.back() < T.back() - 1e-6) c.push_back (T.back());
         return c;
     }
@@ -101,7 +102,8 @@ namespace mibase::estructura
         std::sort (b.begin(), b.end());
         // la primera: l'u de tota la cançó
         double millor = 1e9;
-        for (int k = 0; k < 4; ++k)
+        const int N = std::clamp (d.escoltat.tempsPerCompas, 2, 4);   // 1.99
+        for (int k = 0; k < N; ++k)
             if (const double dd = distancia (compassosDe (d, k, {}), b[0]); dd < millor - 1e-9) { millor = dd; desplacament = k; }
         // les altres: on no hi cau un u, es mou a partir d'aquí
         const double temps = d.escoltat.bpm > 0.0 ? 60.0 / d.escoltat.bpm : 0.5;
@@ -113,6 +115,7 @@ namespace mibase::estructura
             double mm = 1e9;
             for (int dl : { -1, 1, 2 })
             {
+                if (dl > N / 2 || -dl > (N - 1) / 2) continue;
                 auto prova = ajustos;
                 prova.push_back ({ b[j], dl });
                 if (const double dd = distancia (compassosDe (d, desplacament, prova), b[j]); dd < mm) { mm = dd; triat = dl; }
@@ -141,7 +144,7 @@ namespace mibase::estructura
         if (c.size() < 2) return;
         size_t kref = 0;
         for (size_t k = 1; k < c.size(); ++k) if (std::abs (c[k] - ref) < std::abs (c[kref] - ref)) kref = k;
-        const double dur = 240.0 / bpm;
+        const double dur = 60.0 * std::clamp (d.escoltat.tempsPerCompas, 2, 4) / bpm;   // 1.99: de 4, 3 o 2 temps
         for (size_t k = 0; k < c.size(); ++k)
         {
             const double cap = ref + ((double) k - (double) kref) * dur;
@@ -153,18 +156,19 @@ namespace mibase::estructura
         }
     }
 
-    double bpmDeBanderetes (std::vector<double> b, double bpmAprox)
+    double bpmDeBanderetes (std::vector<double> b, double bpmAprox, int tempsPerCompas)
     {
         if (b.size() < 2 || bpmAprox <= 0.0) return 0.0;
         std::sort (b.begin(), b.end());
-        const double dt = b.back() - b.front();
-        const int n = (int) std::lround (dt / (240.0 / bpmAprox));
-        return n >= 1 && dt > 0.0 ? 240.0 * n / dt : 0.0;
+        const double dt = b.back() - b.front(), tc = 60.0 * std::clamp (tempsPerCompas, 2, 4);   // 1.99
+        const int n = (int) std::lround (dt / (tc / bpmAprox));
+        return n >= 1 && dt > 0.0 ? tc * n / dt : 0.0;
     }
 
-    double bpmDeCompassos (const std::vector<double>& c)
+    double bpmDeCompassos (const std::vector<double>& c, int tempsPerCompas)
     {
-        return c.size() >= 2 && c.back() > c.front() ? 240.0 * (double) (c.size() - 1) / (c.back() - c.front()) : 0.0;
+        const double tc = 60.0 * std::clamp (tempsPerCompas, 2, 4);   // 1.99
+        return c.size() >= 2 && c.back() > c.front() ? tc * (double) (c.size() - 1) / (c.back() - c.front()) : 0.0;
     }
 
     Parts reubica (const Parts& s, const std::vector<double>& de, const std::vector<double>& a)

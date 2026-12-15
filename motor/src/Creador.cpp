@@ -442,6 +442,7 @@ namespace mibase::creador
         {
             const auto& f = b.cancons[i];
             if (! f.analitzada || f.seccions.empty()) continue;
+            if (f.tempsPerCompas != 4) continue;   // 1.99: de moment el Creador només aprèn de cançons de 4 temps (3/4 i 6/8, més endavant)
             bool estil = p.estils.empty();
             for (auto& e : p.estils) estil = estil || te (f.estils, e);
             algunEstil = algunEstil || (estil && ! p.estils.empty());

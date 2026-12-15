@@ -55,7 +55,10 @@ namespace mibase::lector
         double bpm = 0.0;
         double bpmAlternatiu = 0.0;        // el doble o la meitat (l'error típic)
         float seguretatBpm = 0.0f;
-        int tempsPerCompas = 4;            // de moment sempre 4 (suposat)
+        int tempsPerCompas = 4;            // 1.99: 4 (4/4, 12/8), 3 (3/4) o 2 (6/8 amb el temps a la negra amb punt)
+        bool ternari = false;              // 1.99: el temps es divideix en 3 (6/8, 12/8)
+        float seguretatCompas = 0.0f;      // 1.99: com de clar és el compàs trobat (0..1)
+        std::string nomCompas = "4/4";     // 1.99: «4/4», «3/4», «6/8», «12/8»
         double iniciCompas = 0.0;          // segons del primer temps fort
         double afinacio = 0.0;             // 1.64: semitons respecte de La 440 (−0,5..0,5; +0,2 = 20 cèntims amunt)
         std::vector<double> temps;         // els cops, en segons
@@ -102,7 +105,21 @@ namespace mibase::lector
         std::vector<double> temps;                 // un més que perTemps (on acaba l'últim)
         std::vector<TempsSentit> perTemps;
         int fase = 0;                              // el primer u que s'ha trobat (0..3), sense moure'l
+        // 1.99: el compàs. No es desa amb les dades: el posa qui crida (de la fitxa o de detectaMetrica)
+        int tempsPerCompas = 4;
+        int faseN = -1;                            // el primer u amb aquest compàs (si no és de 4); -1: es calcula
+        bool ternari = false;
+        float seguretatCompas = 0.0f;
+        std::string nomCompas = "4/4";
     };
+
+    /** 1.99: el primer u (0..tempsPerCompas-1) amb el compàs d'«e», sense moure'l. */
+    int faseDeCompas (const Escoltat& e);
+    /** 1.99: quants temps fa el compàs «nom» («4/4», «3/4», «6/8», «12/8»). En 6/8, si el temps no és ternari i és ràpid
+        (el seguiment ha agafat dues corxeres), el compàs fa 3 temps; si no, 2 (negra amb punt). */
+    int tempsDelCompas (const std::string& nom, bool ternari, double bpm);
+    /** 1.99: posa el compàs «nom» a «e» (temps per compàs i fase). */
+    void posaCompas (Escoltat& e, const std::string& nom, bool ternari, float seguretat, int fase = -1);
 
     /** 1.66: els compassos, els acords, la tonalitat i l'estructura a partir del que s'ha sentit, amb l'u mogut
         «desplacament» temps. analitza() fa servir això mateix, així que el resultat és idèntic. */

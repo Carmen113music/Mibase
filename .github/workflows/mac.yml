@@ -51,7 +51,12 @@ jobs:
           cp extern/demucs/LICENSE paquet/LLICENCIA-DEMUCS-CPP.txt
           ln -s /Applications paquet/Aplicacions
           VERSIO=$(sed -n 's/^project(Mibase VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          hdiutil create -volname "Mibase $VERSIO" -srcfolder paquet -ov -format UDZO "Mibase-$VERSIO-mac.dmg"
+          # hdiutil de vegades falla amb «Resource busy» als ordinadors de GitHub: es torna a provar
+          for i in 1 2 3 4 5; do
+            hdiutil create -volname "Mibase $VERSIO" -srcfolder paquet -ov -format UDZO "Mibase-$VERSIO-mac.dmg" && break
+            if [ "$i" = 5 ]; then exit 1; fi
+            sleep 15
+          done
 
       - name: Desa el programa (Artifact)
         uses: actions/upload-artifact@v4

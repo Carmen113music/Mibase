@@ -91,9 +91,9 @@ namespace mibase::lector
         std::vector<Pas> passos;
         const int finestra = std::max (1, (int) std::lround (0.03 * fps));
         for (int c = 0; c < numC; ++c)
-            for (int tb = 0; tb < 4; ++tb)
+            for (int tb = 0; tb < a.tempsPerCompas; ++tb)   // 1.99
             {
-                const size_t ib = fase + (size_t) (c * 4 + tb);
+                const size_t ib = fase + (size_t) (c * a.tempsPerCompas + tb);
                 if (ib + 1 >= a.temps.size()) break;
                 const double t0 = a.temps[ib], t1 = a.temps[ib + 1];
                 for (int s = 0; s < 4; ++s)

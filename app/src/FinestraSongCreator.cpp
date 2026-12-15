@@ -15,6 +15,7 @@
 #include <mibase/Internet.h>
 #include <mibase/XarxaAmbient.h>
 #include <mibase/DadesCanco.h>
+#include <mibase/LectorMetrica.h>
 #include "BinaryData.h"
 #include <mibase/LectorCancons.h>
 #include <mibase/MixAssistant.h>
@@ -224,9 +225,10 @@ namespace
         std::function<void (const std::string&, const Resultat&)> onFet;   // al fil de missatges
 
         /** 1.62: el primer temps mogut a mà (0..3 temps) d'una cançó, per a la propera anàlisi. */
-        void posaDesplacament (const std::string& f, int d, const std::vector<mibase::lector::AjustU>& aj = {})
+        void posaDesplacament (const std::string& f, int d, const std::vector<mibase::lector::AjustU>& aj = {}, const std::string& compas = {})
         {
             const juce::ScopedLock l (cs);
+            if (compas.empty()) compassosForcats.erase (f); else compassosForcats[f] = compas;   // 1.99
             if (d == 0) desplacaments.erase (f); else desplacaments[f] = d;
             if (aj.empty()) ajustos.erase (f); else ajustos[f] = aj;   // 1.67
         }
@@ -349,6 +351,21 @@ namespace
                     res.dades->escoltat = *a.escoltat;
                     res.dades->graellaDeBateria = res.graellaDeBateria;
                     if (! act.empty()) res.dades->cops = mibase::lector::copsXarxa (act);
+                    // 1.99: el compàs (el que trobi el Lector o el que hagi triat en Roger) i, si no és de 4 temps, els compassos refets
+                    std::string forcat;
+                    {
+                        const juce::ScopedLock l (cs);
+                        if (auto it = compassosForcats.find (actual); it != compassosForcats.end()) forcat = it->second;
+                    }
+                    mibase::lector::posaMetrica (*res.dades, forcat);
+                    auto esc = std::make_shared<const mibase::lector::Escoltat> (res.dades->escoltat);
+                    if (res.dades->escoltat.tempsPerCompas != 4)
+                    {
+                        auto a2 = mibase::lector::reagrupa (*esc, desplacament);
+                        if (a2.correcte) a = std::move (a2);
+                    }
+                    else { a.nomCompas = esc->nomCompas; a.ternari = esc->ternari; a.seguretatCompas = esc->seguretatCompas; }
+                    a.escoltat = esc;
                 }
                 if (a.correcte && ! act.empty()) res.bateria = mibase::lector::graellaDeCops (mibase::lector::copsXarxa (act), a);
                 desplacamentActual = desplacament;
@@ -522,7 +539,8 @@ namespace
                     res.bateria = mibase::lector::transcriuBateria (bat.data(), bat.size(), fsS, a);
                     mibase::lector::ompleDesDelOrigen (res.bateria, origen, mibase::lector::Graella {});
                     if (res.dades != nullptr)
-                        mibase::lector::compassosASetzenes (res.bateria, mibase::lector::temps1 (a), res.dades->escoltat.perTemps.size(), res.dades->bateria16);
+                        mibase::lector::compassosASetzenes (res.bateria, mibase::lector::temps1 (a), res.dades->escoltat.perTemps.size(), res.dades->bateria16,
+                                                            a.tempsPerCompas);
                 }
                 bool diag = false;
                 { const juce::ScopedLock l (cs); diag = desaBat.erase (actual) > 0; }
@@ -535,7 +553,7 @@ namespace
             auto separatDeDebo = [&] (size_t temps)   // el compàs d'aquest temps és separat de debò (no copiat)?
             {
                 if ((long long) temps < t0) return false;
-                const size_t c = (temps - (size_t) t0) / 4;
+                const size_t c = (temps - (size_t) t0) / (size_t) a.tempsPerCompas;   // 1.99
                 return c < origen.size() && origen[c] == (int) c;
             };
             if (res.dades == nullptr) res.dades = std::make_shared<mibase::lector::DadesCanco>();
@@ -552,8 +570,9 @@ namespace
             {
                 const auto bx = recolloca ("bass.f32");
                 auto baix = mibase::lector::transcriuBaix (bx.data(), bx.size(), fsS, a);
+                dd.baixNotes = mibase::lector::notesBaix (bx.data(), bx.size(), fsS, a);   // 1.100: en segons (setzenes i tresets)
                 mibase::lector::ompleDesDelOrigen (baix, origen, mibase::lector::CompasBaix {});
-                mibase::lector::compassosASetzenes (baix, t0, nT, dd.baixNota, dd.baixAtac);
+                mibase::lector::compassosASetzenes (baix, t0, nT, dd.baixNota, dd.baixAtac, a.tempsPerCompas);
                 dd.baixValid.assign (dd.baixNota.size(), 0);
                 for (size_t i = 0; i < dd.baixValid.size(); ++i) dd.baixValid[i] = separatDeDebo (i / 4) ? 1 : 0;
             }
@@ -569,9 +588,13 @@ namespace
                 for (int ff = 0; ff < mibase::lector::numFontsPresencia; ++ff)
                 {
                     dd.font16[(size_t) ff].clear();
+                    dd.copsFont[(size_t) ff].clear();
                     if (! dir.getChildFile (fitxers[ff]).existsAsFile()) continue;
                     const auto x = recolloca (fitxers[ff]);
                     dd.font16[(size_t) ff] = mibase::lector::nivellPerSetzenes (x.data(), x.size(), fsS, a.temps);
+                    // 1.100: els cops de la guitarra, el piano i la resta, en segons (per als ritmes en tresets o de 3 temps)
+                    if (ff == mibase::lector::PGuitarra || ff == mibase::lector::PPiano || ff == mibase::lector::PResta)
+                        dd.copsFont[(size_t) ff] = mibase::lector::copsInstrument (x.data(), x.size(), fsS);
                 }
                 dd.fontValid.assign (nT, 0);
                 for (size_t i = 0; i < nT; ++i) dd.fontValid[i] = separatDeDebo (i) ? 1 : 0;
@@ -585,6 +608,7 @@ namespace
         std::deque<std::string> cua;
         std::string actual;
         std::map<std::string, int> desplacaments;   // 1.62
+        std::map<std::string, std::string> compassosForcats;   // 1.99: el compàs triat a mà
         int desplacamentActual = 0;                 // 1.66
         std::map<std::string, std::vector<mibase::lector::AjustU>> ajustos;   // 1.67
         std::vector<mibase::lector::AjustU> ajustosActuals;
@@ -963,6 +987,7 @@ public:
     std::function<void()> onReanalitza;
     std::function<void()> onEditaEstructura;   // 1.87
     std::function<void (int)> onDesplaca;
+    std::function<void (const std::string&)> onCompas;   // 1.99: «» = el que trobi el Lector
     std::function<void (double, int)> onAjustaU;   // 1.67: segons on comença la part, temps (0 = treu l'ajust)   // 1.62: el primer temps nou (0..3), i es torna a analitzar
     std::function<void()> onDesaBateria;   // 1.51
     std::function<void (std::function<void (const std::string&)>)> onEstilNou;
@@ -979,7 +1004,7 @@ public:
         vistaRitmes.setScrollBarsShown (false, false);   // 1.97.1: es veu sencera (es desplaça tota la fitxa)
         vistaRitmes.setScrollBarThickness (10);
         addChildComponent (vistaRitmes);
-        for (auto* b : { &btEstils, &btAfegeixEtiqueta, &btDoble, &btMeitat, &btPrimerTemps, &btTon, &btReferencia, &btRevisada, &btReanalitza, &btDesaBateria, &btEditaEstructura })
+        for (auto* b : { &btEstils, &btAfegeixEtiqueta, &btDoble, &btMeitat, &btPrimerTemps, &btCompas, &btTon, &btReferencia, &btRevisada, &btReanalitza, &btDesaBateria, &btEditaEstructura })
         {
             b->setMidaText (12.5f);
             addAndMakeVisible (b);
@@ -1026,6 +1051,7 @@ public:
         btEditaEstructura.setTooltip ("Obre l'editor d'estructura: l'ona de la cançó, els compassos i les parts, per escoltar-la i corregir-la a mà"_ca);
         btPrimerTemps.setTooltip ("Si els compassos han quedat desplaçats (les parts comencen mig compàs abans o després), mou on cau l'u i torna a analitzar la cançó"_ca);
         btPrimerTemps.onClick = [this] { menuPrimerTemps(); };
+        btCompas.onClick = [this] { menuCompas(); };   // 1.99
         btDesaBateria.setTooltip ("Torna a separar la cançó i desa la bateria sola (.wav) i el que n'ha tret el Lector (.txt) a la carpeta «Mibase bateria» de l'escriptori, per passar-ho a Claude"_ca);
         btDesaBateria.onClick = [this] { if (onDesaBateria) onDesaBateria(); };
     }
@@ -1046,6 +1072,10 @@ public:
             btRevisada.setToggleState (f->revisada, juce::dontSendNotification);
             for (auto* b : { &btDoble, &btMeitat, &btTon }) b->setEnabled (f->analitzada);
             btPrimerTemps.setEnabled (f->analitzada && f->origen.empty());
+            btCompas.setButtonText (S (f->compas));   // 1.99
+            btCompas.setEnabled (f->analitzada && f->origen.empty());
+            btCompas.setTooltip (f->compasCorregit ? "Compàs triat a mà. Clica per canviar-lo"_ca
+                                 : "Compàs trobat pel Lector (seguretat "_ca + juce::String (juce::roundToInt (f->seguretatCompas * 100)) + " %). Clica per canviar-lo");
             edBpm.setEnabled (f->analitzada);
         }
         resized();
@@ -1448,6 +1478,8 @@ public:
         btMeitat.setBounds (fb.removeFromLeft (44));
         fb.removeFromLeft (6);
         btPrimerTemps.setBounds (fb.removeFromLeft (btPrimerTemps.ampladaIdeal()));
+        fb.removeFromLeft (6);
+        btCompas.setBounds (fb.removeFromLeft (juce::jmax (64, btCompas.ampladaIdeal())));   // 1.99
         fb.removeFromLeft (10);
         zTempoInfo = fb;
         auto fk = filaAmb (zTon);
@@ -1797,16 +1829,36 @@ private:
         if (f == nullptr || ! f->analitzada) return;
         const int d = f->desplacamentCompas;
         juce::PopupMenu m;
+        const int N = std::clamp (f->tempsPerCompas, 2, 4);   // 1.99: de 4, 3 o 2 temps
         m.addSectionHeader ("On cau l'u del compàs"_ca);
-        m.addItem (2, "Mig compàs (2 temps): les parts comencen mig compàs desplaçades"_ca);
+        if (N == 4) m.addItem (2, "Mig compàs (2 temps): les parts comencen mig compàs desplaçades"_ca);
         m.addItem (1, "Un temps més tard"_ca);
-        m.addItem (3, "Un temps més aviat"_ca);
+        if (N > 2) m.addItem (N - 1, "Un temps més aviat"_ca);
         m.addSeparator();
-        m.addItem (10, "Com ho havia trobat el Lector"_ca, d != 0, d == 0);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btPrimerTemps), [this, d, sp = juce::Component::SafePointer<PanellFitxa> (this)] (int r)
+        m.addItem (10, "Com ho havia trobat el Lector"_ca, d % N != 0, d % N == 0);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btPrimerTemps), [this, d, N, sp = juce::Component::SafePointer<PanellFitxa> (this)] (int r)
         {
             if (sp == nullptr || r <= 0 || ! onDesplaca) return;
-            onDesplaca (r == 10 ? 0 : (d + r) % 4);
+            onDesplaca (r == 10 ? 0 : (d + r) % N);
+        });
+    }
+
+    // 1.99: el compàs de la cançó (el Lector el troba sol; si s'equivoca, el canvies aquí)
+    void menuCompas()
+    {
+        auto* f = fitxa();
+        if (f == nullptr || ! f->analitzada) return;
+        juce::PopupMenu m;
+        m.addSectionHeader ("Compàs de la cançó"_ca);
+        static const char* noms[] = { "4/4", "3/4", "6/8", "12/8" };
+        static const char* explica[] = { "4/4 (quatre temps)", "3/4 (tres temps, vals)", "6/8 (dos temps dividits en tres)", "12/8 (quatre temps dividits en tres)" };
+        for (int k = 0; k < 4; ++k) m.addItem (1 + k, juce::String::fromUTF8 (explica[k]), true, f->compas == noms[k]);
+        m.addSeparator();
+        m.addItem (10, "El que trobi el Lector"_ca, f->compasCorregit, ! f->compasCorregit);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btCompas), [this, sp = juce::Component::SafePointer<PanellFitxa> (this)] (int r)
+        {
+            if (sp == nullptr || r <= 0 || ! onCompas) return;
+            onCompas (r == 10 ? std::string() : std::string (noms[r - 1]));
         });
     }
 
@@ -1942,6 +1994,7 @@ private:
     Boto btDoble { "x2", std::nullopt, Boto::Estil::Secundari };
     Boto btMeitat { "/2", std::nullopt, Boto::Estil::Secundari };
     Boto btPrimerTemps { "Mou l'u", dibuix::Icona::FletxaAvall, Boto::Estil::Secundari };   // 1.62
+    Boto btCompas { "4/4", dibuix::Icona::FletxaAvall, Boto::Estil::Secundari };   // 1.99
     Boto btTon { "-", dibuix::Icona::FletxaAvall, Boto::Estil::Secundari };
     Boto btReferencia { "Referència"_ca, std::nullopt, Boto::Estil::Tecla };
     Boto btRevisada { "Revisada", std::nullopt, Boto::Estil::Tecla };
@@ -2089,6 +2142,24 @@ public:
                 if (fitxa.onReanalitza) fitxa.onReanalitza();
                 missatge = "S'ha mogut l'u a partir d'aquesta part: com que es va analitzar amb una versió d'abans, es torna a analitzar"_ca;
             }
+            repaint();
+        };
+        fitxa.onCompas = [this] (const std::string& nom)   // 1.99
+        {
+            auto* f = bib.busca (cancoTriada);
+            if (f == nullptr || ! f->origen.empty()) return;
+            f->compasCorregit = ! nom.empty();
+            if (! nom.empty()) f->compas = nom;
+            else if (auto d = llegeixDadesDe (f->fitxer)) f->compas = mibase::lector::detectaMetrica (*d).nom;
+            desa();
+            if (refaCompassos (cancoTriada))
+            {
+                missatge = "Compàs "_ca + S (f->compas) + ": s'han refet els compassos (les parts que havies corregit es mantenen al seu lloc)";
+                repaint();
+                return;
+            }
+            if (fitxa.onReanalitza) fitxa.onReanalitza();
+            missatge = "Compàs "_ca + S (f->compas) + ": com que aquesta cançó es va analitzar amb una versió d'abans, es torna a analitzar";
             repaint();
         };
         fitxa.onDesplaca = [this] (int d)
@@ -2259,7 +2330,8 @@ public:
         d.fitxer = juce::File (S (f->fitxer));
         d.parts = f->seccions;
         d.compassos = f->compassos;
-        d.sentit = llegeixDadesDe (f->fitxer);
+        d.sentit = dadesAmbCompas (*f);   // 1.99: amb el compàs
+        d.tempsPerCompas = f->tempsPerCompas;
         d.desplacament = f->desplacamentCompas;
         d.ajustos = ajustosDe (*f);
         d.banderetes = f->banderetesU;   // 1.89
@@ -2559,6 +2631,10 @@ private:
         m.addSubMenu ("Exporta un estil..."_ca, e, ! bib.estils.empty());
         m.addItem (11, "Exporta tota la biblioteca..."_ca);
         m.addSeparator();
+        m.addSectionHeader ("Els teus ordinadors (casa, feina, portàtil)"_ca);   // 1.101
+        m.addItem (20, "Exporta per a un altre ordinador meu..."_ca);
+        m.addItem (21, "Ajunta la biblioteca d'un altre ordinador meu..."_ca);
+        m.addSeparator();
         m.addSectionHeader ("Internet"_ca);
         m.addItem (12, "Equivalències d'etiquetes (energetic = canyera...)"_ca);
         m.addItem (13, fitxerClauLastfm().loadFileAsString().trim().isEmpty() ? "Clau de Last.fm (opcional)..."_ca : "Clau de Last.fm (posada)..."_ca);
@@ -2576,6 +2652,8 @@ private:
             else if (r == 4) recuperaParts();
             else if (r == 10) importaBiblioteca();
             else if (r == 11) exporta (bib, "Mibase biblioteca.json");
+            else if (r == 20) exportaPerOrdinador();   // 1.101
+            else if (r == 21) ajuntaDOrdinador();
             else if (r == 12)
             {
                 fitxerTaulaInternet().startAsProcess();
@@ -2649,6 +2727,108 @@ private:
             missatge = f.replaceWithText (S (text), false, false, "\n") ? "Exportades "_ca + juce::String (n) + " cançons a "_ca + f.getFullPathName()
                                                                          : "No s'ha pogut desar a "_ca + f.getFullPathName();
             repaint();
+        });
+    }
+
+    // ---- 1.101: la biblioteca d'en Roger en més d'un ordinador -----------------------------------------------------------
+    // Un .zip amb la biblioteca (només les cançons teves) i les dades de cada cançó (el que s'ha sentit), per ajuntar-ho a
+    // l'altre ordinador sense tornar a analitzar.
+    void exportaPerOrdinador()
+    {
+        const auto nom = "Mibase per a un altre ordinador " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d") + ".zip";
+        tria = std::make_unique<juce::FileChooser> ("On el vols desar? (un pendrive, Google Drive, OneDrive...)"_ca,
+                                                    juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile (nom), "*.zip");
+        tria->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                           [this, sp = juce::Component::SafePointer<Contingut> (this)] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr) return;
+            auto f = fc.getResult();
+            if (f == juce::File()) return;
+            if (! f.hasFileExtension ("zip")) f = f.withFileExtension ("zip");
+            Biblioteca meva = bib;
+            meva.cancons.erase (std::remove_if (meva.cancons.begin(), meva.cancons.end(), [] (const mibase::cancons::Fitxa& x) { return ! x.origen.empty(); }),
+                                meva.cancons.end());
+            const auto text = mibase::cancons::desa (meva);
+            juce::ZipFile::Builder zb;
+            zb.addEntry (new juce::MemoryInputStream (text.data(), text.size(), true), 9, "biblioteca.json", juce::Time::getCurrentTime());
+            int ambDades = 0;
+            for (auto& c : meva.cancons)
+                if (const auto d = fitxerDades (c.fitxer); d.existsAsFile()) { zb.addFile (d, 0, "dades/" + d.getFileName()); ++ambDades; }
+            const auto tmp = f.getSiblingFile (f.getFileNameWithoutExtension() + " (s'esta desant).tmp");
+            bool be = false;
+            {
+                tmp.deleteFile();
+                juce::FileOutputStream out (tmp);
+                be = out.openedOk() && zb.writeToStream (out, nullptr);
+                out.flush();
+                be = be && out.getStatus().wasOk();
+            }
+            be = be && tmp.moveFileTo (f);
+            if (! be) tmp.deleteFile();
+            missatge = be ? "Desat: "_ca + juce::String ((int) meva.cancons.size()) + " cançons (" + juce::String (ambDades) + " amb les dades). A l'altre ordinador: Biblioteca > Ajunta la biblioteca d'un altre ordinador meu."
+                          : "No s'ha pogut desar a "_ca + f.getFullPathName();
+            repaint();
+        });
+    }
+
+    void ajuntaDOrdinador()
+    {
+        tria = std::make_unique<juce::FileChooser> ("Tria el fitxer que has exportat a l'altre ordinador"_ca, juce::File::getSpecialLocation (juce::File::userDesktopDirectory), "*.zip");
+        tria->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                           [this, sp = juce::Component::SafePointer<Contingut> (this)] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr) return;
+            const auto fz = fc.getResult();
+            if (! fz.existsAsFile()) return;
+            auto zip = std::make_shared<juce::ZipFile> (fz);
+            const int ij = zip->getIndexOfFileName ("biblioteca.json");
+            std::optional<Biblioteca> altra;
+            if (ij >= 0)
+                if (std::unique_ptr<juce::InputStream> in (zip->createStreamForEntry (ij)); in != nullptr)
+                    altra = mibase::cancons::llegeix (U (in->readEntireStreamAsString()));
+            if (! altra) { missatge = "Aquest fitxer no és una biblioteca exportada des d'un altre ordinador (Biblioteca > Exporta per a un altre ordinador meu)"_ca; repaint(); return; }
+            auto nova = std::make_shared<Biblioteca> (bib);
+            const auto res = std::make_shared<mibase::cancons::ResultatAjunta> (
+                mibase::cancons::ajunta (*nova, *altra, [] (const std::string& c) { return juce::File::isAbsolutePath (S (c)) && juce::File (S (c)).existsAsFile(); }));
+            juce::String text = "Cançons que ja tenies: "_ca + juce::String (res->iguals) + " (es queden les d'aquí)\n"
+                + "Cançons que són a tots dos llocs i es queden les de l'altre ordinador (tenen més correccions o són més noves): "_ca + juce::String (res->dAlla) + "\n"
+                + "Cançons noves: "_ca + juce::String (res->afegides) + "\n";
+            if (res->ambCorreccions > 0) text += "Cançons a les quals s'afegeixen correccions de l'altre ordinador: "_ca + juce::String (res->ambCorreccions) + "\n";
+            if (res->noTrobades > 0) text += "Cançons que no es troben en aquest ordinador (no s'afegeixen): "_ca + juce::String (res->noTrobades) + "\n";
+            text += "\nLa biblioteca d'ara es guarda com a «biblioteca (abans d'ajuntar).json»."_ca;
+            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Ajunta la biblioteca"_ca, text, "Ajunta-les", "Cancel·la"_ca, this,
+                juce::ModalCallbackFunction::create ([this, sp, nova, res, zip] (int r)
+                {
+                    if (sp == nullptr || r != 1) return;
+                    fitxerBiblioteca().copyFileTo (fitxerBiblioteca().getSiblingFile ("biblioteca (abans d'ajuntar).json"));
+                    int copiades = 0;
+                    for (auto& [alla, aqui] : res->dadesACopiar)
+                    {
+                        const auto nomZip = "dades/" + juce::String::toHexString (juce::String (S (alla)).hashCode64()) + ".mbd";
+                        const int i = zip->getIndexOfFileName (nomZip);
+                        if (i < 0) continue;
+                        std::unique_ptr<juce::InputStream> in (zip->createStreamForEntry (i));
+                        if (in == nullptr) continue;
+                        juce::MemoryBlock mb;
+                        in->readIntoMemoryBlock (mb);
+                        const auto desti = fitxerDades (aqui);
+                        desti.getParentDirectory().createDirectory();
+                        if (desti.replaceWithData (mb.getData(), mb.getSize())) ++copiades;
+                    }
+                    for (auto& [alla, aqui] : res->dadesACopiar)   // la mida i la data, les del fitxer d'aquest ordinador
+                        if (auto* f = nova->busca (aqui))
+                        {
+                            const juce::File fl (S (aqui));
+                            f->mida = fl.getSize();
+                            f->data = fl.getLastModificationTime().toMilliseconds();
+                        }
+                    bib = std::move (*nova);
+                    desa();
+                    refresca();
+                    missatge = "Biblioteca ajuntada: "_ca + juce::String (res->afegides) + " cançons noves, " + juce::String (res->dAlla)
+                             + " de l'altre ordinador, " + juce::String (res->iguals) + " ja hi eren (" + juce::String (copiades) + " amb les dades copiades)";
+                    repaint();
+                }));
         });
     }
 
@@ -3176,6 +3356,7 @@ private:
         }
         if (r.avisSeparacio.isNotEmpty()) missatge = "«"_ca + S (f->meta.titol) + "»: "_ca + r.avisSeparacio;
         const juce::File fl (S (fitxer));
+        f->analitzadaEl = juce::Time::currentTimeMillis();   // 1.101: per saber quina és la més nova si s'ajunten dues biblioteques
         f->mida = fl.getSize();
         f->data = fl.getLastModificationTime().toMilliseconds();
         // les etiquetes que proposa el Lector no s'hi posen soles: es mostren al menú «Afegeix»
@@ -3365,6 +3546,14 @@ private:
         if (! cands.empty() && afegides > 0) buscaInternet (cands.front().meta.grup, cands.front().meta.disc, false);
     }
 
+    /** 1.99: les dades desades d'una cançó, amb el compàs de la fitxa (no es desa amb les dades). */
+    std::optional<mibase::lector::DadesCanco> dadesAmbCompas (const mibase::cancons::Fitxa& f)
+    {
+        auto d = llegeixDadesDe (f.fitxer);
+        if (d) mibase::lector::posaMetrica (*d, f.compas);
+        return d;
+    }
+
     static std::vector<mibase::lector::AjustU> ajustosDe (const mibase::cancons::Fitxa& f)
     {
         std::vector<mibase::lector::AjustU> v;
@@ -3377,7 +3566,7 @@ private:
     /** 1.92: l'acompanyament per part, tornat a agrupar amb les parts d'ara de la fitxa (instantani, amb les dades desades). */
     void refesAcomp (mibase::cancons::Fitxa& f)
     {
-        auto dades = llegeixDadesDe (f.fitxer);
+        auto dades = dadesAmbCompas (f);
         if (! dades || dades->acompAtac.empty()) return;
         auto rc = mibase::lector::reconstrueix (*dades, f.desplacamentCompas, ajustosDe (f));
         if (rc.analisi.correcte) mibase::cancons::aplicaAcomp (f, rc.acomp);
@@ -3387,7 +3576,7 @@ private:
     {
         auto* f = bib.busca (fitxer);
         if (f == nullptr) return false;
-        auto dades = llegeixDadesDe (fitxer);
+        auto dades = dadesAmbCompas (*f);
         if (! dades) return false;
         auto rc = mibase::lector::reconstrueix (*dades, f->desplacamentCompas, ajustosDe (*f));
         if (! rc.analisi.correcte) return false;
@@ -3400,7 +3589,7 @@ private:
         r.presencia = std::move (rc.presencia);   // 1.97
         r.separada = dades->separada;
         r.graellaDeBateria = dades->graellaDeBateria;
-        analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f));
+        analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f));
         analitzada (fitxer, r);
         return true;
     }
@@ -3408,7 +3597,7 @@ private:
     /** 1.62: a la cua d'anàlisi, amb el primer temps que hagi mogut en Roger. */
     void cuaAnalisi (const std::string& fitxer)
     {
-        if (const auto* f = bib.busca (fitxer)) analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f));
+        if (const auto* f = bib.busca (fitxer)) analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f));
         analitzador.afegeix (fitxer);
     }
 

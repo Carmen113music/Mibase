@@ -54,17 +54,18 @@ namespace mibase::lector
     }
 
     std::vector<CompasPresencia> presenciaPerCompas (const std::array<std::vector<uint8_t>, numFontsPresencia>& nivells,
-                                                     const std::vector<uint8_t>& validPerTemps, int t0, size_t numCompassos)
+                                                     const std::vector<uint8_t>& validPerTemps, int t0, size_t numCompassos, int tempsPerCompas)
     {
         std::vector<CompasPresencia> r (numCompassos);
         if (t0 < 0) return r;
-        auto setzena = [&] (size_t k, int j) { return (size_t) t0 * 4 + k * 16 + (size_t) j; };
+        const int N = std::clamp (tempsPerCompas, 2, 4), S = N * 4;   // 1.99: temps i setzenes per compàs
+        auto setzena = [&] (size_t k, int j) { return (size_t) t0 * 4 + k * (size_t) S + (size_t) j; };
         for (size_t k = 0; k < numCompassos; ++k)
         {
             bool v = ! validPerTemps.empty();
-            for (int t = 0; t < 4 && v; ++t)
+            for (int t = 0; t < N && v; ++t)
             {
-                const size_t tp = (size_t) t0 + k * 4 + (size_t) t;
+                const size_t tp = (size_t) t0 + k * (size_t) N + (size_t) t;
                 v = tp < validPerTemps.size() && validPerTemps[tp] != 0;
             }
             r[k].valid = v;
@@ -77,7 +78,7 @@ namespace mibase::lector
             std::vector<int> mostra;
             for (size_t k = 0; k < numCompassos; ++k)
                 if (r[k].valid)
-                    for (int j = 0; j < 16; ++j)
+                    for (int j = 0; j < S; ++j)
                         if (const size_t i = setzena (k, j); i < nv.size()) mostra.push_back (nv[i]);
             if (mostra.empty()) continue;
             std::sort (mostra.begin(), mostra.end());
@@ -90,7 +91,7 @@ namespace mibase::lector
                 if (! c.valid) continue;
                 int n = 0, suma = 0;
                 uint16_t mask = 0;
-                for (int j = 0; j < 16; ++j)
+                for (int j = 0; j < S; ++j)
                 {
                     const size_t i = setzena (k, j);
                     if (i >= nv.size() || callaSempre || nv[i] < llindar) continue;
@@ -98,7 +99,7 @@ namespace mibase::lector
                     mask |= (uint16_t) (1u << j);
                 }
                 uint8_t nivell = 0;
-                if (n >= (f == PVeu ? 2 : 3))
+                if (n >= (f == PVeu ? 2 : (N == 4 ? 3 : 2)))
                 {
                     const double rel = ((double) suma / n - ref) / perDb;
                     nivell = rel > -6.0 ? 3 : rel > -12.0 ? 2 : 1;

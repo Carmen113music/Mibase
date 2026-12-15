@@ -35,6 +35,11 @@ namespace mibase::lector
         // 1.97: el nivell de cada instrument separat, per setzenes (buit = no n'hi ha), i quins temps s'han separat de debò
         std::array<std::vector<uint8_t>, numFontsPresencia> font16;
         std::vector<uint8_t> fontValid;
+        // 1.100: el baix com a notes i els cops de la guitarra, el piano i la resta, en segons: no depenen de la graella,
+        // així que amb aquestes dades es poden fer ritmes en tresets (6/8, 12/8) o de 3 temps sense tornar a analitzar
+        std::vector<NotaBaix> baixNotes;
+        std::array<std::vector<std::pair<double, float>>, numFontsPresencia> copsFont;
+        bool teEsdeveniments() const;
     };
 
     struct Reconstruccio
@@ -65,8 +70,10 @@ namespace mibase::lector
     DadesCanco ambAjustos (const DadesCanco& d, int desplacament, const std::vector<AjustU>& ajustos);
 
     /** Passa una llista de compassos (16 setzenes cadascun, a partir del temps «t0») a setzenes de tota la cançó, i a l'inrevés. */
-    void compassosASetzenes (const std::vector<CompasBaix>& c, int t0, size_t numTemps, std::vector<int8_t>& nota, std::vector<uint8_t>& atac);
-    void compassosASetzenes (const std::vector<Graella>& c, int t0, size_t numTemps, std::vector<std::array<uint8_t, numCarrils>>& s);
+    void compassosASetzenes (const std::vector<CompasBaix>& c, int t0, size_t numTemps, std::vector<int8_t>& nota, std::vector<uint8_t>& atac,
+                             int tempsPerCompas = 4);
+    void compassosASetzenes (const std::vector<Graella>& c, int t0, size_t numTemps, std::vector<std::array<uint8_t, numCarrils>>& s,
+                             int tempsPerCompas = 4);
 
     /** Arrodoneix els nombres a 16 bits (com es desen: ocupa la meitat) perquè el que es fa ara i el que es farà amb el
         fitxer siguin idèntics. desa() ja ho fa; s'ha de cridar abans de reconstrueix() a la primera anàlisi. */

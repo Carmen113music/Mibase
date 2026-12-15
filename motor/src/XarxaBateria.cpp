@@ -377,9 +377,9 @@ namespace mibase::lector
                 while (k + 1 < numC && iniciDeCompas (a, k + 1) <= t) ++k;
                 for (int kk = k; kk <= k + 1 && kk < numC; ++kk)
                 {
-                    const double i0 = iniciDeCompas (a, kk), i1 = iniciDeCompas (a, kk + 1), d = (i1 - i0) / 16.0;
+                    const double i0 = iniciDeCompas (a, kk), i1 = iniciDeCompas (a, kk + 1), d = (i1 - i0) / (4.0 * std::clamp (a.tempsPerCompas, 2, 4));   // 1.99
                     const int pas = (int) std::lround ((t - i0) / d);
-                    if (pas < 0 || pas > 15 || std::abs (t - (i0 + pas * d)) > d / 2) continue;
+                    if (pas < 0 || pas >= 4 * std::clamp (a.tempsPerCompas, 2, 4) || std::abs (t - (i0 + pas * d)) > d / 2) continue;
                     auto& v = r[(size_t) kk][(size_t) carril[c]][(size_t) pas];
                     v = std::max<uint8_t> (v, (uint8_t) std::clamp ((int) std::lround (40.0 + 87.0 * std::min (1.0f, act / 0.8f)), 1, 127));
                     break;

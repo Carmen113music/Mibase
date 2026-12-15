@@ -131,7 +131,7 @@ namespace mibase::lector
         Croma aCroma (const std::array<float, 12>& c) { Croma r {}; for (int k = 0; k < 12; ++k) r[(size_t) k] = c[(size_t) k]; return r; }
 
         /** 1.66: el primer temps del compàs (pas 5): on canvien més els acords i on pica més el baix. */
-        int faseDe (const Escoltat& esc)
+        int faseDe (const Escoltat& esc, int N = 4)
         {
             const auto& perTemps = esc.perTemps;
             const int numT = (int) perTemps.size();
@@ -147,15 +147,16 @@ namespace mibase::lector
             {
                 std::array<double, 4> punts {};
                 std::array<int, 4> quants {};
+                N = std::clamp (N, 2, 4);
                 for (int i = 1; i < numT; ++i)
                 {
                     const auto c0 = cromaNorm (aCroma (perTemps[(size_t) i - 1].croma)), c1 = cromaNorm (aCroma (perTemps[(size_t) i].croma));
                     double dot = 0.0;
                     for (int k = 0; k < 12; ++k) dot += c0[(size_t) k] * c1[(size_t) k];
-                    punts[(size_t) (i % 4)] += (1.0 - dot) * 2.0 + 0.3 * perTemps[(size_t) i].atacBaix;
-                    ++quants[(size_t) (i % 4)];
+                    punts[(size_t) (i % N)] += (1.0 - dot) * 2.0 + 0.3 * perTemps[(size_t) i].atacBaix;
+                    ++quants[(size_t) (i % N)];
                 }
-                for (int f = 1; f < 4; ++f)
+                for (int f = 1; f < N; ++f)
                     if (quants[(size_t) f] > 0 && punts[(size_t) f] / quants[(size_t) f] > punts[(size_t) fase] / std::max (1, quants[(size_t) fase])) fase = f;
             }
 
@@ -635,8 +636,8 @@ namespace mibase::lector
         const int f0 = temps1 (a);
         std::vector<uint8_t> v (a.temps.size() - 1, 0);
         for (size_t c = 0; c < valids.size(); ++c)
-            for (int j = 0; j < 4; ++j)
-                if (valids[c] && (size_t) f0 + c * 4 + (size_t) j < v.size()) v[(size_t) f0 + c * 4 + (size_t) j] = 1;
+            for (int j = 0; j < a.tempsPerCompas; ++j)
+                if (valids[c] && (size_t) f0 + c * (size_t) a.tempsPerCompas + (size_t) j < v.size()) v[(size_t) f0 + c * (size_t) a.tempsPerCompas + (size_t) j] = 1;
         milloraAmbHarmonia (a, cromaPerTemps (x, n, fs, a.temps, a.afinacio), v);
     }
 
@@ -648,12 +649,21 @@ namespace mibase::lector
         if (a.senseTercera.size() < a.puntsMig.size()) a.senseTercera.resize (a.puntsMig.size(), 0);
         for (size_t m = 0; m < a.puntsMig.size(); ++m)
         {
-            const size_t i0 = f0 + m * 2;
-            if (i0 + 1 >= perTemps.size() || i0 + 1 >= valids.size()) break;
-            if (! valids[i0] || ! valids[i0 + 1]) continue;   // els compassos copiats no es toquen
+            // 1.99: el mig compàs fa 2 temps (de 4), 2 o 1 (de 3) o 1 (de 2)
+            const size_t N = (size_t) std::clamp (a.tempsPerCompas, 2, 4), pm = (N + 1) / 2;
+            const size_t i0 = f0 + (m / 2) * N + (m % 2 ? pm : 0), nt = m % 2 ? N - pm : pm;
+            if (i0 + nt > perTemps.size() || i0 + nt > valids.size()) break;
+            bool totsValids = true;
+            for (size_t j = 0; j < nt; ++j) totsValids = totsValids && valids[i0 + j];
+            if (! totsValids) continue;   // els compassos copiats no es toquen
             Croma c {};
-            for (int k = 0; k < 12; ++k) c[(size_t) k] = (double) perTemps[i0][(size_t) k] + perTemps[i0 + 1][(size_t) k];
-            if ((double) perTemps[i0][12] + perTemps[i0 + 1][12] < 1e-6) continue;   // l'acompanyament calla
+            double en = 0.0;
+            for (size_t j = 0; j < nt; ++j)
+            {
+                for (int k = 0; k < 12; ++k) c[(size_t) k] += (double) perTemps[i0 + j][(size_t) k];
+                en += (double) perTemps[i0 + j][12];
+            }
+            if (en < 1e-6) continue;   // l'acompanyament calla
             const double mn = *std::min_element (c.begin(), c.end());
             for (auto& v : c) v -= mn;
             const double nn = norma (c);
@@ -1070,10 +1080,16 @@ namespace mibase::lector
             if (nn > 0.0) for (auto& v : c) v /= nn;
             return c;
         };
-        const int fase = ((esc.fase + desplacament) % 4 + 4) % 4;
-        const int numCompassos = (numT - fase) / 4;
+        const int N = std::clamp (esc.tempsPerCompas, 2, 4);   // 1.99: temps per compàs
+        const int fase = ((faseDeCompas (esc) + desplacament) % N + N) % N;
+        const int numCompassos = (numT - fase) / N;
         if (numCompassos < 4) { a.error = "No s'hi troben prou compassos"; return a; }
         a.iniciCompas = temps[(size_t) fase];
+        a.tempsPerCompas = N; a.ternari = esc.ternari; a.seguretatCompas = esc.seguretatCompas; a.nomCompas = esc.nomCompas;
+        // els mitjos compassos: de 4, 2 + 2; de 3, 2 + 1; de 2, 1 + 1
+        const int primeraMeitat = (N + 1) / 2;
+        auto iniciMig = [&] (int m) { return fase + (m / 2) * N + (m % 2 ? primeraMeitat : 0); };
+        auto tempsMig = [&] (int m) { return m % 2 ? N - primeraMeitat : primeraMeitat; };
 
         // ---- 6. Acords per mitjos compassos (Viterbi sobre majors i menors) ----
         const auto pl = plantilles();
@@ -1086,9 +1102,9 @@ namespace mibase::lector
         {
             Croma c {}, b {};
             double e = 0.0;
-            for (int k = 0; k < 2; ++k)
+            for (int k = 0; k < tempsMig (m); ++k)
             {
-                const auto& pt = perTemps[(size_t) (fase + m * 2 + k)];
+                const auto& pt = perTemps[(size_t) (iniciMig (m) + k)];
                 for (int j = 0; j < 12; ++j) { c[(size_t) j] += pt.croma[(size_t) j]; b[(size_t) j] += pt.baix[(size_t) j]; }
                 e += pt.e;
             }
@@ -1134,9 +1150,9 @@ namespace mibase::lector
             for (int k = 0; k < numCompassos; ++k)
             {
                 struct { Croma croma {}; double e = 0.0, eb = 0.0, em = 0.0, ea = 0.0; } s;
-                for (int j = 0; j < 4; ++j)
+                for (int j = 0; j < N; ++j)
                 {
-                    const auto& pt = perTemps[(size_t) (fase + k * 4 + j)];
+                    const auto& pt = perTemps[(size_t) (fase + k * N + j)];
                     for (int i = 0; i < 12; ++i) s.croma[(size_t) i] += pt.croma[(size_t) i];
                     s.e += pt.e; s.eb += pt.eb; s.em += pt.em; s.ea += pt.ea;
                 }
@@ -1167,9 +1183,9 @@ namespace mibase::lector
                 // 1.66: de les sumes de cada temps (les trames dels 4 temps són les mateixes que les del compàs)
                 auto& x = trets[(size_t) k];
                 double sm[11] = {}, nT = 0.0;
-                for (int j = 0; j < 4; ++j)
+                for (int j = 0; j < N; ++j)
                 {
-                    const auto& pt = perTemps[(size_t) (fase + k * 4 + j)];
+                    const auto& pt = perTemps[(size_t) (fase + k * N + j)];
                     for (int q = 0; q < 11; ++q) sm[q] += pt.timbre[(size_t) q];
                     nT += pt.tramesTimbre;
                 }
@@ -1208,5 +1224,31 @@ namespace mibase::lector
         avanca (1.0f);
         a.correcte = true;
         return a;
+    }
+
+    // ---- 1.99: el compàs ----------------------------------------------------------------------------------------------
+    int faseDeCompas (const Escoltat& e)
+    {
+        const int N = std::clamp (e.tempsPerCompas, 2, 4);
+        if (N == 4) return ((e.fase % 4) + 4) % 4;
+        if (e.faseN >= 0) return e.faseN % N;
+        return faseDe (e, N);
+    }
+
+    int tempsDelCompas (const std::string& nom, bool ternari, double bpm)
+    {
+        if (nom == "3/4") return 3;
+        if (nom == "6/8") return ternari || bpm < 85.0 ? 2 : 3;
+        if (nom == "2/4") return 2;
+        return 4;   // 4/4, 12/8
+    }
+
+    void posaCompas (Escoltat& e, const std::string& nom, bool ternari, float seguretat, int fase)
+    {
+        e.nomCompas = nom;
+        e.ternari = ternari || nom == "6/8" || nom == "12/8";
+        e.seguretatCompas = seguretat;
+        e.tempsPerCompas = tempsDelCompas (nom, ternari, e.bpm);
+        e.faseN = e.tempsPerCompas == 4 ? -1 : fase;
     }
 }

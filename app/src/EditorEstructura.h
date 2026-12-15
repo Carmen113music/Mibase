@@ -34,6 +34,7 @@ public:
         std::vector<mibase::lector::AjustU> ajustos;
         std::vector<double> banderetes;   // 1.89
         double bpmGraella = 0.0;          // 1.89: 0 = els compassos segueixen els cops de la cançó
+        int tempsPerCompas = 4;           // 1.99: per dibuixar els temps i fer el clic
     };
     struct Resultat
     {
@@ -83,7 +84,7 @@ public:
         btBpmMes.onClick = [this] { posaBpm (bpmAra() + (juce::ModifierKeys::currentModifiers.isShiftDown() ? 0.1 : 0.01)); };
         btBpmBanderetes.onClick = [this]
         {
-            const double b = mibase::estructura::bpmDeBanderetes (banderetes, bpmAra());
+            const double b = mibase::estructura::bpmDeBanderetes (banderetes, bpmAra(), dades.tempsPerCompas);
             if (b > 0.0) posaBpm (b);
         };
         btBpmLliure.onClick = [this] { desaPerDesfer(); bpmGraella = 0.0; refaGraella(); mostraBpm(); };
@@ -224,7 +225,7 @@ public:
             if (pxCompas() > 40.0)
             {
                 g.setColour (tema::linia.withAlpha (0.7f));
-                for (int j = 1; j < 4; ++j) g.drawVerticalLine (xDe (a + (b - a) * j / 4.0), (float) zOna.getY(), (float) zOna.getBottom());
+                for (int j = 1; j < dades.tempsPerCompas; ++j) g.drawVerticalLine (xDe (a + (b - a) * j / (double) dades.tempsPerCompas), (float) zOna.getY(), (float) zOna.getBottom());
             }
         }
         pintaOna (g);
@@ -467,7 +468,7 @@ private:
     Boto btBpmLliure { "Segueix la cançó"_ca, std::nullopt, Boto::Estil::Secundari };
     double bpmGraella = 0.0;
 
-    double bpmAra() const { return bpmGraella > 0.0 ? bpmGraella : mibase::estructura::bpmDeCompassos (compassos); }
+    double bpmAra() const { return bpmGraella > 0.0 ? bpmGraella : mibase::estructura::bpmDeCompassos (compassos, dades.tempsPerCompas); }
     void mostraBpm()
     {
         edBpm.setText (juce::String (bpmAra(), 2).replaceCharacter ('.', ','), false);
@@ -755,7 +756,7 @@ private:
         {
             const double a = compassos[(size_t) k], b = compassos[(size_t) k + 1];
             if (b < t) continue;
-            for (int j = 0; j < 4; ++j) clic (a + (b - a) * j / 4.0, j == 0);
+            for (int j = 0; j < dades.tempsPerCompas; ++j) clic (a + (b - a) * j / (double) dades.tempsPerCompas, j == 0);
         }
     }
 
