@@ -88,6 +88,7 @@ namespace mibase::cancons
         std::string compas = "4/4";
         bool compasCorregit = false, ternari = false;
         int tempsPerCompas = 4;             // quants temps del Lector fa cada compàs (4, 3 o 2)
+        bool bateriaDeSeparada = false;     // 1.105: els cops de la bateria es van treure de la bateria separada (per comparar)
         double factorTemps = 1.0;           // 1.102: «x2» / «/2»: els temps del Lector, doblats (2, 4) o a la meitat (0,5, 0,25)
         float seguretatCompas = 0.0f;
 

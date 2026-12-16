@@ -843,6 +843,11 @@ namespace mibase::cancons
         std::snprintf (b, sizeof b, " \xC2\xB7 Seguretat: %d %%", (int) std::lround (f.seguretat() * 100.0f));
         s += b;
         if (f.bpmCorregit || f.tonCorregida) s += " \xC2\xB7 corregida a m\xC3\xA0";
+        // 1.106: el compàs i quants temps fa cada compàs (per diagnosticar)
+        std::snprintf (b, sizeof b, "\n  Comp\xC3\xA0s: %s (%d temps per comp\xC3\xA0s%s%s%s)", f.compas.c_str(), f.tempsPerCompas,
+                       f.ternari ? ", ternari" : "", f.compasCorregit ? ", triat a m\xC3\xA0" : "", std::abs (f.factorTemps - 1.0) > 1e-9 ? ", tempo canviat" : "");
+        s += b;
+        if (f.compassos.size() >= 2) { std::snprintf (b, sizeof b, " \xC2\xB7 %d compassos", (int) f.compassos.size() - 1); s += b; }
         std::string est;
         for (auto& sc : f.seccions) { if (! est.empty()) est += " \xC2\xB7 "; est += sc.nom + " " + std::to_string (sc.compasFi - sc.compasIni); }
         s += "\n  Estructura: " + est;
@@ -1192,6 +1197,7 @@ namespace mibase::cancons
             if (! f.generesInternet.empty()) c["generesInternet"] = f.generesInternet;
             if (f.desplacamentCompas != 0) c["desplacamentCompas"] = f.desplacamentCompas;
             if (std::abs (f.factorTemps - 1.0) > 1e-9) c["factorTemps"] = f.factorTemps;   // 1.102
+            if (f.bateriaDeSeparada) c["bateriaDeSeparada"] = true;   // 1.105
             if (f.compas != "4/4" || f.compasCorregit || f.ternari)   // 1.99
             {
                 c["compas"] = f.compas;
@@ -1371,6 +1377,7 @@ namespace mibase::cancons
             f.generesInternet = textos (c, "generesInternet");
             f.desplacamentCompas = (int) nombre (c, "desplacamentCompas", 0.0);
             f.factorTemps = std::clamp (nombre (c, "factorTemps", 1.0), 0.25, 4.0);   // 1.102
+            f.bateriaDeSeparada = boolea (c, "bateriaDeSeparada", false);   // 1.105
             f.compas = text (c, "compas");   // 1.99
             if (f.compas.empty()) f.compas = "4/4";
             f.tempsPerCompas = std::clamp ((int) nombre (c, "tempsPerCompas", 4.0), 2, 4);

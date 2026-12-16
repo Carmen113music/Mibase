@@ -47,7 +47,7 @@ namespace actualitzacions
             dir.createDirectory();
             desti = dir.getChildFile ("Mibase-instalador-" + juce::String (versio.versio) + ".exe");
             finestra = std::make_unique<juce::AlertWindow> ("Actualitzant Mibase"_ca,
-                "Baixant la versió "_ca + juce::String (versio.versio) + "… Quan acabi, Mibase es tancarà, s'instal·larà la versió nova i es tornarà a obrir."_ca,
+                "Baixant la versió "_ca + juce::String (versio.versio) + "… Quan acabi, Mibase es tancarà, s'instal·larà sol (sense cap finestra) i es tornarà a obrir en uns segons."_ca,
                 juce::MessageBoxIconType::NoIcon);
             finestra->addProgressBarComponent (progres);
             finestra->addButton ("Cancel·la"_ca, 0, juce::KeyPress (juce::KeyPress::escapeKey));
@@ -92,10 +92,12 @@ namespace actualitzacions
                 delete this;
                 return;
             }
-            // L'instal·lador, en mode silenciós (només es veu la barra de progrés), a la mateixa carpeta que ara
+            // 1.103: l'instal·lador sense cap finestra (ni carpeta, ni «Següent», ni barra), a la mateixa carpeta que ara; quan
+            // acaba torna a obrir Mibase. Si alguna cosa falla, queda escrit a «Mibase-actualitzacio.log» (carpeta temporal)
             const auto carpeta = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
-            const juce::String params = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /PASSWORD=" + contrasenya
-                                        + " /DIR=\"" + carpeta.getFullPathName() + "\"";
+            const auto registre = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Mibase-actualitzacio.log");
+            const juce::String params = "/VERYSILENT /SP- /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /CLOSEAPPLICATIONS /PASSWORD=" + contrasenya
+                                        + " /DIR=\"" + carpeta.getFullPathName() + "\" /LOG=\"" + registre.getFullPathName() + "\"";
             if (! desti.startAsProcess (params))
             {
                 juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Actualització"_ca,

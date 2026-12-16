@@ -20,6 +20,7 @@ DefaultGroupName=Mibase
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+UsePreviousPrivileges=yes
 UsePreviousAppDir=yes
 OutputDir=..\sortida
 OutputBaseFilename=Mibase-instalador-{#Versio}
@@ -51,5 +52,15 @@ Name: "{autoprograms}\Mibase"; Filename: "{app}\Mibase.exe"
 Name: "{autodesktop}\Mibase"; Filename: "{app}\Mibase.exe"; Tasks: escriptori
 
 [Run]
-; També en mode silenciós (quan Mibase s'actualitza sol): així es torna a obrir quan acaba
-Filename: "{app}\Mibase.exe"; Description: "Obre Mibase"; Flags: nowait postinstall
+; També quan Mibase s'actualitza sol (sense finestres): així es torna a obrir quan acaba (/NOREOBRE: no)
+Filename: "{app}\Mibase.exe"; Description: "Obre Mibase"; Flags: nowait postinstall; Check: Reobre
+
+[Code]
+function Reobre: Boolean;
+var
+  i: Integer;
+begin
+  Result := True;
+  for i := 1 to ParamCount do
+    if CompareText (ParamStr (i), '/NOREOBRE') = 0 then Result := False;
+end;

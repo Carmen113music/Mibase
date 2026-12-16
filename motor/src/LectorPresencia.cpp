@@ -122,6 +122,7 @@ namespace mibase::lector
             std::snprintf (b, sizeof (b), ":%04x", (unsigned) c.veu);
             t += b;
         }
+        if (c.paper != 0) { t += '/'; t += c.paper; }   // 1.104
         return t;
     }
 
@@ -138,12 +139,15 @@ namespace mibase::lector
             c.nivell[(size_t) f] = (uint8_t) (ch - '0');
         }
         c.valid = true;
-        if (t.size() > (size_t) numFontsPresencia)
+        size_t p = (size_t) numFontsPresencia;
+        if (p < t.size() && t[p] == ':')
         {
-            if (t[(size_t) numFontsPresencia] != ':' || t.size() != (size_t) numFontsPresencia + 5) return false;
-            c.veu = (uint16_t) std::strtoul (t.substr ((size_t) numFontsPresencia + 1).c_str(), nullptr, 16);
+            if (t.size() < p + 5) return false;
+            c.veu = (uint16_t) std::strtoul (t.substr (p + 1, 4).c_str(), nullptr, 16);
+            p += 5;
         }
-        return true;
+        if (p < t.size() && t[p] == '/' && t.size() == p + 2) { c.paper = t[p + 1]; p += 2; }   // 1.104
+        return p == t.size();
     }
 
     int anticipacioVeu (const CompasPresencia& abans, const CompasPresencia& despres)
