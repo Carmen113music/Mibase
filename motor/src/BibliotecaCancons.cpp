@@ -1192,6 +1192,7 @@ namespace mibase::cancons
             if (! f.generesInternet.empty()) c["generesInternet"] = f.generesInternet;
             if (f.desplacamentCompas != 0) c["desplacamentCompas"] = f.desplacamentCompas;
             if (std::abs (f.factorTemps - 1.0) > 1e-9) c["factorTemps"] = f.factorTemps;   // 1.102
+            if (f.bateriaDeSeparada) c["bateriaDeSeparada"] = true;   // 1.105
             if (f.compas != "4/4" || f.compasCorregit || f.ternari)   // 1.99
             {
                 c["compas"] = f.compas;
@@ -1371,6 +1372,7 @@ namespace mibase::cancons
             f.generesInternet = textos (c, "generesInternet");
             f.desplacamentCompas = (int) nombre (c, "desplacamentCompas", 0.0);
             f.factorTemps = std::clamp (nombre (c, "factorTemps", 1.0), 0.25, 4.0);   // 1.102
+            f.bateriaDeSeparada = boolea (c, "bateriaDeSeparada", false);   // 1.105
             f.compas = text (c, "compas");   // 1.99
             if (f.compas.empty()) f.compas = "4/4";
             f.tempsPerCompas = std::clamp ((int) nombre (c, "tempsPerCompas", 4.0), 2, 4);

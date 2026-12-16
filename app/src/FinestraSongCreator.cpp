@@ -156,6 +156,7 @@ namespace
     }
     bool modelInstallat() { return fitxerModel().getSize() > 50000000; }
     std::atomic<bool> separacioActiva { true };   // el botó «Separa els instruments» (es desa a separa.txt)
+    std::atomic<bool> bateriaSeparada { false };   // 1.105: la xarxa de bateria escolta la bateria separada (es desa a bateria.txt)
     std::atomic<bool> mapaSencer { true };        // 1.97: se separa tota la cançó (el mapa de qui toca a cada compàs, sencer; es desa a mapa.txt)
     bool algunModel() { return (modelInstallat() && fitxerSeparador().existsAsFile()) || (potOnnx && modelOnnxInstallat() && fitxerSeparador (true).existsAsFile()); }
     bool separadorDisponible() { return separacioActiva.load() && algunModel(); }
@@ -174,6 +175,8 @@ namespace
         double segons = 0.0;
         bool separada = false;
         bool graellaDeBateria = false;   // 1.54: els compassos surten de la bateria
+        bool bateriaDeSeparada = false;  // 1.105: els cops de la bateria són de la bateria separada (no de la cançó sencera)
+        bool refet = false;              // 1.105: refet amb les dades desades (moure l'u...), no analitzat de nou
         std::vector<std::string> etiquetesAmbient;   // 1.63: escoltant la cançó (en català)
         std::shared_ptr<mibase::lector::DadesCanco> dades;   // 1.66: el que s'ha sentit (per moure l'u sense tornar a analitzar)
     };
@@ -549,6 +552,19 @@ namespace
             const auto origen = mibase::lector::origenDeCompassos (a, trossos);
             {
                 const auto bat = recolloca ("drums.f32");
+                // 1.105 (per provar): la xarxa de bateria, sobre la bateria separada en comptes de la cançó sencera. Només si
+                // s'ha separat tota la cançó (mapa sencer); els temps i els compassos continuen sortint de la cançó sencera
+                if (bateriaSeparada && trossos.size() == 1 && trossos[0].compasIni == 0 && res.dades != nullptr)
+                    if (const auto& x = xarxa(); x.llesta())
+                    {
+                        const auto act2 = x.activacions (bat.data(), bat.size(), fsS, [this] (float) { return ! threadShouldExit(); });
+                        if (! act2.empty() && ! threadShouldExit())
+                        {
+                            res.dades->cops = mibase::lector::copsXarxa (act2);
+                            res.bateria = mibase::lector::graellaDeCops (res.dades->cops, a);
+                            res.bateriaDeSeparada = true;
+                        }
+                    }
                 // si la xarxa no ha pogut (sense pesos), el detector d'abans sobre la bateria separada
                 if (res.bateria.empty())
                 {
@@ -2161,6 +2177,7 @@ public:
             separacioActiva = ! f.existsAsFile() || f.loadFileAsString().trim() != "0";
             const auto fm = carpetaSongCreator().getChildFile ("mapa.txt");   // 1.97
             mapaSencer = ! fm.existsAsFile() || fm.loadFileAsString().trim() != "0";
+            bateriaSeparada = carpetaSongCreator().getChildFile ("bateria.txt").loadFileAsString().trim() == "1";   // 1.105
         }
         actualitzaSeparador();
         btCopia.setTooltip ("Copia el resum de les cançons del disc (tempo, tonalitat, estructura i acords) per enganxar-lo on vulguis"_ca);
@@ -3413,7 +3430,7 @@ private:
             g.setColour (tema::textMig);
             juce::String linia = textBpm (f->bpm) + " bpm \xc2\xb7 "_ca + S (f->nomTonalitat()) + " \xc2\xb7 seguretat "_ca + juce::String (juce::roundToInt (f->seguretat() * 100)) + " %";
             if (f->referencia) linia += " \xc2\xb7 referència"_ca;
-            if (! f->bateria.empty()) linia += " \xc2\xb7 bateria"_ca;
+            if (! f->bateria.empty()) linia += f->bateriaDeSeparada ? " \xc2\xb7 bateria (separada)"_ca : " \xc2\xb7 bateria"_ca;   // 1.105
             g.drawText (linia, 38, 20, w - 48, 16, juce::Justification::centredLeft, true);
         }
     }
@@ -3444,6 +3461,7 @@ private:
         if (r.separada) mibase::cancons::aplicaAcomp (*f, r.acomp);   // 1.92: amb les parts de la fitxa (també les corregides)
         if (r.separada) mibase::cancons::aplicaPresencia (*f, r.presencia);   // 1.97
         if (! r.bateria.empty()) mibase::cancons::aplicaBateria (*f, r.bateria);   // 1.52: també sense separar (xarxa)
+        if (! r.refet) f->bateriaDeSeparada = r.bateriaDeSeparada;   // 1.105
         if (r.dispositiu.isNotEmpty())
         {
             darrerDispositiu = r.dispositiu + " \xc2\xb7 "_ca + juce::String (r.segons, 1).replaceCharacter ('.', ',') + " s";
@@ -3690,6 +3708,7 @@ private:
         r.presencia = std::move (rc.presencia);   // 1.97
         r.separada = dades->separada;
         r.graellaDeBateria = dades->graellaDeBateria;
+        r.refet = true;   // 1.105
         analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f), f->factorTemps);
         analitzada (fitxer, r);
         return true;
@@ -3920,6 +3939,9 @@ private:
             juce::PopupMenu m;
             m.addItem (1, separacioActiva ? "Apaga la separació"_ca : "Encén la separació"_ca);
             m.addItem (3, "Mapa sencer: separa tota la cançó (més lent, però se sap qui toca a cada compàs)"_ca, true, mapaSencer.load());
+            m.addSectionHeader ("Els cops de la bateria (per provar quina va millor)"_ca);   // 1.105
+            m.addItem (4, "De la cançó sencera (com fins ara)"_ca, true, ! bateriaSeparada.load());
+            m.addItem (5, "De la bateria separada (cal el mapa sencer)"_ca, true, bateriaSeparada.load());
             if (potOnnx && modelInstallat() && ! modelOnnxInstallat())
                 m.addItem (2, "Baixa el model per a la targeta gràfica (174 MB, molt més ràpid)"_ca);
             m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btSeparador), [sp = juce::Component::SafePointer<Contingut> (this)] (int r)
@@ -3928,6 +3950,7 @@ private:
                 if (r == 1) sp->commutaSeparacio();
                 else if (r == 2) sp->comencaBaixada();
                 else if (r == 3) sp->commutaMapaSencer();
+                else if (r == 4 || r == 5) sp->triaBateriaSeparada (r == 5);
             });
             return;
         }
@@ -3943,6 +3966,17 @@ private:
             {
                 if (sp != nullptr && r == 1) sp->comencaBaixada();
             }));
+    }
+
+    void triaBateriaSeparada (bool sep)   // 1.105
+    {
+        bateriaSeparada = sep;
+        carpetaSongCreator().createDirectory();
+        carpetaSongCreator().getChildFile ("bateria.txt").replaceWithText (sep ? "1" : "0");
+        missatge = sep ? (mapaSencer ? "Bateria: les cançons que analitzis a partir d'ara treuran els cops de la bateria separada. Torna a analitzar les que vulguis comparar."_ca
+                                     : "Bateria separada: cal el mapa sencer (menú del separador); mentrestant es fa servir la cançó sencera"_ca)
+                       : "Bateria: les cançons que analitzis a partir d'ara treuran els cops de la cançó sencera (com fins ara)"_ca;
+        repaint();
     }
 
     void commutaMapaSencer()   // 1.97
