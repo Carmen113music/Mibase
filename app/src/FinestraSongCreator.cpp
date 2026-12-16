@@ -2252,6 +2252,7 @@ public:
             if (nou < 0.24 || nou > 4.1) { missatge = "El tempo ja no es pot canviar més d'aquesta manera"_ca; repaint(); return; }
             f->factorTemps = nou;
             mibase::cancons::corregeixBpm (*f, f->bpm * x);
+            if (f->bpmGraella > 0.0) f->bpmGraella = std::round (f->bpmGraella * x * 100.0) / 100.0;   // 1.106.3: el tempo fix de l'editor, també
             if (! f->compasCorregit)   // el compàs es torna a mirar amb els temps nous (un 6/8 a 170 passa a ser a 85)
                 if (auto d = llegeixDadesDe (f->fitxer))
                 {
@@ -2489,6 +2490,8 @@ public:
                 }
                 fx->banderetesU = r.banderetes;   // 1.89
                 fx->bpmGraella = r.bpmGraella;
+                if (std::abs (r.factorTemps - 1.0) > 1e-9)   // 1.106.3: el tempo fix ha refet els temps (×2, /2, ×3/2, ×2/3)
+                    fx->factorTemps = std::clamp (fx->factorTemps * r.factorTemps, 0.25, 4.0);
                 if (r.bpmGraella > 0.0)
                 {
                     fx->bpm = r.bpmGraella;

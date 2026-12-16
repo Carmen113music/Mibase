@@ -777,6 +777,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.106.3** — **El tempo de l'editor d'estructura refà els compassos de debò**. Si a l'editor escrius un tempo fix que és el doble, la meitat, 3/2 o 2/3 del que fan els compassos (per exemple 145 en una cançó que el Lector havia comptat a 96), es refan els temps i ara surt el nombre de compassos bo (abans els mateixos compassos s'arronsaven i no arribaven al final de la cançó). Es pot desfer. I si canvies el tempo a la fitxa (x2, /2 o escrivint-lo), el tempo fix de l'editor també canvia.
 - **1.106.2** — **Tempo d'un temps i mig**. Si el Lector ha comptat cada temps i mig (per exemple 96 bpm en una cançó de 145, cosa que passa amb ritmes sincopats), escriu el tempo bo a la fitxa: si és 3/2 o 2/3 del que hi havia (com abans el doble o la meitat), es refan els temps i els compassos en un moment, sense tornar a analitzar.
 - **1.106.1** — «Copia el resultat del disc» també diu el compàs de cada cançó, quants temps fa cada compàs i quants compassos té (per trobar errors de compàs).
 - **1.106.0** — **Botó «Atura l'anàlisi»**. Mentre el Lector té cançons a la cua, a la barra de baix surt «Atura l'anàlisi»: treu de la cua totes les que falten (la que s'està analitzant s'acaba). Les que es tornaven a analitzar es queden amb l'anàlisi d'abans; les que no s'havien analitzat mai, s'analitzaran la propera vegada que obris Mibase.

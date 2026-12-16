@@ -45,6 +45,7 @@ public:
         std::vector<mibase::lector::AjustU> ajustos;
         std::vector<double> banderetes;
         double bpmGraella = 0.0;
+        double factorTemps = 1.0;   // 1.106.3: si el tempo fix és el doble, la meitat, ×3/2 o ×2/3 dels temps, s'han refet els temps
     };
 
     std::function<void (std::shared_ptr<mibase::bateria::Mostra>)> escolta;   // nullptr: atura
@@ -63,6 +64,7 @@ public:
         if (banderetes.empty() && dades.bpmGraella <= 0.0)
             for (auto& a : dades.ajustos) if (a.cap >= 0.0) banderetes.push_back (a.cap);   // 1.88: les banderetes desades
         bpmGraella = dades.bpmGraella;
+        sentitOriginal = dades.sentit;   // 1.106.3: per refer els temps si el tempo fix ho demana
         // 1.89: el tempo (amb decimals)
         edBpm.setJustification (juce::Justification::centred);
         edBpm.setFont (dibuix::lletra (13.0f, true));
@@ -433,7 +435,16 @@ private:
     std::vector<mibase::lector::AjustU> ajustos;
     std::vector<double> banderetes;
     bool graellaCanviada = false;
-    struct Pas { mibase::estructura::Parts parts; std::vector<double> compassos, banderetes; int desplacament; std::vector<mibase::lector::AjustU> ajustos; bool graella; double bpm; };
+    struct Pas { mibase::estructura::Parts parts; std::vector<double> compassos, banderetes; int desplacament; std::vector<mibase::lector::AjustU> ajustos; bool graella; double bpm; double factor = 1.0; };
+    std::optional<mibase::lector::DadesCanco> sentitOriginal;   // 1.106.3: les dades tal com han arribat
+    double factorCanvi = 1.0;                                    // i el canvi de tempo fet aquí
+    void refaSentit()
+    {
+        if (! sentitOriginal.has_value()) return;
+        auto d = *sentitOriginal;
+        if (std::abs (factorCanvi - 1.0) > 1e-9) mibase::lector::canviaTempo (d, factorCanvi);
+        dades.sentit = std::move (d);
+    }
     std::vector<Pas> historial;
 
     juce::AudioBuffer<float> audio;
@@ -480,6 +491,17 @@ private:
     {
         if (! dades.sentit.has_value() || b < 20.0 || b > 400.0) { mostraBpm(); return; }
         desaPerDesfer();
+        // 1.106.3: si el tempo nou és el doble, la meitat, 3/2 o 2/3 del que fan els compassos, els temps del Lector no
+        // eren bons: es refan (com «x2» i «/2» de la fitxa) i així el nombre de compassos és el bo
+        const double ara = mibase::estructura::bpmDeCompassos (compassos, dades.tempsPerCompas);
+        if (ara > 0.0 && sentitOriginal.has_value())
+            for (double x : { 2.0, 0.5, 1.5, 2.0 / 3.0 })
+                if (std::abs (b / ara / x - 1.0) < 0.035)
+                {
+                    factorCanvi *= x;
+                    refaSentit();
+                    break;
+                }
         bpmGraella = std::round (b * 100.0) / 100.0;
         refaGraella();
         mostraBpm();
@@ -773,7 +795,7 @@ private:
     // ---- canvis ------------------------------------------------------------------------------------------------------
     void desaPerDesfer()
     {
-        historial.push_back ({ parts, compassos, banderetes, desplacament, ajustos, graellaCanviada, bpmGraella });
+        historial.push_back ({ parts, compassos, banderetes, desplacament, ajustos, graellaCanviada, bpmGraella, factorCanvi });
         if (historial.size() > 100) historial.erase (historial.begin());
     }
     void desfes()
@@ -782,6 +804,7 @@ private:
         const auto p = historial.back();
         historial.pop_back();
         parts = p.parts; compassos = p.compassos; banderetes = p.banderetes; desplacament = p.desplacament; ajustos = p.ajustos; graellaCanviada = p.graella; bpmGraella = p.bpm;
+        if (std::abs (p.factor - factorCanvi) > 1e-9) { factorCanvi = p.factor; refaSentit(); }   // 1.106.3
         mostraBpm();
         triada = selA = selB = -1;
         repaint();
@@ -909,7 +932,7 @@ private:
     void tanca (bool desar)
     {
         aturaSo();
-        if (desar && onDesa) onDesa ({ parts, compassos, graellaCanviada, desplacament, ajustos, banderetes, bpmGraella });
+        if (desar && onDesa) onDesa ({ parts, compassos, graellaCanviada, desplacament, ajustos, banderetes, bpmGraella, factorCanvi });
         if (onTanca) onTanca();
     }
 };
