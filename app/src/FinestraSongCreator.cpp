@@ -615,6 +615,18 @@ namespace
                 dd.fontValid.assign (nT, 0);
                 for (size_t i = 0; i < nT; ++i) dd.fontValid[i] = separatDeDebo (i) ? 1 : 0;
             }
+            // 1.104: què fa l'acompanyament (guitarres, piano i la resta, junts): rasgueig, arpegi, riff, lead...
+            {
+                std::vector<float> ac;
+                for (const char* nom : { "guitar.f32", "piano.f32", "other.f32" })
+                {
+                    if (! dir.getChildFile (nom).existsAsFile()) continue;
+                    const auto x = recolloca (nom);
+                    if (ac.empty()) ac = x;
+                    else for (size_t i = 0; i < ac.size() && i < x.size(); ++i) ac[i] += x[i];
+                }
+                dd.altres = ac.empty() ? mibase::lector::EscoltaAltres {} : mibase::lector::escoltaAltres (ac.data(), ac.size(), fsS, a.afinacio);
+            }
             res.separada = true;
             prog = 1.0f;
         }
@@ -1622,6 +1634,12 @@ private:
     juce::Rectangle<int> zonaMapa() const { return zEstructura.withTrimmedTop (88).withHeight (altMapa - 4); }
     juce::Rectangle<int> zonaProgressions() const { return zEstructura.withTrimmedTop (92 + altMapa); }
 
+    struct ColorPaper { char lletra; uint32_t argb; juce::Colour color() const { return juce::Colour (argb); } };
+    static constexpr ColorPaper papers[] = {   // 1.104: el que fa l'acompanyament (la fila «Fa» del mapa)
+        { mibase::lector::paperRasgueig, 0xffff8a1f }, { mibase::lector::paperSostingut, 0xffa77bf0 },
+        { mibase::lector::paperArpegi, 0xff5b8def },   { mibase::lector::paperRiff, 0xffe8463c },
+        { mibase::lector::paperPower, 0xff9e1f1f },    { mibase::lector::paperLead, 0xfff2d03b } };
+
     void dibuixaMapa (juce::Graphics& g, const mibase::cancons::Fitxa& f, int total)
     {
         namespace lc = mibase::lector;
@@ -1647,6 +1665,9 @@ private:
             for (auto& c : f.presencia) sap = sap || c.sap (fl.font);
             if (sap) files.push_back (fl);
         }
+        // 1.104: què fa l'acompanyament a cada compàs (una fila més, a sobre de tot)
+        const bool ambPaper = std::any_of (f.presencia.begin(), f.presencia.end(), [] (const lc::CompasPresencia& c) { return c.valid && c.paper != 0; });
+        if (ambPaper) files.insert (files.begin(), Fila { -1, "Fa", juce::Colour (0xffe0e0e6) });
         const bool senseGP = std::none_of (files.begin(), files.end(), [] (const Fila& x) { return x.font == lc::PGuitarra || x.font == lc::PPiano; });
         int separats = 0;
         for (auto& c : f.presencia) separats += c.valid;
@@ -1656,6 +1677,21 @@ private:
         if (separats < (int) f.presencia.size()) titol += " \xc2\xb7 RATLLAT: NO SEPARAT (MAPA SENCER APAGAT)"_ca;
         if (senseGP) titol += " \xc2\xb7 GUITARRES I TECLATS VAN A «RESTA»"_ca;
         g.drawText (titol, zm.withHeight (14), juce::Justification::centredLeft, true);
+        if (ambPaper)   // la llegenda de la fila «Fa», a la dreta del títol
+        {
+            g.setFont (dibuix::lletra (9.0f, true));
+            int x = zm.getRight();
+            for (int i = (int) std::size (papers) - 1; i >= 0; --i)
+            {
+                const auto nom = juce::String::fromUTF8 (lc::nomPaper (papers[i].lletra)).toUpperCase();
+                const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), nom)) + 14;
+                x -= w;
+                g.setColour (papers[i].color());
+                g.fillRect (x, zm.getY() + 4, 7, 7);
+                g.setColour (tema::suau);
+                g.drawText (nom, x + 9, zm.getY(), w - 9, 14, juce::Justification::centredLeft, false);
+            }
+        }
         if (files.empty()) return;
         auto zf = zm.withTrimmedTop (16);
         const float alt = juce::jmin (9.0f, (float) zf.getHeight() / (float) files.size());
@@ -1674,6 +1710,14 @@ private:
                     g.setColour (juce::Colour (0xff1c1c22));
                     g.fillRect (rc);
                     if ((k + (int) i) % 2 == 0) { g.setColour (juce::Colour (0xff2a2a32)); g.fillRect (rc.withWidth (rc.getWidth() * 0.5f)); }
+                    continue;
+                }
+                if (files[i].font < 0)   // 1.104: la fila «Fa»
+                {
+                    auto col = juce::Colour (0xff141418);
+                    for (auto& p : papers) if (p.lletra == c.paper) col = p.color();
+                    g.setColour (col);
+                    g.fillRect (rc);
                     continue;
                 }
                 const int v = c.sap (files[i].font) ? c.nivell[(size_t) files[i].font] : 0;
@@ -3410,13 +3454,18 @@ private:
         f->analitzadaEl = juce::Time::currentTimeMillis();   // 1.101: per saber quina és la més nova si s'ajunten dues biblioteques
         f->mida = fl.getSize();
         f->data = fl.getLastModificationTime().toMilliseconds();
+        // 1.104: el que fa l'acompanyament també proposa etiquetes (riff, powerchords, arpegis, pads, lead)
+        auto proposades = r.etiquetesAmbient;
+        if (r.separada)
+            for (auto& e : mibase::lector::etiquetesAltres (f->presencia))
+                if (std::find (proposades.begin(), proposades.end(), e) == proposades.end()) proposades.push_back (e);
         // les etiquetes que proposa el Lector no s'hi posen soles: es mostren al menú «Afegeix»
-        if (! r.etiquetesAmbient.empty())   // 1.63: amb les equivalències d'en Roger («agressiva = canyera»)
+        if (! proposades.empty())   // 1.63: amb les equivalències d'en Roger («agressiva = canyera»)
         {
             const auto taula = mibase::internet::taula (fitxerTaulaInternet().loadFileAsString().toStdString());
             const auto abans = f->etiquetesEscoltades;
             f->etiquetesEscoltades.clear();
-            for (auto& e : r.etiquetesAmbient)
+            for (auto& e : proposades)
             {
                 auto x = mibase::cancons::netejaEtiqueta (e);
                 for (auto& [de, a] : taula) if (de == x) { x = a; break; }

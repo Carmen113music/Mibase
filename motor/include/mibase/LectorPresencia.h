@@ -21,6 +21,7 @@ namespace mibase::lector
         std::array<uint8_t, numFontsPresencia> nivell;   // 0 calla .. 3 fort; 255 = no se sap (no s'ha separat)
         uint16_t veu = 0;                                 // les setzenes on canta la veu (bit 0 = la primera)
         bool valid = false;                               // el compàs s'ha separat de debò
+        char paper = 0;                                   // 1.104: què fa l'acompanyament (LectorAltres.h); 0 = no se sap
         CompasPresencia() { nivell.fill (presenciaDesconeguda); }
         bool sap (int font) const { return valid && nivell[(size_t) font] != presenciaDesconeguda; }
         /** Toca (nivell 2 o més; la veu, 1 o més amb 3 setzenes cantades). */
@@ -38,7 +39,7 @@ namespace mibase::lector
                                                      const std::vector<uint8_t>& validPerTemps, int t0, size_t numCompassos, int tempsPerCompas = 4);
 
     /** Un compàs en text (per desar-lo a la biblioteca): «x» si no s'ha separat; si no, 6 xifres (0..3, o «-») i, si la
-        veu canta, «:» i les setzenes en 4 xifres hexadecimals. */
+        veu canta, «:» i les setzenes en 4 xifres hexadecimals. 1.104: si se sap el paper de l'acompanyament, «/» i la lletra. */
     std::string codificaPresencia (const CompasPresencia& c);
     bool descodificaPresencia (const std::string& t, CompasPresencia& c);
 

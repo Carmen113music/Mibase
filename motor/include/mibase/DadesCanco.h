@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mibase/LectorAcomp.h"
+#include "mibase/LectorAltres.h"
 #include "mibase/LectorBaix.h"
 #include "mibase/LectorBateria.h"
 #include "mibase/LectorCancons.h"
@@ -39,6 +40,9 @@ namespace mibase::lector
         // així que amb aquestes dades es poden fer ritmes en tresets (6/8, 12/8) o de 3 temps sense tornar a analitzar
         std::vector<NotaBaix> baixNotes;
         std::array<std::vector<std::pair<double, float>>, numFontsPresencia> copsFont;
+        // 1.104: què fa l'acompanyament (guitarres, sintes i teclats) cada 25 ms i les notes de la línia d'un sol
+        // instrument (riffs i leads), en segons: el paper de cada compàs es torna a fer sense escoltar res
+        EscoltaAltres altres;
         bool teEsdeveniments() const;
     };
 

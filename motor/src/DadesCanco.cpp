@@ -59,6 +59,7 @@ namespace mibase::lector
         for (auto& nv : d.veu) { nv.ini = (double) (float) nv.ini; nv.fi = (double) (float) nv.fi; }
         for (auto& nb : d.baixNotes) { nb.ini = (double) (float) nb.ini; nb.fi = (double) (float) nb.fi; }   // 1.100
         for (auto& c : d.copsFont) for (auto& p : c) { p.first = (double) (float) p.first; p.second = arrodoneix16 (p.second); }
+        for (auto& na : d.altres.notes) { na.ini = (double) (float) na.ini; na.fi = (double) (float) na.fi; }   // 1.104
     }
 
     void compassosASetzenes (const std::vector<CompasBaix>& c, int t0, size_t numTemps, std::vector<int8_t>& nota, std::vector<uint8_t>& atac,
@@ -341,6 +342,7 @@ namespace mibase::lector
             }
         }
         if (! d.fontValid.empty()) r.presencia = presenciaPerCompas (d.font16, d.fontValid, (int) t0, nComp, a.tempsPerCompas);   // 1.97
+        if (! r.presencia.empty()) posaPapers (r.presencia, d.altres, d.baixNotes, a.temps, (int) t0, a.tempsPerCompas);   // 1.104
         return r;
     }
 
@@ -397,6 +399,20 @@ namespace mibase::lector
             w.n (d.baixNotes.size());
             for (auto& nb : d.baixNotes) { w.v ((float) nb.ini); w.v ((float) nb.fi); w.v ((int8_t) nb.midi); }
             for (auto& c : d.copsFont) { w.n (c.size()); for (auto& [t, f] : c) { w.v ((float) t); w.v (a16 (f)); } }
+        }
+        // 1.104: el que fa l'acompanyament (al final: els fitxers d'abans no ho tenen)
+        if (! d.altres.buida())
+        {
+            w.s += "ALTR";
+            w.n (d.altres.trames.size());
+            for (auto& t : d.altres.trames)
+            {
+                w.v ((uint8_t) ((t.notes & 7) | (t.quinta ? 8 : 0)));
+                w.v (t.midi);
+                w.v (t.nivell);
+            }
+            w.n (d.altres.notes.size());
+            for (auto& na : d.altres.notes) { w.v ((float) na.ini); w.v ((float) na.fi); w.v ((int8_t) na.midi); w.v (na.forca); }
         }
         return w.s;
     }
@@ -469,6 +485,26 @@ namespace mibase::lector
             }
             if (! l.bo) return std::nullopt;
             d.baixNotes = std::move (nb); d.copsFont = std::move (cf);
+        }
+        if (l.p + 4 <= bytes.size() && bytes.compare (l.p, 4, "ALTR") == 0)   // 1.104
+        {
+            l.p += 4;
+            EscoltaAltres ea;
+            ea.trames.resize (l.n());
+            for (auto& t : ea.trames)
+            {
+                const auto b = l.v<uint8_t>();
+                t.notes = (uint8_t) (b & 7); t.quinta = (b & 8) != 0;
+                t.midi = l.v<int8_t>(); t.nivell = l.v<uint8_t>();
+                if (! l.bo) break;
+            }
+            if (l.bo)
+            {
+                ea.notes.resize (l.n());
+                for (auto& na : ea.notes) { na.ini = (double) l.v<float>(); na.fi = (double) l.v<float>(); na.midi = l.v<int8_t>(); na.forca = l.v<uint8_t>(); if (! l.bo) break; }
+            }
+            if (! l.bo) return std::nullopt;
+            d.altres = std::move (ea);
         }
         return d;
     }
