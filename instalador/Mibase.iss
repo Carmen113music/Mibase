@@ -52,7 +52,7 @@ Name: "{autoprograms}\Mibase"; Filename: "{app}\Mibase.exe"
 Name: "{autodesktop}\Mibase"; Filename: "{app}\Mibase.exe"; Tasks: escriptori
 
 [Run]
-; 1.103: quan Mibase s'actualitza sol en tancar-se (/NOREOBRE), no es torna a obrir
+; També quan Mibase s'actualitza sol (sense finestres): així es torna a obrir quan acaba (/NOREOBRE: no)
 Filename: "{app}\Mibase.exe"; Description: "Obre Mibase"; Flags: nowait postinstall; Check: Reobre
 
 [Code]

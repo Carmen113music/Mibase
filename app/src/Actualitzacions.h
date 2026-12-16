@@ -1,10 +1,10 @@
 #pragma once
 
-// 1.98: l'actualització automàtica. 1.103: tota en segon pla i silenciosa. En obrir-se, Mibase mira a GitHub si hi ha
-// una versió nova; si n'hi ha, la baixa sense dir res mentre treballes (només la primera vegada demana la contrasenya
-// de les baixades, i després la recorda). Quan tanques Mibase, s'instal·la sense finestres a la mateixa carpeta on ja
-// és. La propera vegada que l'obris, ja tens la versió nova. Els projectes, els sons i els presets no es toquen (no són
-// a la carpeta del programa). De moment, només a Windows.
+// 1.98: l'actualització automàtica. En obrir-se, Mibase mira a GitHub si hi ha una versió nova; si n'hi ha, pregunta
+// «Actualitza ara / Més tard». Si en Roger diu que sí, demana la contrasenya de les baixades (la primera vegada; després
+// la recorda), baixa l'instal·lador, l'obre en mode silenciós a la mateixa carpeta i es tanca. L'instal·lador torna a
+// obrir Mibase quan ha acabat. Els projectes, els sons i els presets no es toquen (no són a la carpeta del programa).
+// De moment, només a Windows.
 
 #include "Text.h"
 
@@ -26,74 +26,109 @@ namespace actualitzacions
         const auto c = fitxerContrasenya().loadFileAsString().trim();
         return mibase::actualitzacio::contrasenyaCorrecta (c.toStdString()) ? c : juce::String();
     }
-    inline juce::File carpetaBaixada()
-    {
-        return juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Mibase actualitzacio");
-    }
 
-    /** L'instal·lador baixat i a punt (buit si no n'hi ha cap). */
-    inline juce::File& instaladorLlest() { static juce::File f; return f; }
-
-    /** La baixada de l'instal·lador, en segon pla (sense cap finestra). */
-    class Baixada : private juce::URL::DownloadTaskListener
+    /** La baixada de l'instal·lador, amb una finestra de progrés. Quan acaba, l'obre i tanca Mibase. */
+    class Baixada : private juce::URL::DownloadTaskListener, private juce::Timer
     {
     public:
-        static std::unique_ptr<Baixada>& actual() { static std::unique_ptr<Baixada> b; return b; }
-
-        static void comenca (const mibase::actualitzacio::Versio& v)
+        static void comenca (const mibase::actualitzacio::Versio& v, const juce::String& contrasenya)
         {
-            if (actual() != nullptr) return;
-            const auto dir = carpetaBaixada();
-            const auto desti = dir.getChildFile ("Mibase-instalador-" + juce::String (v.versio) + ".exe");
-            if (desti.getSize() > 1000000) { instaladorLlest() = desti; return; }   // ja es va baixar
-            dir.deleteRecursively();
-            dir.createDirectory();
-            actual().reset (new Baixada (desti));
-            actual()->tasca = juce::URL (juce::String (v.urlInstalador)).downloadToFile (desti, juce::URL::DownloadTaskOptions().withListener (actual().get()));
-            if (actual()->tasca == nullptr) actual().reset();
-        }
-
-        /** En tancar Mibase: si encara baixa, es deixa córrer (i el que s'ha baixat a mitges s'esborra). */
-        static void atura()
-        {
-            if (auto& b = actual(); b != nullptr)
-            {
-                const auto d = b->desti;
-                b->tasca.reset();
-                b.reset();
-                d.deleteFile();
-            }
+            auto* b = new Baixada (v, contrasenya);   // s'esborra sola en acabar
+            b->engega();
         }
 
     private:
-        explicit Baixada (const juce::File& d) : desti (d) {}
+        Baixada (const mibase::actualitzacio::Versio& v, const juce::String& c) : versio (v), contrasenya (c) {}
 
+        void engega()
+        {
+            const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Mibase actualitzacio");
+            dir.deleteRecursively();
+            dir.createDirectory();
+            desti = dir.getChildFile ("Mibase-instalador-" + juce::String (versio.versio) + ".exe");
+            finestra = std::make_unique<juce::AlertWindow> ("Actualitzant Mibase"_ca,
+                "Baixant la versió "_ca + juce::String (versio.versio) + "… Quan acabi, Mibase es tancarà, s'instal·larà sol (sense cap finestra) i es tornarà a obrir en uns segons."_ca,
+                juce::MessageBoxIconType::NoIcon);
+            finestra->addProgressBarComponent (progres);
+            finestra->addButton ("Cancel·la"_ca, 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            finestra->enterModalState (true, juce::ModalCallbackFunction::create ([this, v = std::weak_ptr<bool> (viu)] (int r) { if (r == 0 && ! v.expired()) cancela(); }), false);
+            tasca = juce::URL (juce::String (versio.urlInstalador)).downloadToFile (desti, juce::URL::DownloadTaskOptions().withListener (this));
+            if (tasca == nullptr) { acaba (false); return; }
+            startTimer (100);
+        }
+
+        void timerCallback() override { if (finestra != nullptr) finestra->repaint(); }
+
+        void progress (juce::URL::DownloadTask*, juce::int64 baixat, juce::int64 total) override
+        {
+            progres = total > 0 ? (double) baixat / (double) total : -1.0;
+        }
         void finished (juce::URL::DownloadTask* t, bool ok) override
         {
             const bool bo = ok && ! t->hadError() && desti.getSize() > 1000000;
-            juce::MessageManager::callAsync ([bo, d = desti]
-            {
-                if (bo) instaladorLlest() = d; else d.deleteFile();
-                actual().reset();
-            });
+            juce::MessageManager::callAsync ([this, bo, v = std::weak_ptr<bool> (viu)] { if (! v.expired()) acaba (bo); });
         }
 
+        void cancela()
+        {
+            cancelada = true;
+            stopTimer();
+            tasca.reset();
+            desti.deleteFile();
+            finestra = nullptr;
+            delete this;
+        }
+
+        void acaba (bool bo)
+        {
+            if (cancelada) return;
+            stopTimer();
+            tasca.reset();
+            if (finestra != nullptr) { finestra->exitModalState (2); finestra = nullptr; }
+            if (! bo)
+            {
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Actualització"_ca,
+                    "No s'ha pogut baixar la versió nova. Torna-ho a provar més tard (o baixa-la de la pàgina de GitHub)."_ca);
+                delete this;
+                return;
+            }
+            // 1.103: l'instal·lador sense cap finestra (ni carpeta, ni «Següent», ni barra), a la mateixa carpeta que ara; quan
+            // acaba torna a obrir Mibase. Si alguna cosa falla, queda escrit a «Mibase-actualitzacio.log» (carpeta temporal)
+            const auto carpeta = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+            const auto registre = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Mibase-actualitzacio.log");
+            const juce::String params = "/VERYSILENT /SP- /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /CLOSEAPPLICATIONS /PASSWORD=" + contrasenya
+                                        + " /DIR=\"" + carpeta.getFullPathName() + "\" /LOG=\"" + registre.getFullPathName() + "\"";
+            if (! desti.startAsProcess (params))
+            {
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Actualització"_ca,
+                    "No s'ha pogut obrir l'instal·lador. És a: "_ca + desti.getFullPathName());
+                delete this;
+                return;
+            }
+            delete this;
+            juce::JUCEApplication::getInstance()->systemRequestedQuit();
+        }
+
+        mibase::actualitzacio::Versio versio;
+        juce::String contrasenya;
         juce::File desti;
+        double progres = 0.0;
+        bool cancelada = false;
+        std::unique_ptr<juce::AlertWindow> finestra;
         std::unique_ptr<juce::URL::DownloadTask> tasca;
+        std::shared_ptr<bool> viu = std::make_shared<bool> (true);
     };
 
-    /** Demana la contrasenya de les baixades (només si no està desada) i, quan és bona, baixa la versió nova. */
+    /** Demana la contrasenya (si no està desada) i baixa la versió nova. */
     inline void demanaContrasenyaIBaixa (const mibase::actualitzacio::Versio& v, bool havia = false)
     {
-        if (contrasenyaDesada().isNotEmpty()) { Baixada::comenca (v); return; }
-        auto* w = new juce::AlertWindow ("Hi ha una versió nova de Mibase"_ca,
-            (havia ? "Aquesta no és la contrasenya. "_ca : juce::String())
-                + "Hi ha la versió "_ca + juce::String (v.versio) + ". Escriu la contrasenya de les baixades (només cal aquesta vegada): "
-                + "a partir d'ara les versions noves es baixaran soles mentre treballes i s'instal·laran quan tanquis Mibase."_ca,
+        if (const auto c = contrasenyaDesada(); c.isNotEmpty()) { Baixada::comenca (v, c); return; }
+        auto* w = new juce::AlertWindow ("Contrasenya"_ca,
+            (havia ? "Aquesta no és la contrasenya. "_ca : juce::String()) + "Escriu la contrasenya de les baixades de Mibase (només cal la primera vegada)."_ca,
             juce::MessageBoxIconType::NoIcon);
         w->addTextEditor ("c", {}, {}, true);
         w->addButton ("D'acord"_ca, 1, juce::KeyPress (juce::KeyPress::returnKey));
-        w->addButton ("Ara no"_ca, 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->addButton ("Cancel·la"_ca, 0, juce::KeyPress (juce::KeyPress::escapeKey));
         w->enterModalState (true, juce::ModalCallbackFunction::create ([v, w] (int r)
         {
             if (r != 1) return;
@@ -105,11 +140,28 @@ namespace actualitzacions
             }
             fitxerContrasenya().getParentDirectory().createDirectory();
             fitxerContrasenya().replaceWithText (c);
-            juce::MessageManager::callAsync ([v] { Baixada::comenca (v); });
+            juce::MessageManager::callAsync ([v, c] { Baixada::comenca (v, c); });
         }), true);
     }
 
-    /** En obrir Mibase: mira a GitHub (en un fil a part) si hi ha una versió nova i, si n'hi ha, la baixa en segon pla. */
+    inline void pregunta (const mibase::actualitzacio::Versio& v)
+    {
+        juce::String notes = juce::String::fromUTF8 (v.notes.c_str()).trim();
+        if (notes.length() > 700) notes = notes.substring (0, 700) + "…"_ca;
+        auto* w = new juce::AlertWindow ("Hi ha una versió nova de Mibase"_ca,
+            "Hi ha la versió "_ca + juce::String (v.versio) + " (ara tens la " MIBASE_VERSIO ")."
+                + (notes.isNotEmpty() ? "\n\nQuè hi ha de nou:\n"_ca + notes : juce::String())
+                + "\n\nEls teus projectes, sons i presets no es toquen."_ca,
+            juce::MessageBoxIconType::InfoIcon);
+        w->addButton ("Actualitza ara"_ca, 1, juce::KeyPress (juce::KeyPress::returnKey));
+        w->addButton ("Més tard"_ca, 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([v] (int r)
+        {
+            if (r == 1) juce::MessageManager::callAsync ([v] { demanaContrasenyaIBaixa (v); });
+        }), true);
+    }
+
+    /** En obrir Mibase: mira a GitHub (en un fil a part) si hi ha una versió nova i, si n'hi ha, pregunta. */
     inline void comprova()
     {
        #if JUCE_WINDOWS
@@ -124,24 +176,8 @@ namespace actualitzacions
             if (auto in = u.createInputStream (op)) json = in->readEntireStreamAsString().toStdString();
             const auto v = mibase::actualitzacio::llegeixVersioGitHub (json);
             if (! v || ! mibase::actualitzacio::esMesNova (v->versio, MIBASE_VERSIO)) return;
-            juce::MessageManager::callAsync ([vv = *v] { demanaContrasenyaIBaixa (vv); });
+            juce::MessageManager::callAsync ([vv = *v] { pregunta (vv); });
         });
-       #endif
-    }
-
-    /** En tancar Mibase: si hi ha una versió nova baixada, s'instal·la sense cap finestra a la mateixa carpeta (no torna a
-        obrir Mibase). Si alguna cosa falla, queda escrit a «Mibase-actualitzacio.log», a la carpeta temporal. */
-    inline void instalaEnTancar()
-    {
-        Baixada::atura();
-       #if JUCE_WINDOWS
-        const auto inst = instaladorLlest();
-        if (inst == juce::File() || ! inst.existsAsFile() || contrasenyaDesada().isEmpty()) return;
-        const auto carpeta = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
-        const auto registre = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Mibase-actualitzacio.log");
-        const juce::String params = "/VERYSILENT /SP- /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /CLOSEAPPLICATIONS /NOREOBRE /PASSWORD="
-                                    + contrasenyaDesada() + " /DIR=\"" + carpeta.getFullPathName() + "\" /LOG=\"" + registre.getFullPathName() + "\"";
-        inst.startAsProcess (params);
        #endif
     }
 }

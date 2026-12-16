@@ -99,12 +99,7 @@ public:
         tancaments::instal_la (MIBASE_VERSIO);   // 0.83: si es tanca de cop, que quedi escrit on
         finestra = std::make_unique<FinestraPrincipal>();
     }
-    void shutdown() override
-    {
-        const bool eraPrincipal = finestra != nullptr;   // (el procés que prova plugins no té finestra)
-        finestra = nullptr;
-        if (eraPrincipal) actualitzacions::instalaEnTancar();   // 1.103: la versió nova, sense finestres
-    }
+    void shutdown() override                       { finestra = nullptr; }
     void systemRequestedQuit() override            { quit(); }
 
 private:
