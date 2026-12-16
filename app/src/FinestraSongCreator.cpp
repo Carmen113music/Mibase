@@ -1042,6 +1042,7 @@ public:
     std::function<void (int)> onDesplaca;
     std::function<void (const std::string&)> onCompas;   // 1.99: «» = el que trobi el Lector
     std::function<void (double)> onTempo;                // 1.102: «x2» (2) o «/2» (0,5)
+    std::function<void()> onTempoEscrit;                 // 1.106.4: has escrit el tempo (els compassos el segueixen)
     std::function<void (double, int)> onAjustaU;   // 1.67: segons on comença la part, temps (0 = treu l'ajust)   // 1.62: el primer temps nou (0..3), i es torna a analitzar
     std::function<void()> onDesaBateria;   // 1.51
     std::function<void (std::function<void (const std::string&)>)> onEstilNou;
@@ -1816,16 +1817,13 @@ private:
         else if (&e == &edBpm && f->analitzada)
         {
             const double v = e.getText().replaceCharacter (',', '.').getDoubleValue();
-            const double q = f->bpm > 0.0 ? v / f->bpm : 1.0;
-            // 1.102: el doble o la meitat; 1.106.2: també ×3/2 i ×2/3 (el Lector ha comptat un temps i mig)
-            double x = 0.0;
-            for (double c : { 2.0, 0.5, 1.5, 2.0 / 3.0 }) if (std::abs (q / c - 1.0) < 0.035) x = c;
-            if (v >= 30.0 && v <= 300.0 && x > 0.0 && onTempo)
+            // 1.106.4: el tempo que escrius mana: si els compassos van al doble, a la meitat, a 3/2 o a 2/3, es refan
+            if (v >= 30.0 && v <= 300.0)
             {
-                onTempo (x);
-                if (auto* g = fitxa(); g != nullptr && std::abs (g->bpm - v) > 0.04) { mibase::cancons::corregeixBpm (*g, v); canviat ("Tempo corregit"); }
+                if (std::abs (v - f->bpm) > 0.04) { mibase::cancons::corregeixBpm (*f, v); canviat ("Tempo corregit"); }
+                else f->bpmCorregit = true;
+                if (onTempoEscrit) onTempoEscrit();
             }
-            else if (v >= 30.0 && v <= 300.0 && std::abs (v - f->bpm) > 0.04) { mibase::cancons::corregeixBpm (*f, v); canviat ("Tempo corregit"); }
             else e.setText (textBpm (f->bpm), false);
         }
     }
@@ -2244,6 +2242,7 @@ public:
             }
             repaint();
         };
+        fitxa.onTempoEscrit = [this] { quadraTempo (cancoTriada); };   // 1.106.4
         fitxa.onTempo = [this] (double x)   // 1.102
         {
             auto* f = bib.busca (cancoTriada);
@@ -2454,6 +2453,8 @@ public:
         if (f == nullptr || ! f->analitzada || f->seccions.empty()) { missatge = "Primer s'ha d'analitzar la cançó"_ca; repaint(); return; }
         if (! f->origen.empty()) { missatge = "Aquesta cançó és de "_ca + S (f->origen) + ": no tens el fitxer per escoltar-la"_ca; repaint(); return; }
         if (f->compassos.size() < 2) { missatge = "Aquesta cançó es va analitzar amb una versió d'abans: torna-la a analitzar per editar l'estructura"_ca; repaint(); return; }
+        if (quadraTempo (cancoTriada)) f = bib.busca (cancoTriada);   // 1.106.4: el tempo de la fitxa mana
+        if (f == nullptr) return;
         aturaEscolta();
         EditorEstructura::Dades d;
         d.titol = S (f->meta.titol.empty() ? juce::File (S (f->fitxer)).getFileNameWithoutExtension().toStdString() : f->meta.titol);
@@ -3521,6 +3522,51 @@ private:
         omplDiscs();
         if (fitxer == cancoTriada) fitxa.actualitza();
         repaint();
+        quadraTempo (fitxer);   // 1.106.4: si el tempo corregit a mà no és el dels compassos, els compassos el segueixen
+    }
+
+    /** 1.106.4: el tempo que fan de debò els compassos (la mediana de les seves durades). */
+    static double tempoDeLaGraella (const mibase::cancons::Fitxa& f)
+    {
+        std::vector<double> d;
+        for (size_t k = 0; k + 1 < f.compassos.size(); ++k) if (f.compassos[k + 1] > f.compassos[k]) d.push_back (f.compassos[k + 1] - f.compassos[k]);
+        if (d.size() < 4) return 0.0;
+        std::nth_element (d.begin(), d.begin() + (long) (d.size() / 2), d.end());
+        return 60.0 * std::clamp (f.tempsPerCompas, 2, 4) / d[d.size() / 2];
+    }
+    /** 1.106.4: si el tempo de la fitxa (el que has escrit tu) és el doble, la meitat, 3/2 o 2/3 del que fan els compassos,
+        es refan els temps perquè els compassos el segueixin. Torna la proporció aplicada (0: cap). */
+    static double proporcioTempo (double bo, double graella)
+    {
+        if (bo <= 0.0 || graella <= 0.0) return 0.0;
+        for (double x : { 2.0, 0.5, 1.5, 2.0 / 3.0 }) if (std::abs (bo / graella / x - 1.0) < 0.035) return x;
+        return 0.0;
+    }
+    bool quadraTempo (const std::string& fitxer)
+    {
+        auto* f = bib.busca (fitxer);
+        if (f == nullptr || ! f->origen.empty() || ! f->analitzada || ! f->bpmCorregit) return false;
+        const double x = proporcioTempo (f->bpm, tempoDeLaGraella (*f));
+        if (x == 0.0) return false;
+        const double nou = f->factorTemps * x;
+        if (nou < 0.24 || nou > 4.1) return false;
+        const double bpm = f->bpm;
+        f->factorTemps = nou;
+        if (f->bpmGraella > 0.0) f->bpmGraella = bpm;
+        if (! f->compasCorregit)   // el compàs es torna a mirar amb els temps nous
+            if (auto d = llegeixDadesDe (f->fitxer))
+            {
+                mibase::lector::canviaTempo (*d, f->factorTemps);
+                f->compas = mibase::lector::detectaMetrica (*d).nom;
+            }
+        desa();
+        if (! refaCompassos (fitxer)) return false;
+        if (auto* g = bib.busca (fitxer)) g->bpm = bpm;   // el que has escrit tu
+        desa();
+        missatge = "Els compassos s'han refet al tempo que hi havies posat ("_ca + textBpm (bpm) + " bpm)";
+        if (fitxer == cancoTriada) fitxa.actualitza();
+        repaint();
+        return true;
     }
 
     void triaDisc()
