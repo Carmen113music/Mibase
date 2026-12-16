@@ -777,6 +777,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.106.2** — **Tempo d'un temps i mig**. Si el Lector ha comptat cada temps i mig (per exemple 96 bpm en una cançó de 145, cosa que passa amb ritmes sincopats), escriu el tempo bo a la fitxa: si és 3/2 o 2/3 del que hi havia (com abans el doble o la meitat), es refan els temps i els compassos en un moment, sense tornar a analitzar.
 - **1.106.1** — «Copia el resultat del disc» també diu el compàs de cada cançó, quants temps fa cada compàs i quants compassos té (per trobar errors de compàs).
 - **1.106.0** — **Botó «Atura l'anàlisi»**. Mentre el Lector té cançons a la cua, a la barra de baix surt «Atura l'anàlisi»: treu de la cua totes les que falten (la que s'està analitzant s'acaba). Les que es tornaven a analitzar es queden amb l'anàlisi d'abans; les que no s'havien analitzat mai, s'analitzaran la propera vegada que obris Mibase.
 - **1.105.0** — **Per provar: la bateria des de la bateria separada**. Al menú del separador, a «Els cops de la bateria», pots triar entre «De la cançó sencera» (com fins ara) i «De la bateria separada» (la xarxa de bateria escolta la bateria que ha separat el Demucs; cal el mapa sencer). Els temps i els compassos continuen sortint de la cançó sencera. A la llista de cançons, les que s'han fet amb la bateria separada diuen «bateria (separada)». Per comparar, torna a analitzar unes quantes cançons que coneguis amb cada opció; la que vagi millor quedarà com a definitiva.

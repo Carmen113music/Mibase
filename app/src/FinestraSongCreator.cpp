@@ -1817,9 +1817,12 @@ private:
         {
             const double v = e.getText().replaceCharacter (',', '.').getDoubleValue();
             const double q = f->bpm > 0.0 ? v / f->bpm : 1.0;
-            if (v >= 30.0 && v <= 300.0 && (std::abs (q - 2.0) < 0.06 || std::abs (q - 0.5) < 0.015) && onTempo)   // 1.102: el doble o la meitat
+            // 1.102: el doble o la meitat; 1.106.2: també ×3/2 i ×2/3 (el Lector ha comptat un temps i mig)
+            double x = 0.0;
+            for (double c : { 2.0, 0.5, 1.5, 2.0 / 3.0 }) if (std::abs (q / c - 1.0) < 0.035) x = c;
+            if (v >= 30.0 && v <= 300.0 && x > 0.0 && onTempo)
             {
-                onTempo (q > 1.0 ? 2.0 : 0.5);
+                onTempo (x);
                 if (auto* g = fitxa(); g != nullptr && std::abs (g->bpm - v) > 0.04) { mibase::cancons::corregeixBpm (*g, v); canviat ("Tempo corregit"); }
             }
             else if (v >= 30.0 && v <= 300.0 && std::abs (v - f->bpm) > 0.04) { mibase::cancons::corregeixBpm (*f, v); canviat ("Tempo corregit"); }
@@ -2246,7 +2249,7 @@ public:
             auto* f = bib.busca (cancoTriada);
             if (f == nullptr || ! f->origen.empty() || ! f->analitzada) return;
             const double nou = f->factorTemps * x;
-            if (nou < 0.24 || nou > 4.1) { missatge = "El tempo ja no es pot doblar o partir més"_ca; repaint(); return; }
+            if (nou < 0.24 || nou > 4.1) { missatge = "El tempo ja no es pot canviar més d'aquesta manera"_ca; repaint(); return; }
             f->factorTemps = nou;
             mibase::cancons::corregeixBpm (*f, f->bpm * x);
             if (! f->compasCorregit)   // el compàs es torna a mirar amb els temps nous (un 6/8 a 170 passa a ser a 85)
@@ -2256,7 +2259,8 @@ public:
                     f->compas = mibase::lector::detectaMetrica (*d).nom;
                 }
             desa();
-            const auto text = (x > 1.0 ? "Tempo doblat"_ca : "Tempo a la meitat"_ca) + " (" + textBpm (f->bpm) + " bpm)";
+            const auto text = (std::abs (x - 2.0) < 1e-6 ? "Tempo doblat"_ca : std::abs (x - 0.5) < 1e-6 ? "Tempo a la meitat"_ca : "Tempo canviat"_ca)
+                            + " (" + textBpm (f->bpm) + " bpm)";
             if (refaCompassos (cancoTriada))
             {
                 missatge = text + ": s'han refet els compassos; les parts que havies corregit es queden al seu lloc"_ca;

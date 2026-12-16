@@ -15,3 +15,34 @@ namespace
         });
     }
 }
+namespace
+{
+    void proves11062()
+    {
+        using namespace mibase::lector;
+        prova ("1.106.2 Un temps i mig: ×3/2 i ×2/3", []
+        {
+            // la cançó va a 144 (temps de 0,4167 s), amb l'u i els acords cada 4 temps; el Lector ha comptat un temps i mig
+            auto bona = canco199 (4, 24, 60.0 / 144.0, 0, false, false);
+            const auto Tb = bona.escoltat.temps;
+            // els temps que hauria trobat: cada 1,5 temps de debò (96 bpm)
+            std::vector<double> U;
+            for (double x = 0.0; x <= (double) Tb.size() - 1.0 + 1e-9; x += 1.5)
+            {
+                const size_t k = (size_t) std::min (std::floor (x), (double) Tb.size() - 2.0);
+                U.push_back (Tb[k] + (x - (double) k) * (Tb[k + 1] - Tb[k]));
+            }
+            auto dolenta = ambTempsNous (bona, Tb, U);
+            dolenta.escoltat.bpm = 96.0;
+            canviaTempo (dolenta, 1.5);
+            comprova (std::abs (dolenta.escoltat.bpm - 144.0) < 1e-6, "144 bpm");
+            int bons = 0, total = 0;
+            for (size_t k = 0; k < Tb.size() && k < dolenta.escoltat.temps.size(); ++k, ++total)
+                if (std::abs (dolenta.escoltat.temps[k] - Tb[k]) < 0.01) ++bons;
+            comprova (total > 60 && bons >= total - 2, "els temps tornen a caure on toca: " + std::to_string (bons) + "/" + std::to_string (total));
+            auto tornada = dolenta;
+            canviaTempo (tornada, 2.0 / 3.0);
+            comprova (std::abs (tornada.escoltat.bpm - 96.0) < 1e-6 && tornada.escoltat.temps.size() + 2 >= U.size(), "×2/3 torna a 96");
+        });
+    }
+}

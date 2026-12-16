@@ -189,34 +189,72 @@ namespace mibase::lector
         return r;
     }
 
+    namespace
+    {
+        // on cau l'u segons el que s'ha sentit: el baix que pica i els acords que canvien
+        double forcaTemps (const Escoltat& e, size_t i)
+        {
+            if (i >= e.perTemps.size()) return 0.0;
+            double s = e.perTemps[i].atacBaix;
+            if (i > 0)
+            {
+                const auto& a = e.perTemps[i - 1].croma;
+                const auto& b = e.perTemps[i].croma;
+                double ab = 0.0, aa = 0.0, bb = 0.0;
+                for (int k = 0; k < 12; ++k) { ab += a[(size_t) k] * b[(size_t) k]; aa += a[(size_t) k] * a[(size_t) k]; bb += b[(size_t) k] * b[(size_t) k]; }
+                if (aa > 0.0 && bb > 0.0) s += 1.0 - ab / std::sqrt (aa * bb);
+            }
+            return s;
+        }
+    }
+
     void canviaTempo (DadesCanco& d, double factor)
     {
-        // 1.102: «/2» agafa un temps de cada dos (els que cauen a l'u); «x2» posa un temps nou entre cada dos
-        for (int volta = 0; volta < 4 && (factor > 1.5 || factor < 0.75); ++volta)
+        // 1.102: «/2» agafa un temps de cada dos (els que cauen a l'u); «x2» posa un temps nou entre cada dos.
+        // 1.106.2: també ×3/2 (el Lector ha comptat cada temps i mig: 96 en una cançó de 145) i ×2/3.
+        for (int volta = 0; volta < 6; ++volta)
         {
+            double pas = 0.0;
+            if (factor > 1.9) pas = 2.0;
+            else if (factor < 0.53) pas = 0.5;
+            else if (std::abs (factor - 1.5) < 0.06) pas = 1.5;
+            else if (std::abs (factor - 2.0 / 3.0) < 0.03) pas = 2.0 / 3.0;
+            else break;
             auto& e = d.escoltat;
             const auto& T = e.temps;
             if (T.size() < 9) return;
+            const double nV = (double) T.size() - 1.0, salt = 1.0 / pas;   // quants temps vells fa cada temps nou
+            auto tempsA = [&] (double x)   // el temps vell «x» (amb decimals)
+            {
+                const size_t k = (size_t) std::min (std::floor (x), nV - 1.0);
+                return T[k] + (x - (double) k) * (T[k + 1] - T[k]);
+            };
+            // on comença: a la meitat, a l'u; a ×3/2 i ×2/3, on hi ha més força (els temps vells que cauen sobre temps de debò)
+            double inici = 0.0;
+            if (pas == 0.5) inici = (double) (((e.fase % 2) + 2) % 2);
+            else if (pas == 1.5 || pas == 2.0 / 3.0)
+            {
+                const int cada = pas == 1.5 ? 2 : 3;   // cada quants temps vells coincideix un de nou
+                double millor = -1.0;
+                for (int p = 0; p < cada; ++p)
+                {
+                    double sum = 0.0;
+                    int n = 0;
+                    for (size_t i = (size_t) p; i < e.perTemps.size(); i += (size_t) cada) { sum += forcaTemps (e, i); ++n; }
+                    if (n > 0 && sum / n > millor) { millor = sum / n; inici = p; }
+                }
+                while (inici - salt >= -1e-9) inici -= salt;   // també els temps nous d'abans del primer
+            }
             std::vector<double> U;
-            if (factor < 0.75)
-            {
-                for (size_t i = (size_t) (((e.fase % 2) + 2) % 2); i < T.size(); i += 2) U.push_back (T[i]);
-                if (U.back() < T.back() - 1e-9) U.push_back (T.back());
-                factor *= 2.0;
-            }
-            else
-            {
-                for (size_t i = 0; i + 1 < T.size(); ++i) { U.push_back (T[i]); U.push_back (0.5 * (T[i] + T[i + 1])); }
-                U.push_back (T.back());
-                factor /= 2.0;
-            }
-            const bool meitat = U.size() < T.size();
+            for (double x = inici; x <= nV + 1e-9; x += salt) U.push_back (tempsA (x));
+            if (U.size() < 9) return;
             auto r = ambTempsNous (d, T, U);
-            r.escoltat.bpm = e.bpm * (meitat ? 0.5 : 2.0);
-            r.escoltat.bpmAlternatiu = e.bpmAlternatiu * (meitat ? 0.5 : 2.0);
+            r.escoltat.bpm = e.bpm * pas;
+            r.escoltat.bpmAlternatiu = e.bpmAlternatiu * pas;
             r.escoltat.fase = faseDelsAcords (r.escoltat);
             r.escoltat.faseN = -1;
             d = std::move (r);
+            factor /= pas;
         }
     }
 
