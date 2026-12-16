@@ -2150,6 +2150,22 @@ public:
             cancoTriada = nova;
             fitxa.actualitza();
         };
+        modelCancons.clicEvent = [this] (int r, const juce::MouseEvent& e)   // 1.106.5: botó dret sobre una cançó
+        {
+            if (! e.mods.isPopupMenu() || r < 0 || r >= (int) cancons.size()) return;
+            const auto fitxer = cancons[(size_t) r];
+            const auto* f = bib.busca (fitxer);
+            if (f == nullptr || ! f->origen.empty()) return;
+            juce::PopupMenu m;
+            m.addItem (1, "Torna a analitzar aquesta cançó"_ca);
+            m.addItem (2, "Esborra l'anàlisi i comença de zero..."_ca);
+            m.showMenuAsync (juce::PopupMenu::Options(), [this, fitxer, sp = juce::Component::SafePointer<Contingut> (this)] (int res)
+            {
+                if (sp == nullptr) return;
+                if (res == 1) { if (auto* g = bib.busca (fitxer)) { g->analitzada = false; g->error.clear(); desa(); cuaAnalisi (fitxer); repaint(); } }
+                else if (res == 2) preguntaEsborraAnalisi (fitxer);
+            });
+        };
         llistaDiscs.setModel (&modelDiscs);
         llistaCancons.setModel (&modelCancons);
         preparaLlista (llistaDiscs, 30);
@@ -3781,6 +3797,38 @@ private:
         analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f), f->factorTemps);
         analitzada (fitxer, r);
         return true;
+    }
+
+    /** 1.106.5: esborra tot el que se sap d'una cançó (anàlisi, bateria, baix, acords, parts, tempo, compàs, banderetes i
+        les dades desades) i la torna a analitzar de zero. Es queden el títol, els estils i les etiquetes. */
+    void preguntaEsborraAnalisi (const std::string& fitxer)
+    {
+        const auto* f = bib.busca (fitxer);
+        if (f == nullptr) return;
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Comença de zero"_ca,
+            "S'esborrarà tot el que se sap de «"_ca + S (f->meta.titol) + "»: l'anàlisi, la bateria, el baix, els acords, les parts, "
+            "el tempo, el compàs, les banderetes i les correccions que hi hagis fet. Es queden el títol, els estils i les etiquetes. "
+            "Després es torna a analitzar.",
+            "Esborra-ho"_ca, "Cancel·la"_ca, this,
+            juce::ModalCallbackFunction::create ([this, fitxer, sp = juce::Component::SafePointer<Contingut> (this)] (int res)
+            {
+                if (sp == nullptr || res != 1) return;
+                auto* g = bib.busca (fitxer);
+                if (g == nullptr) return;
+                mibase::cancons::Fitxa n;
+                n.fitxer = g->fitxer; n.mida = g->mida; n.data = g->data; n.meta = g->meta;
+                n.estils = g->estils; n.etiquetes = g->etiquetes; n.etiquetesSuggerides = g->etiquetesSuggerides;
+                n.estilSuggerit = g->estilSuggerit; n.cercadaInternet = g->cercadaInternet; n.generesInternet = g->generesInternet;
+                n.referencia = g->referencia;
+                *g = std::move (n);
+                fitxerDades (fitxer).deleteFile();
+                analitzador.treu (fitxer);
+                desa();
+                cuaAnalisi (fitxer);
+                refresca();
+                missatge = "S'ha esborrat l'anàlisi i es torna a analitzar de zero"_ca;
+                repaint();
+            }));
     }
 
     /** 1.106: atura l'anàlisi: buida la cua. Les cançons que es tornaven a analitzar es queden amb l'anàlisi d'abans (les
