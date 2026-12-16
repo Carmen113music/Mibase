@@ -253,6 +253,14 @@ namespace
             const juce::ScopedLock l (cs);
             cua.erase (std::remove (cua.begin(), cua.end(), f), cua.end());
         }
+        /** 1.106: treu totes les cançons de la cua (la que s'està analitzant ara s'acaba). Torna les que s'han tret. */
+        std::vector<std::string> buidaCua()
+        {
+            const juce::ScopedLock l (cs);
+            std::vector<std::string> v (cua.begin(), cua.end());
+            cua.clear();
+            return v;
+        }
         std::string enCurs() const { const juce::ScopedLock l (cs); return actual; }
         int pendents() const { const juce::ScopedLock l (cs); return (int) cua.size() + (actual.empty() ? 0 : 1); }
         float progres() const { return prog.load(); }
@@ -2148,7 +2156,7 @@ public:
         vistaFitxa.setViewedComponent (&fitxa, false);   // 1.97.1: tota la fitxa es desplaça
         vistaFitxa.setScrollBarsShown (true, false);
         vistaFitxa.setScrollBarThickness (10);
-        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &vistaFitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca })
+        for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &vistaFitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca, &btAturaAnalisi })
             addChildComponent (c);
         for (auto* b : { &btAfegeixDisc, &btTreuDisc, &btCopia, &btEstilNou, &btReanomena, &btEsborraEstil }) b->setMidaText (12.5f);
         btAfegeixDisc.onClick = [this] { triaDisc(); };
@@ -2159,6 +2167,9 @@ public:
         btBiblioteca.setTooltip ("Còpies de seguretat, importar la biblioteca d'un altre i exportar estils"_ca);
         btBiblioteca.onClick = [this] { menuBiblioteca(); };
         btReanalitzaDisc.setTooltip ("Torna a analitzar les cançons del disc: les que no has revisat, o totes (de les revisades es manté el que has revisat: parts, tempo, tonalitat, acords i banderetes)"_ca);
+        btAturaAnalisi.setMidaText (12.5f);
+        btAturaAnalisi.setTooltip ("Treu de la cua totes les cançons que falten per analitzar (la que s'està analitzant ara s'acaba). Les que ja tenien una anàlisi d'abans se la queden."_ca);
+        btAturaAnalisi.onClick = [this] { aturaAnalisi(); };   // 1.106
         btReanalitzaDisc.onClick = [this]
         {
             // 1.92: també les revisades, si es vol (per aprendre'n coses noves): les parts, el tempo, la tonalitat, els
@@ -2368,6 +2379,7 @@ public:
         pestanyes.setTriat ((int) p);
         const bool lector = p == Pestanya::Lector, estils = p == Pestanya::Estils;
         for (auto* c : std::initializer_list<juce::Component*> { &llistaDiscs, &llistaCancons, &vistaFitxa, &btAfegeixDisc, &btTreuDisc, &btCopia, &btSeparador, &btReanalitzaDisc, &btBiblioteca }) c->setVisible (lector);
+        btAturaAnalisi.setVisible (lector && analitzador.pendents() > 1);   // 1.106
         for (auto* c : std::initializer_list<juce::Component*> { &llistaEstils, &btEstilNou, &btReanomena, &btEsborraEstil }) c->setVisible (estils);
         if (estils) { llistaEstils.updateContent(); omplFitxaEstil(); }
         llistaFitxaEstil.setVisible (estils && ! filesEstil.empty());   // 1.45: abans es quedava a sobre de les altres pestanyes
@@ -2405,7 +2417,8 @@ public:
         g.drawHorizontalLine (baix.getY(), 0.0f, (float) getWidth());
         g.setFont (dibuix::lletra (12.5f));
         auto r = baix.reduced (18, 0);
-        if (actual == Pestanya::Lector) r.removeFromRight (btCopia.getWidth() + btReanalitzaDisc.getWidth() + btBiblioteca.getWidth() + 28);
+        if (actual == Pestanya::Lector) r.removeFromRight (btCopia.getWidth() + btReanalitzaDisc.getWidth() + btBiblioteca.getWidth() + 28
+                                                           + (btAturaAnalisi.isVisible() ? btAturaAnalisi.getWidth() + 8 : 0));
         const int pend = analitzador.pendents();
         juce::String t;
         if (pend > 0)
@@ -2538,6 +2551,8 @@ public:
             btReanalitzaDisc.setBounds (zb.removeFromRight (btReanalitzaDisc.ampladaIdeal()));
             zb.removeFromRight (8);
             btBiblioteca.setBounds (zb.removeFromRight (btBiblioteca.ampladaIdeal()));
+            zb.removeFromRight (8);
+            btAturaAnalisi.setBounds (zb.removeFromRight (btAturaAnalisi.ampladaIdeal()));   // 1.106
         }
         else if (actual == Pestanya::Estils)
         {
@@ -3444,6 +3459,7 @@ private:
         }
         // mentre analitza, es repinta l'estat i la llista (el percentatge)
         const int pend = analitzador.pendents();
+        if (const bool v = actual == Pestanya::Lector && pend > 1; v != btAturaAnalisi.isVisible()) { btAturaAnalisi.setVisible (v); repaint (zonaEstat); }   // 1.106
         if (pend > 0 || pendentsAbans > 0)
         {
             repaint (zonaEstat);
@@ -3712,6 +3728,27 @@ private:
         analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f), f->factorTemps);
         analitzada (fitxer, r);
         return true;
+    }
+
+    /** 1.106: atura l'anàlisi: buida la cua. Les cançons que es tornaven a analitzar es queden amb l'anàlisi d'abans (les
+        dades no es van esborrar); les que no s'havien analitzat mai, s'analitzaran la propera vegada que s'obri Mibase. */
+    void aturaAnalisi()
+    {
+        const auto tretes = analitzador.buidaCua();
+        int abans = 0, noves = 0;
+        for (auto& c : tretes)
+            if (auto* f = bib.busca (c))
+            {
+                if (! f->analitzada && f->durada > 0.0 && ! f->seccions.empty()) { f->analitzada = true; ++abans; }
+                else if (! f->analitzada) ++noves;
+            }
+        desa();
+        refresca();
+        btAturaAnalisi.setVisible (false);
+        missatge = "Anàlisi aturada: s'han tret "_ca + juce::String ((int) tretes.size()) + " cançons de la cua (la que s'està analitzant ara s'acaba)."
+                 + (abans > 0 ? " "_ca + juce::String (abans) + " es queden amb l'anàlisi d'abans."_ca : juce::String())
+                 + (noves > 0 ? " "_ca + juce::String (noves) + " no s'havien analitzat mai: s'analitzaran quan tornis a obrir Mibase."_ca : juce::String());
+        repaint();
     }
 
     /** 1.62: a la cua d'anàlisi, amb el primer temps que hagi mogut en Roger. */
@@ -4329,6 +4366,7 @@ private:
     Boto btTreuDisc { "Treu-lo", std::nullopt, Boto::Estil::Secundari };
     Boto btCopia { "Copia el resultat del disc", std::nullopt, Boto::Estil::Secundari };
     Boto btReanalitzaDisc { "Torna a analitzar el disc", std::nullopt, Boto::Estil::Secundari };   // 1.36
+    Boto btAturaAnalisi { "Atura l'anàlisi", std::nullopt, Boto::Estil::Secundari };   // 1.106
     Boto btBiblioteca { "Biblioteca", dibuix::Icona::FletxaAvall, Boto::Estil::Secundari };          // 1.50
     bool copiaExternaFeta = false;
     Boto btEstilNou { "Estil nou...", dibuix::Icona::Mes, Boto::Estil::Secundari };
