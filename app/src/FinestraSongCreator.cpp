@@ -2159,11 +2159,14 @@ public:
             juce::PopupMenu m;
             m.addItem (1, "Torna a analitzar aquesta cançó"_ca);
             m.addItem (2, "Esborra l'anàlisi i comença de zero..."_ca);
+            m.addSeparator();
+            m.addItem (3, "Treu-la de la biblioteca..."_ca);   // 1.107
             m.showMenuAsync (juce::PopupMenu::Options(), [this, fitxer, sp = juce::Component::SafePointer<Contingut> (this)] (int res)
             {
                 if (sp == nullptr) return;
                 if (res == 1) { if (auto* g = bib.busca (fitxer)) { g->analitzada = false; g->error.clear(); desa(); cuaAnalisi (fitxer); repaint(); } }
                 else if (res == 2) preguntaEsborraAnalisi (fitxer);
+                else if (res == 3) preguntaTreuCanco (fitxer);
             });
         };
         llistaDiscs.setModel (&modelDiscs);
@@ -3827,6 +3830,30 @@ private:
                 cuaAnalisi (fitxer);
                 refresca();
                 missatge = "S'ha esborrat l'anàlisi i es torna a analitzar de zero"_ca;
+                repaint();
+            }));
+    }
+
+    /** 1.107: treu una cançó de la biblioteca (i les seves dades). El fitxer de música no es toca. */
+    void preguntaTreuCanco (const std::string& fitxer)
+    {
+        const auto* f = bib.busca (fitxer);
+        if (f == nullptr) return;
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Treu la cançó"_ca,
+            "Es treurà «"_ca + S (f->meta.titol) + "» de la biblioteca, amb tot el que se'n sap (anàlisi, correccions, estils i etiquetes). "
+            "El fitxer de música no s'esborra: si la tornes a afegir (amb el seu disc), s'analitzarà de nou.",
+            "Treu-la"_ca, "Cancel·la"_ca, this,
+            juce::ModalCallbackFunction::create ([this, fitxer, sp = juce::Component::SafePointer<Contingut> (this)] (int res)
+            {
+                if (sp == nullptr || res != 1) return;
+                analitzador.treu (fitxer);
+                fitxerDades (fitxer).deleteFile();
+                bib.cancons.erase (std::remove_if (bib.cancons.begin(), bib.cancons.end(), [&] (const mibase::cancons::Fitxa& x) { return x.fitxer == fitxer; }),
+                                   bib.cancons.end());
+                if (cancoTriada == fitxer) cancoTriada.clear();
+                desa();
+                refresca();
+                missatge = "S'ha tret la cançó de la biblioteca"_ca;
                 repaint();
             }));
     }

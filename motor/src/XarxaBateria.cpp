@@ -474,7 +474,8 @@ namespace mibase::lector
             {
                 std::nth_element (gaps.begin(), gaps.begin() + (long) gaps.size() / 2, gaps.end());
                 const double ratio = gaps[gaps.size() / 2] / g;
-                if (ratio < 1.4) for (auto& p : per) p /= 2.0;
+                // 1.107: sense passar de ~180 bpm (una caixa a cada temps també pot ser un ritme lent o ternari, no el doble)
+                if (ratio < 1.4 && g / 2.0 >= 33.0) for (auto& p : per) p /= 2.0;
                 else if (ratio > 2.8) for (auto& p : per) p *= 2.0;
             }
             auto llis = per;

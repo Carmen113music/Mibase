@@ -46,3 +46,21 @@ namespace
         });
     }
 }
+namespace
+{
+    void proves1107()
+    {
+        prova ("1.107 El cicle d'acords d'una part té tots els acords importants", []
+        {
+            using mibase::lector::periodeProgressio;
+            // Am que dura molt i G que surt de tant en tant (cada 4 compassos, 2 mitjos): abans sortia només «i»
+            std::vector<int> v;
+            for (int k = 0; k < 6; ++k) { for (int i = 0; i < 6; ++i) v.push_back (21); v.push_back (7); v.push_back (7); }
+            comprova (periodeProgressio (v) == 8, "el cicle fa 4 compassos (Am i G): " + std::to_string (periodeProgressio (v)));
+            std::vector<int> w = { 21, 21, 5, 5, 21, 21, 5, 5, 21, 21, 5, 5 };
+            comprova (periodeProgressio (w) == 4, "Am F, cada compàs");
+            std::vector<int> z (16, 21);
+            comprova (periodeProgressio (z) == 2, "un sol acord");
+        });
+    }
+}

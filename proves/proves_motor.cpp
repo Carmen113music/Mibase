@@ -299,9 +299,9 @@ int main()
 {
     std::printf ("Proves del motor de Mibase\n\n");
     // 1.96: MIBASE_NOMES=196 fa només les proves de la versió 1.96 (per anar de pressa mentre es fa)
-    if (const char* nomes = std::getenv ("MIBASE_NOMES"); nomes != nullptr && (std::string (nomes) == "196" || std::string (nomes) == "197" || std::string (nomes) == "198" || std::string (nomes) == "199" || std::string (nomes) == "1100" || std::string (nomes) == "1101" || std::string (nomes) == "1102" || std::string (nomes) == "1104" || std::string (nomes) == "1105" || std::string (nomes) == "11062"))
+    if (const char* nomes = std::getenv ("MIBASE_NOMES"); nomes != nullptr && (std::string (nomes) == "196" || std::string (nomes) == "197" || std::string (nomes) == "198" || std::string (nomes) == "199" || std::string (nomes) == "1100" || std::string (nomes) == "1101" || std::string (nomes) == "1102" || std::string (nomes) == "1104" || std::string (nomes) == "1105" || std::string (nomes) == "11062" || std::string (nomes) == "1107"))
     {
-        if (std::string (nomes) == "196") proves196(); else if (std::string (nomes) == "197") proves197(); else if (std::string (nomes) == "198") proves198(); else if (std::string (nomes) == "199") proves199(); else if (std::string (nomes) == "1100") proves1100(); else if (std::string (nomes) == "1101") proves1101(); else if (std::string (nomes) == "1104") proves1104(); else if (std::string (nomes) == "1105") proves1105(); else if (std::string (nomes) == "11062") proves11062(); else proves1102();
+        if (std::string (nomes) == "196") proves196(); else if (std::string (nomes) == "197") proves197(); else if (std::string (nomes) == "198") proves198(); else if (std::string (nomes) == "199") proves199(); else if (std::string (nomes) == "1100") proves1100(); else if (std::string (nomes) == "1101") proves1101(); else if (std::string (nomes) == "1104") proves1104(); else if (std::string (nomes) == "1105") proves1105(); else if (std::string (nomes) == "11062") proves11062(); else if (std::string (nomes) == "1107") proves1107(); else proves1102();
         std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
         return fallades == 0 ? 0 : 1;
     }
@@ -2603,6 +2603,7 @@ int main()
     proves1104();
     proves1105();
     proves11062();
+    proves1107();
 
     std::printf ("\n%d comprovacions, %d fallades\n", comprovacions, fallades);
     return fallades == 0 ? 0 : 1;

@@ -323,14 +323,7 @@ namespace mibase::cancons
                     perMig.push_back (q);
                 }
                 const int len = (int) perMig.size();
-                int periode = len;
-                for (int p : { 2, 4, 8, 16 })
-                {
-                    if (p >= len) break;
-                    int iguals = 0, total = 0;
-                    for (int i = p; i < len; ++i) { ++total; if (perMig[(size_t) i] == perMig[(size_t) (i - p)]) ++iguals; }
-                    if (total > 0 && iguals >= 0.75 * total) { periode = p; break; }
-                }
+                const int periode = lector::periodeProgressio (perMig);   // 1.107
                 s.graus.clear();
                 int anterior = -2;
                 for (int i = 0; i < std::min (periode, len); ++i)
