@@ -51,6 +51,8 @@ public:
         tempo de la proposta, si el projecte és buit). Es desfà amb Ctrl+Z. Retorna què s'ha fet. */
     juce::String passaDelCreador (const mibase::creador::Proposta& r);
     void netejaTaulell();   // 1.86: Fitxer > Neteja el taulell de treball
+    /** 1.109: un clip d'àudio del taulell escrit a un WAV dins «dir» (per al Drumkit Extractor). Buit si no es pot. */
+    juce::File trosDeClip (int pista, int clip, const juce::File& dir) { return escriuTros (pista, clip, dir); }
     PantallaEstudi (const juce::File& fitxer, const mibase::Projecte& projecte, juce::PropertiesFile& ajustos,
                     Historial& historial, ServeiAudio& servei, Precarrega* precarrega = nullptr);
     ~PantallaEstudi() override;

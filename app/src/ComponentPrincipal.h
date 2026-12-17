@@ -3,6 +3,7 @@
 
 #include "Capcalera.h"
 #include "Descarregues.h"
+#include "FinestraExtractor.h"
 #include "FinestraSongCreator.h"
 #include "Historial.h"
 #include "PantallaDiagnostic.h"
@@ -229,7 +230,7 @@ private:
         });
     }
 
-    // 1.33: el menú «Song Creator» (la finestra és de tot el programa, no d'un projecte).
+    // 1.33: el menú «Song Creator» (la finestra és de tot el programa, no d'un projecte). 1.109: es diu «Eines».
     void menuSongCreator (juce::Component& on)
     {
         juce::PopupMenu m;
@@ -237,10 +238,26 @@ private:
         m.addItem (2, "Lector de cançons..."_ca);
         m.addSeparator();
         m.addItem (3, "Font d'inspiració...   (F8)"_ca, estudi != nullptr);
+        m.addItem (4, "Drumkit Extractor..."_ca);   // 1.109
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&on), [this] (int r)
         {
             if (r == 1 || r == 2) obreSongCreator (r == 1 ? FinestraSongCreator::Pestanya::Crear : FinestraSongCreator::Pestanya::Lector);
             else if (r == 3 && estudi) { mostra (Capcalera::Pantalla::Estudi); estudi->obreFontDesDeMenu(); }
+            else if (r == 4) obreExtractor();
+        });
+    }
+
+    // 1.109: el Drumkit Extractor (una finestra de tot el programa; un clip del taulell només si hi ha projecte obert)
+    void obreExtractor()
+    {
+        if (extractor != nullptr) { extractor->toFront (true); return; }
+        extractor = std::make_unique<FinestraExtractor> ([sp = juce::Component::SafePointer<ComponentPrincipal> (this)]
+        {
+            if (sp != nullptr) sp->extractor = nullptr;
+        }, [this] (std::shared_ptr<const mibase::bateria::Mostra> m) { servei.escoltaSo (std::move (m)); },
+        [this] (int pista, int clip, const juce::File& dir) -> juce::File
+        {
+            return estudi != nullptr ? estudi->trosDeClip (pista, clip, dir) : juce::File();
         });
     }
 
@@ -330,6 +347,7 @@ private:
     std::unique_ptr<PantallaEstudi> estudi;
     std::unique_ptr<PantallaDiagnostic> diagnostic;
     std::unique_ptr<FinestraSongCreator> songCreator;   // 1.33
+    std::unique_ptr<FinestraExtractor> extractor;       // 1.109
     std::unique_ptr<FinestraDescarregues> descarregues;   // 1.53
     juce::TooltipWindow tooltips { this, 600 };
     Capcalera::Pantalla actual = Capcalera::Pantalla::Inici;
