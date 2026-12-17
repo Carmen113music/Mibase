@@ -2316,7 +2316,7 @@ void VistaPistes::mouseDrag (const juce::MouseEvent& e)
                 g.setFont (dibuix::lletra (13.0f, true));
                 g.drawText (nom, 6, 0, 148, 28, juce::Justification::centred, true);
             }
-            estat.info = "Deixa «"_ca + nom + "» a sobre del samplejador"_ca;
+            estat.info = "Deixa «"_ca + nom + "» a sobre del samplejador o del Drumkit Extractor"_ca;
             estat.avisa();
             repaint();
             c->startDragging ("mibase-clip:" + juce::String (pi) + ":" + juce::String (ci), this, juce::ScaledImage (im), true);

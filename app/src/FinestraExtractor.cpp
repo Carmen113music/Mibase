@@ -1,4 +1,5 @@
 #include "FinestraExtractor.h"
+#include "FinestraFlotant.h"
 #include "Controls.h"
 #include "Dibuix.h"
 #include "Kits.h"
@@ -763,6 +764,7 @@ FinestraExtractor::FinestraExtractor (std::function<void()> enTancar,
     setResizeLimits (900, 640, 2000, 1300);
     centreWithSize (1040, 740);
     setVisible (true);
+    quedaSobreMibase (*this);   // 1.110.1: no se'n va darrere en clicar el taulell (com els efectes i els kits)
 }
 
 FinestraExtractor::~FinestraExtractor()

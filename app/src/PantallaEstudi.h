@@ -53,6 +53,8 @@ public:
     void netejaTaulell();   // 1.86: Fitxer > Neteja el taulell de treball
     /** 1.109: un clip d'àudio del taulell escrit a un WAV dins «dir» (per al Drumkit Extractor). Buit si no es pot. */
     juce::File trosDeClip (int pista, int clip, const juce::File& dir) { return escriuTros (pista, clip, dir); }
+    /** 1.110.1: si el ratolí (pantalla) és a sobre d'una finestra que accepta clips (el Drumkit Extractor). */
+    std::function<bool (juce::Point<int>)> destiExternDeClips;
     PantallaEstudi (const juce::File& fitxer, const mibase::Projecte& projecte, juce::PropertiesFile& ajustos,
                     Historial& historial, ServeiAudio& servei, Precarrega* precarrega = nullptr);
     ~PantallaEstudi() override;

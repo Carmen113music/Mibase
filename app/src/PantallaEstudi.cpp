@@ -541,7 +541,11 @@ PantallaEstudi::PantallaEstudi (const juce::File& f, const Projecte& p, juce::Pr
     pistes.onSample = [this] (const juce::File& fs, int fila, double t) { deixaSample (fs, fila, t); };
     pistes.onEnviaSampler = [this] (int pista, int clip, bool nomesBib) { enviaAlSampler (pista, clip, nomesBib); };
     pistes.onCanviaNomPresa = [this] (const std::string& id, juce::Rectangle<int> zona) { canviaNomPresaEnLinia (id, zona); };   // 1.7
-    pistes.arrossegaFora = [this] (juce::Point<int> q) { return editorSampler.isShowing() && editorSampler.getScreenBounds().contains (q); };
+    pistes.arrossegaFora = [this] (juce::Point<int> q)
+    {
+        return (editorSampler.isShowing() && editorSampler.getScreenBounds().contains (q))
+            || (destiExternDeClips && destiExternDeClips (q));   // 1.110.1: el Drumkit Extractor
+    };
     panell.onDuplica = [this] { duplica(); };
     panell.onTreu = [this] { treu(); };
     panell.onElastic = [this] (juce::Component& b) { menuElastic (b); };   // 0.86

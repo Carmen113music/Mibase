@@ -148,6 +148,10 @@ public:
     void acabaObrir (const juce::File& f, const mibase::Projecte& p, std::shared_ptr<FeinaObrir> feina)
     {
         estudi = std::make_unique<PantallaEstudi> (f, p, servei.getAjustos(), historial, servei, &feina->pre);
+        estudi->destiExternDeClips = [this] (juce::Point<int> q)   // 1.110.1: els clips es poden deixar al Drumkit Extractor
+        {
+            return extractor != nullptr && extractor->isShowing() && extractor->getScreenBounds().contains (q);
+        };
         cortina = nullptr;
         obrint = nullptr;
         estudi->onObre = [this] (const juce::File& altre) { obre (altre); };
