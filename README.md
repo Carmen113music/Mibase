@@ -788,6 +788,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.110.2** — **Drumkit Extractor: el que s'hi deixa ja no va a parar a l'estudi**. Quan la finestra de Mibase passava al davant (en passar el ratolí per l'estudi), el que arrossegaves al Drumkit Extractor travessava la finestra i queia al taulell (i obria el samplejador). Ara l'extractor torna a ser el primer cada cop.
 - **1.110.1** — **Drumkit Extractor: arrossegar des del taulell**. La finestra es queda sempre per sobre de Mibase (com els efectes i els kits) i un clip d'àudio del taulell s'hi pot deixar (abans només deixava treure clips cap al samplejador).
 - **1.110.0** — **Drumkit Extractor: 12 peces i diversos loops**. Les 12 peces del Drumpad hi són sempre (també les buides). El hihat es parteix sol en tancat i obert, els plats en ride i crash i els toms en Tom 1, 2 i 3 per l'altura. Es poden afegir més loops (omplen les peces buides) i sons solts damunt de cada peça; botó dret per moure un so a una altra peça o treure'l. Corregit: la 1.109 no compilava a Windows (el menú Eines cridava una funció privada de l'estudi).
 - **1.109.0** — **Menú Eines i Drumkit Extractor**. El menú «Song Creator» passa a dir-se **Eines**. Eina nova, **Drumkit Extractor**: d'un loop de bateria (de la Biblioteca, del taulell o del disc) en treu el bombo, la caixa, el hihat, els plats i els toms, tria els cops més nets, els pots escoltar i canviar, i ho desa com un kit nou per al Drumpad.

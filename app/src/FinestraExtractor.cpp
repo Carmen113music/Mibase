@@ -765,10 +765,22 @@ FinestraExtractor::FinestraExtractor (std::function<void()> enTancar,
     centreWithSize (1040, 740);
     setVisible (true);
     quedaSobreMibase (*this);   // 1.110.1: no se'n va darrere en clicar el taulell (com els efectes i els kits)
+    principal = finestraMibase().getComponent();
+    if (principal != nullptr && principal != this) principal->addComponentListener (this);
+}
+
+void FinestraExtractor::componentBroughtToFront (juce::Component& c)
+{
+    if (&c != principal.getComponent()) return;
+    juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<FinestraExtractor> (this)]
+    {
+        if (sp != nullptr && sp->isShowing()) sp->toFront (false);   // false: no li pren el teclat a l'estudi
+    });
 }
 
 FinestraExtractor::~FinestraExtractor()
 {
+    if (principal != nullptr) principal->removeComponentListener (this);
     if (escoltaSo) escoltaSo (nullptr);
 }
 
