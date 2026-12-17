@@ -7,6 +7,7 @@
 #include "mibase/LectorPresencia.h"
 #include "mibase/LectorVeu.h"
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <optional>
@@ -89,6 +90,7 @@ namespace mibase::cancons
         bool compasCorregit = false, ternari = false;
         int tempsPerCompas = 4;             // quants temps del Lector fa cada compàs (4, 3 o 2)
         bool bateriaDeSeparada = false;     // 1.105: els cops de la bateria es van treure de la bateria separada (per comparar)
+        int perTempsRitme = 4;              // 1.108: caselles per temps de la bateria i el baix desats (4 setzenes; 3 tresets)
         double factorTemps = 1.0;           // 1.102: «x2» / «/2»: els temps del Lector, doblats (2, 4) o a la meitat (0,5, 0,25)
         float seguretatCompas = 0.0f;
 
@@ -149,6 +151,8 @@ namespace mibase::cancons
     };
     ResultatAjunta ajunta (Biblioteca& local, const Biblioteca& remota, const std::function<bool (const std::string&)>& existeix);
 
+    /** 1.108: quantes caselles té cada compàs de la bateria i el baix desats (16 de 4/4, 12 de 3/4 o de 12/8, 6 de 6/8...). */
+    inline int casellesRitme (const Fitxa& f) { return std::clamp (f.tempsPerCompas, 2, 4) * (f.perTempsRitme == 3 ? 3 : 4); }
     /** 1.99: el compàs que ha de fer servir el Lector per a aquesta cançó: buit si el tria ell (no s'ha corregit a mà). */
     inline std::string compasForcat (const Fitxa& f) { return f.compasCorregit ? f.compas : std::string(); }
     /** El patró del baix d'una part de la fitxa, respecte dels seus acords («R - R - 5 - R 8»; buit si no n'hi ha). */

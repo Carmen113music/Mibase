@@ -1042,6 +1042,7 @@ public:
     std::function<void (int)> onDesplaca;
     std::function<void (const std::string&)> onCompas;   // 1.99: «» = el que trobi el Lector
     std::function<void (double)> onTempo;                // 1.102: «x2» (2) o «/2» (0,5)
+    std::function<void()> onTempoEscrit;                 // 1.106.4: has escrit el tempo (els compassos el segueixen)
     std::function<void (double, int)> onAjustaU;   // 1.67: segons on comença la part, temps (0 = treu l'ajust)   // 1.62: el primer temps nou (0..3), i es torna a analitzar
     std::function<void()> onDesaBateria;   // 1.51
     std::function<void (std::function<void (const std::string&)>)> onEstilNou;
@@ -1432,17 +1433,20 @@ public:
                 g.drawText (t, zl.removeFromTop (22).withTrimmedTop (4), juce::Justification::centredLeft, true);
             };
             // ---- Bateria ----
-            capcalera ("BATERIA (UN COMPÀS PER QUADRE: BOMBO, CAIXA, CHARLES, PLATS, TOMS)"_ca);
+            capcalera (f->perTempsRitme == 3 ? "BATERIA EN TRESETS (UN COMPÀS PER QUADRE: BOMBO, CAIXA, CHARLES, PLATS, TOMS)"_ca
+                                             : "BATERIA (UN COMPÀS PER QUADRE: BOMBO, CAIXA, CHARLES, PLATS, TOMS)"_ca);
+            // 1.108: les caselles de cada compàs (16 de 4/4, 12 de 3/4 o 12/8, 6 de 6/8) i les de cada temps (4 o 3, tresets)
+            const int SC = mibase::cancons::casellesRitme (*f), P = f->perTempsRitme == 3 ? 3 : 4;
             auto dibuixaCompas = [&] (const mibase::lector::Graella& gr, juce::Rectangle<int> z)
             {
-                const float cw = (float) z.getWidth() / 16.0f, ch = 16.0f / (float) mibase::lector::numCarrils;
-                for (int pas = 0; pas < 16; pas += 4)
+                const float cw = (float) z.getWidth() / (float) SC, ch = 16.0f / (float) mibase::lector::numCarrils;
+                for (int pas = 0; pas < SC; pas += P)
                 {
                     g.setColour (juce::Colour (0xff121216));
-                    g.fillRect ((float) z.getX() + pas * cw, (float) z.getY(), cw * 4.0f - 1.0f, ch * 4.0f + 2.0f);
+                    g.fillRect ((float) z.getX() + pas * cw, (float) z.getY(), cw * (float) P - 1.0f, ch * 4.0f + 2.0f);
                 }
                 for (int c = 0; c < mibase::lector::numCarrils; ++c)
-                    for (int pas = 0; pas < 16; ++pas)
+                    for (int pas = 0; pas < SC; ++pas)
                     {
                         const int v = gr[(size_t) c][(size_t) pas];
                         if (v == 0) continue;
@@ -1480,7 +1484,7 @@ public:
             }
             // ---- Baix ----
             zl.removeFromTop (12);
-            capcalera ("BAIX PER CORXERES (R = ARREL, 8 = OCTAVA, - = ALLARGA)"_ca);
+            capcalera (P == 3 ? "BAIX PER CORXERES DE TRESET (R = ARREL, 8 = OCTAVA, - = ALLARGA)"_ca : "BAIX PER CORXERES (R = ARREL, 8 = OCTAVA, - = ALLARGA)"_ca);
             const auto lletraBaix = juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.5f, juce::Font::plain));
             for (auto* sc : ps)
             {
@@ -1748,11 +1752,12 @@ private:
                 if (files[i].font == lc::PVeu && v > 0 && c.veu != 0 && rc.getWidth() >= 8.0f)
                 {
                     // la veu: a quines setzenes canta (es veu si entra abans de l'u)
-                    for (int st = 0; st < 16; ++st)
+                    const int sv = std::clamp (f.tempsPerCompas, 2, 4) * 4;   // 1.108: setzenes del compàs (12 en 3/4)
+                    for (int st = 0; st < sv; ++st)
                         if ((c.veu >> st) & 1)
                         {
                             g.setColour (files[i].color.withAlpha (0.3f + 0.23f * (float) v));
-                            g.fillRect (rc.withX (rc.getX() + rc.getWidth() * (float) st / 16.0f).withWidth (rc.getWidth() / 16.0f + 0.3f));
+                            g.fillRect (rc.withX (rc.getX() + rc.getWidth() * (float) st / (float) sv).withWidth (rc.getWidth() / (float) sv + 0.3f));
                         }
                     continue;
                 }
@@ -1816,16 +1821,13 @@ private:
         else if (&e == &edBpm && f->analitzada)
         {
             const double v = e.getText().replaceCharacter (',', '.').getDoubleValue();
-            const double q = f->bpm > 0.0 ? v / f->bpm : 1.0;
-            // 1.102: el doble o la meitat; 1.106.2: també ×3/2 i ×2/3 (el Lector ha comptat un temps i mig)
-            double x = 0.0;
-            for (double c : { 2.0, 0.5, 1.5, 2.0 / 3.0 }) if (std::abs (q / c - 1.0) < 0.035) x = c;
-            if (v >= 30.0 && v <= 300.0 && x > 0.0 && onTempo)
+            // 1.106.4: el tempo que escrius mana: si els compassos van al doble, a la meitat, a 3/2 o a 2/3, es refan
+            if (v >= 30.0 && v <= 300.0)
             {
-                onTempo (x);
-                if (auto* g = fitxa(); g != nullptr && std::abs (g->bpm - v) > 0.04) { mibase::cancons::corregeixBpm (*g, v); canviat ("Tempo corregit"); }
+                if (std::abs (v - f->bpm) > 0.04) { mibase::cancons::corregeixBpm (*f, v); canviat ("Tempo corregit"); }
+                else f->bpmCorregit = true;
+                if (onTempoEscrit) onTempoEscrit();
             }
-            else if (v >= 30.0 && v <= 300.0 && std::abs (v - f->bpm) > 0.04) { mibase::cancons::corregeixBpm (*f, v); canviat ("Tempo corregit"); }
             else e.setText (textBpm (f->bpm), false);
         }
     }
@@ -2152,6 +2154,25 @@ public:
             cancoTriada = nova;
             fitxa.actualitza();
         };
+        modelCancons.clicEvent = [this] (int r, const juce::MouseEvent& e)   // 1.106.5: botó dret sobre una cançó
+        {
+            if (! e.mods.isPopupMenu() || r < 0 || r >= (int) cancons.size()) return;
+            const auto fitxer = cancons[(size_t) r];
+            const auto* f = bib.busca (fitxer);
+            if (f == nullptr || ! f->origen.empty()) return;
+            juce::PopupMenu m;
+            m.addItem (1, "Torna a analitzar aquesta cançó"_ca);
+            m.addItem (2, "Esborra l'anàlisi i comença de zero..."_ca);
+            m.addSeparator();
+            m.addItem (3, "Treu-la de la biblioteca..."_ca);   // 1.107
+            m.showMenuAsync (juce::PopupMenu::Options(), [this, fitxer, sp = juce::Component::SafePointer<Contingut> (this)] (int res)
+            {
+                if (sp == nullptr) return;
+                if (res == 1) { if (auto* g = bib.busca (fitxer)) { g->analitzada = false; g->error.clear(); desa(); cuaAnalisi (fitxer); repaint(); } }
+                else if (res == 2) preguntaEsborraAnalisi (fitxer);
+                else if (res == 3) preguntaTreuCanco (fitxer);
+            });
+        };
         llistaDiscs.setModel (&modelDiscs);
         llistaCancons.setModel (&modelCancons);
         preparaLlista (llistaDiscs, 30);
@@ -2244,6 +2265,7 @@ public:
             }
             repaint();
         };
+        fitxa.onTempoEscrit = [this] { quadraTempo (cancoTriada); };   // 1.106.4
         fitxa.onTempo = [this] (double x)   // 1.102
         {
             auto* f = bib.busca (cancoTriada);
@@ -2454,6 +2476,8 @@ public:
         if (f == nullptr || ! f->analitzada || f->seccions.empty()) { missatge = "Primer s'ha d'analitzar la cançó"_ca; repaint(); return; }
         if (! f->origen.empty()) { missatge = "Aquesta cançó és de "_ca + S (f->origen) + ": no tens el fitxer per escoltar-la"_ca; repaint(); return; }
         if (f->compassos.size() < 2) { missatge = "Aquesta cançó es va analitzar amb una versió d'abans: torna-la a analitzar per editar l'estructura"_ca; repaint(); return; }
+        if (quadraTempo (cancoTriada)) f = bib.busca (cancoTriada);   // 1.106.4: el tempo de la fitxa mana
+        if (f == nullptr) return;
         aturaEscolta();
         EditorEstructura::Dades d;
         d.titol = S (f->meta.titol.empty() ? juce::File (S (f->fitxer)).getFileNameWithoutExtension().toStdString() : f->meta.titol);
@@ -3521,6 +3545,51 @@ private:
         omplDiscs();
         if (fitxer == cancoTriada) fitxa.actualitza();
         repaint();
+        quadraTempo (fitxer);   // 1.106.4: si el tempo corregit a mà no és el dels compassos, els compassos el segueixen
+    }
+
+    /** 1.106.4: el tempo que fan de debò els compassos (la mediana de les seves durades). */
+    static double tempoDeLaGraella (const mibase::cancons::Fitxa& f)
+    {
+        std::vector<double> d;
+        for (size_t k = 0; k + 1 < f.compassos.size(); ++k) if (f.compassos[k + 1] > f.compassos[k]) d.push_back (f.compassos[k + 1] - f.compassos[k]);
+        if (d.size() < 4) return 0.0;
+        std::nth_element (d.begin(), d.begin() + (long) (d.size() / 2), d.end());
+        return 60.0 * std::clamp (f.tempsPerCompas, 2, 4) / d[d.size() / 2];
+    }
+    /** 1.106.4: si el tempo de la fitxa (el que has escrit tu) és el doble, la meitat, 3/2 o 2/3 del que fan els compassos,
+        es refan els temps perquè els compassos el segueixin. Torna la proporció aplicada (0: cap). */
+    static double proporcioTempo (double bo, double graella)
+    {
+        if (bo <= 0.0 || graella <= 0.0) return 0.0;
+        for (double x : { 2.0, 0.5, 1.5, 2.0 / 3.0 }) if (std::abs (bo / graella / x - 1.0) < 0.035) return x;
+        return 0.0;
+    }
+    bool quadraTempo (const std::string& fitxer)
+    {
+        auto* f = bib.busca (fitxer);
+        if (f == nullptr || ! f->origen.empty() || ! f->analitzada || ! f->bpmCorregit) return false;
+        const double x = proporcioTempo (f->bpm, tempoDeLaGraella (*f));
+        if (x == 0.0) return false;
+        const double nou = f->factorTemps * x;
+        if (nou < 0.24 || nou > 4.1) return false;
+        const double bpm = f->bpm;
+        f->factorTemps = nou;
+        if (f->bpmGraella > 0.0) f->bpmGraella = bpm;
+        if (! f->compasCorregit)   // el compàs es torna a mirar amb els temps nous
+            if (auto d = llegeixDadesDe (f->fitxer))
+            {
+                mibase::lector::canviaTempo (*d, f->factorTemps);
+                f->compas = mibase::lector::detectaMetrica (*d).nom;
+            }
+        desa();
+        if (! refaCompassos (fitxer)) return false;
+        if (auto* g = bib.busca (fitxer)) g->bpm = bpm;   // el que has escrit tu
+        desa();
+        missatge = "Els compassos s'han refet al tempo que hi havies posat ("_ca + textBpm (bpm) + " bpm)";
+        if (fitxer == cancoTriada) fitxa.actualitza();
+        repaint();
+        return true;
     }
 
     void triaDisc()
@@ -3735,6 +3804,62 @@ private:
         analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f), f->factorTemps);
         analitzada (fitxer, r);
         return true;
+    }
+
+    /** 1.106.5: esborra tot el que se sap d'una cançó (anàlisi, bateria, baix, acords, parts, tempo, compàs, banderetes i
+        les dades desades) i la torna a analitzar de zero. Es queden el títol, els estils i les etiquetes. */
+    void preguntaEsborraAnalisi (const std::string& fitxer)
+    {
+        const auto* f = bib.busca (fitxer);
+        if (f == nullptr) return;
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Comença de zero"_ca,
+            "S'esborrarà tot el que se sap de «"_ca + S (f->meta.titol) + "»: l'anàlisi, la bateria, el baix, els acords, les parts, "
+            "el tempo, el compàs, les banderetes i les correccions que hi hagis fet. Es queden el títol, els estils i les etiquetes. "
+            "Després es torna a analitzar.",
+            "Esborra-ho"_ca, "Cancel·la"_ca, this,
+            juce::ModalCallbackFunction::create ([this, fitxer, sp = juce::Component::SafePointer<Contingut> (this)] (int res)
+            {
+                if (sp == nullptr || res != 1) return;
+                auto* g = bib.busca (fitxer);
+                if (g == nullptr) return;
+                mibase::cancons::Fitxa n;
+                n.fitxer = g->fitxer; n.mida = g->mida; n.data = g->data; n.meta = g->meta;
+                n.estils = g->estils; n.etiquetes = g->etiquetes; n.etiquetesSuggerides = g->etiquetesSuggerides;
+                n.estilSuggerit = g->estilSuggerit; n.cercadaInternet = g->cercadaInternet; n.generesInternet = g->generesInternet;
+                n.referencia = g->referencia;
+                *g = std::move (n);
+                fitxerDades (fitxer).deleteFile();
+                analitzador.treu (fitxer);
+                desa();
+                cuaAnalisi (fitxer);
+                refresca();
+                missatge = "S'ha esborrat l'anàlisi i es torna a analitzar de zero"_ca;
+                repaint();
+            }));
+    }
+
+    /** 1.107: treu una cançó de la biblioteca (i les seves dades). El fitxer de música no es toca. */
+    void preguntaTreuCanco (const std::string& fitxer)
+    {
+        const auto* f = bib.busca (fitxer);
+        if (f == nullptr) return;
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Treu la cançó"_ca,
+            "Es treurà «"_ca + S (f->meta.titol) + "» de la biblioteca, amb tot el que se'n sap (anàlisi, correccions, estils i etiquetes). "
+            "El fitxer de música no s'esborra: si la tornes a afegir (amb el seu disc), s'analitzarà de nou.",
+            "Treu-la"_ca, "Cancel·la"_ca, this,
+            juce::ModalCallbackFunction::create ([this, fitxer, sp = juce::Component::SafePointer<Contingut> (this)] (int res)
+            {
+                if (sp == nullptr || res != 1) return;
+                analitzador.treu (fitxer);
+                fitxerDades (fitxer).deleteFile();
+                bib.cancons.erase (std::remove_if (bib.cancons.begin(), bib.cancons.end(), [&] (const mibase::cancons::Fitxa& x) { return x.fitxer == fitxer; }),
+                                   bib.cancons.end());
+                if (cancoTriada == fitxer) cancoTriada.clear();
+                desa();
+                refresca();
+                missatge = "S'ha tret la cançó de la biblioteca"_ca;
+                repaint();
+            }));
     }
 
     /** 1.106: atura l'anàlisi: buida la cua. Les cançons que es tornaven a analitzar es queden amb l'anàlisi d'abans (les

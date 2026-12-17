@@ -192,9 +192,10 @@ namespace mibase::lector
         return r;
     }
 
-    PatroBateria patroDeLaPart (const std::vector<Graella>& g, int ini, int fi)
+    PatroBateria patroDeLaPart (const std::vector<Graella>& g, int ini, int fi, int caselles)
     {
         PatroBateria p;
+        p.caselles = std::clamp (caselles, 1, 16);
         ini = std::max (0, ini);
         fi = std::min ((int) g.size(), fi);
         if (fi <= ini) return p;
@@ -266,7 +267,7 @@ namespace mibase::lector
             for (size_t k = 0; k < p.compassos.size(); ++k)
             {
                 if (k > 0) s += "|";
-                for (int i = 0; i < 16; ++i) s += p.compassos[k][(size_t) c][(size_t) i] > 0 ? 'x' : '.';
+                for (int i = 0; i < p.caselles; ++i) s += p.compassos[k][(size_t) c][(size_t) i] > 0 ? 'x' : '.';
             }
         }
         if (p.teRedoble) s += "  (+ redoble)";

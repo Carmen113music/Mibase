@@ -417,14 +417,7 @@ namespace mibase::lector
                     if (k > 0 && k < 2 && k < perMig.size()) perMig.erase (perMig.begin(), perMig.begin() + (long) k);
                 }
                 const int len = (int) perMig.size();
-                int periode = len;
-                for (int p : { 2, 4, 8, 16 })
-                {
-                    if (p >= len) break;
-                    int iguals = 0, total = 0;
-                    for (int i = p; i < len; ++i) { ++total; if (perMig[(size_t) i] == perMig[(size_t) (i - p)]) ++iguals; }
-                    if (total > 0 && iguals >= 0.75 * total) { periode = p; break; }
-                }
+                const int periode = periodeProgressio (perMig);   // 1.107
                 int anterior = -2;
                 for (int i = 0; i < std::min (periode, len); ++i)
                 {
@@ -1252,5 +1245,28 @@ namespace mibase::lector
         e.seguretatCompas = seguretat;
         e.tempsPerCompas = tempsDelCompas (nom, ternari, e.bpm);
         e.faseN = e.tempsPerCompas == 4 ? -1 : fase;
+    }
+
+    // 1.107: el cicle d'acords que es repeteix a una part (en mitjos compassos). Abans n'hi havia prou que el 75 % es
+    // repetís cada compàs: en una part llarga amb un acord que dura molt, el cicle quedava d'un sol acord («i») tot i que
+    // n'hi havia d'altres. Ara el cicle ha de tenir tots els acords que sonen prou estona a la part (el 10 %).
+    int periodeProgressio (const std::vector<int>& v)
+    {
+        const int len = (int) v.size();
+        std::map<int, int> compte;
+        for (int q : v) if (q >= 0) ++compte[q];
+        std::vector<int> importants;
+        for (auto& [q, n] : compte) if (n >= std::max (2, (int) std::ceil (0.1 * len))) importants.push_back (q);
+        for (int p : { 2, 4, 8, 16 })
+        {
+            if (p >= len) break;
+            int iguals = 0, total = 0;
+            for (int i = p; i < len; ++i) { ++total; if (v[(size_t) i] == v[(size_t) (i - p)]) ++iguals; }
+            if (total == 0 || iguals < 0.75 * total) continue;
+            bool hiSon = true;
+            for (int q : importants) hiSon = hiSon && std::find (v.begin(), v.begin() + p, q) != v.begin() + p;
+            if (hiSon) return p;
+        }
+        return len;
     }
 }

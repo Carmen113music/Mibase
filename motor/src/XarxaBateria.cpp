@@ -367,6 +367,7 @@ namespace mibase::lector
         if (! a.correcte || a.temps.size() < 8) return r;
         const int numC = a.numCompassos();
         r.assign ((size_t) numC, Graella {});
+        const int S = std::clamp (a.tempsPerCompas, 2, 4) * (a.ternari ? 3 : 4);   // 1.108: caselles per compàs
         static const int carril[numClassesXarxa] = { Bombo, Caixa, Toms, Charles, Plat };
         for (int c = 0; c < numClassesXarxa; ++c)
             for (auto& [t, act] : cops[(size_t) c])
@@ -377,9 +378,9 @@ namespace mibase::lector
                 while (k + 1 < numC && iniciDeCompas (a, k + 1) <= t) ++k;
                 for (int kk = k; kk <= k + 1 && kk < numC; ++kk)
                 {
-                    const double i0 = iniciDeCompas (a, kk), i1 = iniciDeCompas (a, kk + 1), d = (i1 - i0) / (4.0 * std::clamp (a.tempsPerCompas, 2, 4));   // 1.99
+                    const double i0 = iniciDeCompas (a, kk), i1 = iniciDeCompas (a, kk + 1), d = (i1 - i0) / (double) S;   // 1.99; 1.108: de tresets si és ternària
                     const int pas = (int) std::lround ((t - i0) / d);
-                    if (pas < 0 || pas >= 4 * std::clamp (a.tempsPerCompas, 2, 4) || std::abs (t - (i0 + pas * d)) > d / 2) continue;
+                    if (pas < 0 || pas >= S || std::abs (t - (i0 + pas * d)) > d / 2) continue;
                     auto& v = r[(size_t) kk][(size_t) carril[c]][(size_t) pas];
                     v = std::max<uint8_t> (v, (uint8_t) std::clamp ((int) std::lround (40.0 + 87.0 * std::min (1.0f, act / 0.8f)), 1, 127));
                     break;
@@ -474,7 +475,8 @@ namespace mibase::lector
             {
                 std::nth_element (gaps.begin(), gaps.begin() + (long) gaps.size() / 2, gaps.end());
                 const double ratio = gaps[gaps.size() / 2] / g;
-                if (ratio < 1.4) for (auto& p : per) p /= 2.0;
+                // 1.107: sense passar de ~180 bpm (una caixa a cada temps també pot ser un ritme lent o ternari, no el doble)
+                if (ratio < 1.4 && g / 2.0 >= 33.0) for (auto& p : per) p /= 2.0;
                 else if (ratio > 2.8) for (auto& p : per) p *= 2.0;
             }
             auto llis = per;

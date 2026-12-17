@@ -106,28 +106,29 @@ namespace mibase::cancons
         for (int k = ini; k < fi; ++k)
         {
             const double a = segonsCompas (f, k) - t0, b = segonsCompas (f, k + 1) - t0;
-            auto temps = [&] (int pas) { return a + (b - a) * pas / 16.0; };
+            const int S = casellesRitme (f);   // 1.108 (abans sempre 16: els compassos de 3 temps sonaven malament)
+            auto temps = [&] (int pas) { return a + (b - a) * pas / (double) S; };
             if (hiHaBat && k < (int) f.bateria.size())
                 for (int c = 0; c < lector::numCarrils; ++c)
-                    for (int pas = 0; pas < 16; ++pas)
+                    for (int pas = 0; pas < S; ++pas)
                         if (const int v = f.bateria[(size_t) k][(size_t) c][(size_t) pas]; v > 0 && mostres[c] != nullptr)
                             suma (*m, *mostres[c], temps (pas), guanys[c] * (0.35f + 0.65f * (float) v / 127.0f), pans[c]);
             if (hiHaBaix && k < (int) f.baix.size())
             {
                 const auto& cb = f.baix[(size_t) k];
-                for (int pas = 0; pas < 16; ++pas)
+                for (int pas = 0; pas < S; ++pas)
                 {
                     if (cb.nota[(size_t) pas] < 0 || cb.atac[(size_t) pas] == 0) continue;
                     // s'allarga mentre la nota segueix sense tornar-se a tocar (també al compàs següent)
                     int fiPas = pas + 1, kk = k;
                     for (;;)
                     {
-                        if (fiPas == 16) { if (kk + 1 >= fi || kk + 1 >= (int) f.baix.size()) break; ++kk; fiPas = 0; }
+                        if (fiPas == S) { if (kk + 1 >= fi || kk + 1 >= (int) f.baix.size()) break; ++kk; fiPas = 0; }
                         const auto& c2 = f.baix[(size_t) kk];
                         if (c2.atac[(size_t) fiPas] != 0 || c2.nota[(size_t) fiPas] != cb.nota[(size_t) pas]) break;
                         ++fiPas;
                     }
-                    const double fiT = segonsCompas (f, kk) - t0 + (segonsCompas (f, kk + 1) - segonsCompas (f, kk)) * fiPas / 16.0;
+                    const double fiT = segonsCompas (f, kk) - t0 + (segonsCompas (f, kk + 1) - segonsCompas (f, kk)) * fiPas / (double) S;
                     notaBaix (*m, cb.nota[(size_t) pas], temps (pas), std::max (temps (pas) + 0.05, fiT), 0.45f);
                 }
             }

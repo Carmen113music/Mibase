@@ -36,7 +36,13 @@ namespace mibase::bateria
         const char* ref;         // cançó o estil de referència
         const char* grup;
         const char* ajuda;       // anotació i ús
-        std::vector<std::pair<const char*, const char*>> files;   // «HH» → 64 caselles
+        std::vector<std::pair<const char*, const char*>> files;   // «HH» → 64 caselles (4 × «caselles»)
+        int caselles = 16;       // 1.108: caselles per compàs (16: setzenes de 4/4; 12: tresets de 12/8; 6: corxeres de 6/8)
+        int temps = 4;           // 1.108: temps per compàs (4/4 i 12/8: 4; 3/4: 3; 6/8: 2)
+        int llarg() const { return caselles * compassosPatro; }
+        int perTemps() const { return caselles / (temps > 0 ? temps : 1); }   // 4 (binari) o 3 (ternari)
+        const char* compas() const { return caselles == 12 && temps == 4 ? "12/8" : caselles == 6 && temps == 2 ? "6/8"
+                                           : caselles == 12 && temps == 3 ? "3/4" : caselles == 9 && temps == 3 ? "9/8" : "4/4"; }
     };
     const std::vector<PatroBat>& patronsBat();
     const PatroBat* patroBat (int num);

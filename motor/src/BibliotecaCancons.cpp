@@ -323,14 +323,7 @@ namespace mibase::cancons
                     perMig.push_back (q);
                 }
                 const int len = (int) perMig.size();
-                int periode = len;
-                for (int p : { 2, 4, 8, 16 })
-                {
-                    if (p >= len) break;
-                    int iguals = 0, total = 0;
-                    for (int i = p; i < len; ++i) { ++total; if (perMig[(size_t) i] == perMig[(size_t) (i - p)]) ++iguals; }
-                    if (total > 0 && iguals >= 0.75 * total) { periode = p; break; }
-                }
+                const int periode = lector::periodeProgressio (perMig);   // 1.107
                 s.graus.clear();
                 int anterior = -2;
                 for (int i = 0; i < std::min (periode, len); ++i)
@@ -352,6 +345,7 @@ namespace mibase::cancons
         // 1.99: el compàs amb què s'ha fet l'anàlisi (si en Roger l'havia corregit, és el seu)
         f.tempsPerCompas = std::clamp (a.tempsPerCompas, 2, 4);
         f.ternari = a.ternari;
+        f.perTempsRitme = a.ternari ? 3 : 4;   // 1.108: la bateria i el baix d'una cançó ternària van en tresets
         if (! f.compasCorregit) { f.compas = a.nomCompas; f.seguretatCompas = a.seguretatCompas; }
         if (! f.bpmCorregit) { f.bpm = a.bpm; f.bpmAlternatiu = a.bpmAlternatiu; }
         f.seguretatBpm = a.seguretatBpm;
@@ -657,13 +651,13 @@ namespace mibase::cancons
                 const size_t m = (size_t) std::lround (c * 2.0);
                 if (m < arrels.size()) arrels[m] = a.arrel;
             }
-        return lector::patroBaix (f.baix, arrels, s.compasIni, s.compasFi);
+        return lector::patroBaix (f.baix, arrels, s.compasIni, s.compasFi, f.tempsPerCompas, f.perTempsRitme);   // 1.108
     }
 
     lector::PatroBateria patroBateria (const Fitxa& f, const lector::Seccio& s)
     {
         if (f.bateria.empty()) return {};
-        return lector::patroDeLaPart (f.bateria, s.compasIni, s.compasFi);
+        return lector::patroDeLaPart (f.bateria, s.compasIni, s.compasFi, casellesRitme (f));   // 1.108
     }
 
     namespace
@@ -939,7 +933,7 @@ namespace mibase::cancons
                 for (auto& x : sc.graus) { if (! g.empty()) g += " "; g += x; }
                 prog[sc.nom][g] += pes;
             }
-            if (! f.bateria.empty())
+            if (! f.bateria.empty() && casellesRitme (f) == 16)   // 1.108: els grooves de l'estil, només de 4/4 a setzenes
             {
                 ++e.ambBateria;
                 std::set<std::string> vistesB;
@@ -960,7 +954,7 @@ namespace mibase::cancons
                 ++e.ambVeu;
                 for (auto& [part, v] : f.veu) e.veu[part].suma (v);
             }
-            if (! f.baix.empty())
+            if (! f.baix.empty() && casellesRitme (f) == 16)
             {
                 std::set<std::string> vistesBx;
                 for (auto& sc : f.seccions)
@@ -1198,6 +1192,7 @@ namespace mibase::cancons
             if (f.desplacamentCompas != 0) c["desplacamentCompas"] = f.desplacamentCompas;
             if (std::abs (f.factorTemps - 1.0) > 1e-9) c["factorTemps"] = f.factorTemps;   // 1.102
             if (f.bateriaDeSeparada) c["bateriaDeSeparada"] = true;   // 1.105
+            if (f.perTempsRitme != 4) c["perTempsRitme"] = f.perTempsRitme;   // 1.108
             if (f.compas != "4/4" || f.compasCorregit || f.ternari)   // 1.99
             {
                 c["compas"] = f.compas;
@@ -1378,6 +1373,7 @@ namespace mibase::cancons
             f.desplacamentCompas = (int) nombre (c, "desplacamentCompas", 0.0);
             f.factorTemps = std::clamp (nombre (c, "factorTemps", 1.0), 0.25, 4.0);   // 1.102
             f.bateriaDeSeparada = boolea (c, "bateriaDeSeparada", false);   // 1.105
+            f.perTempsRitme = (int) nombre (c, "perTempsRitme", 4.0) == 3 ? 3 : 4;   // 1.108
             f.compas = text (c, "compas");   // 1.99
             if (f.compas.empty()) f.compas = "4/4";
             f.tempsPerCompas = std::clamp ((int) nombre (c, "tempsPerCompas", 4.0), 2, 4);

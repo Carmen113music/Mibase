@@ -29,10 +29,11 @@ namespace mibase::lector
         bool teRedoble = false;
         Graella redoble {};               // l'últim compàs de la part, si és diferent
         float copsPerCompas = 0.0f;       // densitat
+        int caselles = 16;                // 1.108: caselles de cada compàs (16 setzenes de 4/4; 12 tresets de 12/8; 6 de 6/8...)
         bool buit() const { return compassos.empty(); }
     };
     /** El patró d'una part [ini, fi) en compassos. */
-    PatroBateria patroDeLaPart (const std::vector<Graella>& g, int ini, int fi);
+    PatroBateria patroDeLaPart (const std::vector<Graella>& g, int ini, int fi, int caselles = 16);
     /** «Bombo  x...x...  Caixa  ....x...» (per al resum de text). */
     std::string textPatro (const PatroBateria& p);
 }
