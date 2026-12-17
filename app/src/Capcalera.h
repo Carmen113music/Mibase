@@ -17,7 +17,7 @@ public:
             addAndMakeVisible (b);
         btFitxer.onClick = [this] { if (onFitxer) onFitxer (btFitxer); };
         btSongCreator.onClick = [this] { if (onSongCreator) onSongCreator (btSongCreator); };   // 1.33
-        btSongCreator.setTooltip ("Song Creator: el Lector de cançons, els estils i (properament) crear cançons"_ca);
+        btSongCreator.setTooltip ("Eines: el Song Creator, el Lector de cançons, la Font d'inspiració i el Drumkit Extractor"_ca);   // 1.109
         btInici.onClick = [this] { if (onPantalla) onPantalla (Pantalla::Inici); };
         btEstudi.onClick = [this] { if (onPantalla) onPantalla (Pantalla::Estudi); };
         btEstudi.setTooltip ("Torna a l'estudi del projecte obert"_ca);
@@ -206,7 +206,7 @@ private:
 
     ServeiAudio& servei;
     Boto btFitxer { "Fitxer", dibuix::Icona::FletxaAvall, Boto::Estil::Subtil };
-    Boto btSongCreator { "Song Creator", dibuix::Icona::FletxaAvall, Boto::Estil::Subtil };   // 1.33
+    Boto btSongCreator { "Eines", dibuix::Icona::FletxaAvall, Boto::Estil::Subtil };   // 1.33 (1.109: el menú «Song Creator» passa a dir-se «Eines»)
     Boto btInici { "Inici", dibuix::Icona::Casa, Boto::Estil::Subtil };
     Boto btEstudi { "Estudi", std::nullopt, Boto::Estil::Subtil };
 
