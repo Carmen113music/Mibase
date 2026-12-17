@@ -353,22 +353,25 @@ namespace mibase::lector
         return patroBaix (b, arrelPerMig (a), ini, fi);
     }
 
-    std::string patroBaix (const std::vector<CompasBaix>& b, const std::vector<int>& arrels, int ini, int fi)
+    std::string patroBaix (const std::vector<CompasBaix>& b, const std::vector<int>& arrels, int ini, int fi, int temps, int perTemps)
     {
         ini = std::max (0, ini);
         fi = std::min ((int) b.size(), fi);
         if (fi <= ini) return {};
+        // 1.108: les fitxes de corxera de cada compàs: de setzenes, una de cada dues; de tresets, totes
+        temps = std::clamp (temps, 2, 4);
+        const int S = temps * perTemps, pas = perTemps == 4 ? 2 : 1, E = S / pas, mig = (temps + 1) / 2 * perTemps / pas;
         // Cada compàs en fitxes de corxera respecte de l'acord
         auto fitxes = [&] (int c)
         {
-            std::array<std::string, 8> f;
+            std::vector<std::string> f ((size_t) E);
             int greu = 200;
-            for (int k = 0; k < 16; ++k) if (b[(size_t) c].nota[(size_t) k] >= 0) greu = std::min (greu, (int) b[(size_t) c].nota[(size_t) k]);
-            for (int e = 0; e < 8; ++e)
+            for (int k = 0; k < S; ++k) if (b[(size_t) c].nota[(size_t) k] >= 0) greu = std::min (greu, (int) b[(size_t) c].nota[(size_t) k]);
+            for (int e = 0; e < E; ++e)
             {
-                const int k = e * 2;
+                const int k = e * pas;
                 const int nota = b[(size_t) c].nota[(size_t) k];
-                const int arrel = (size_t) (c * 2 + (e >= 4 ? 1 : 0)) < arrels.size() ? arrels[(size_t) (c * 2 + (e >= 4 ? 1 : 0))] : -1;
+                const int arrel = (size_t) (c * 2 + (e >= mig ? 1 : 0)) < arrels.size() ? arrels[(size_t) (c * 2 + (e >= mig ? 1 : 0))] : -1;
                 if (nota < 0) { f[(size_t) e] = "."; continue; }
                 // 1.44: al principi del compàs, la nota que ve d'abans es diu entre parèntesis («(R)»), no queda amagada
                 if (! b[(size_t) c].atac[(size_t) k] && e > 0) { f[(size_t) e] = "-"; continue; }
@@ -380,7 +383,7 @@ namespace mibase::lector
             }
             return f;
         };
-        std::vector<std::array<std::string, 8>> tots;
+        std::vector<std::vector<std::string>> tots;
         int ambNotes = 0;
         for (int c = ini; c < fi; ++c)
         {
@@ -392,9 +395,9 @@ namespace mibase::lector
         const int cos = len >= 3 ? len - 1 : len;
         auto patro = [&] (int periode)
         {
-            std::vector<std::array<std::string, 8>> p ((size_t) periode);
+            std::vector<std::vector<std::string>> p ((size_t) periode, std::vector<std::string> ((size_t) E));
             for (int o = 0; o < periode; ++o)
-                for (int e = 0; e < 8; ++e)
+                for (int e = 0; e < E; ++e)
                 {
                     std::map<std::string, int> vots;
                     for (int k = o; k < cos; k += periode) ++vots[tots[(size_t) k][(size_t) e]];
@@ -405,11 +408,11 @@ namespace mibase::lector
                 }
             return p;
         };
-        auto acord = [&] (const std::vector<std::array<std::string, 8>>& p)
+        auto acord = [&] (const std::vector<std::vector<std::string>>& p)
         {
             int iguals = 0, total = 0;
             for (int k = 0; k < cos; ++k)
-                for (int e = 0; e < 8; ++e) { ++total; if (tots[(size_t) k][(size_t) e] == p[(size_t) (k % (int) p.size())][(size_t) e]) ++iguals; }
+                for (int e = 0; e < E; ++e) { ++total; if (tots[(size_t) k][(size_t) e] == p[(size_t) (k % (int) p.size())][(size_t) e]) ++iguals; }
             return total > 0 ? (double) iguals / total : 1.0;
         };
         auto p = patro (1);
@@ -422,7 +425,7 @@ namespace mibase::lector
         for (size_t k = 0; k < p.size(); ++k)
         {
             if (k > 0) s += " |";
-            for (int e = 0; e < 8; ++e) s += (s.empty() ? "" : " ") + p[k][(size_t) e];
+            for (int e = 0; e < E; ++e) s += (s.empty() ? "" : " ") + p[k][(size_t) e];
         }
         return s;
     }

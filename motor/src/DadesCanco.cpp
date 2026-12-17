@@ -314,6 +314,56 @@ namespace mibase::lector
         return ambTempsNous (r, T, U);
     }
 
+    namespace
+    {
+        // 1.108: de setzenes a tresets (cançons ternàries): cada setzena va al treset més proper del seu temps
+        int tresetDeSetzena (int j) { static const int t[4] = { 0, 1, 2, 2 }; return (j / 4) * 3 + t[j % 4]; }
+        int setzenaDeTreset (int s) { static const int f[3] = { 0, 1, 3 }; return (s / 3) * 4 + f[s % 3]; }
+
+        Graella bateriaATresets (const Graella& g, int N)
+        {
+            Graella r {};
+            for (int c = 0; c < numCarrils; ++c)
+                for (int j = 0; j < N * 4 && j < 16; ++j)
+                    if (const auto v = g[(size_t) c][(size_t) j]; v > 0)
+                    {
+                        auto& x = r[(size_t) c][(size_t) tresetDeSetzena (j)];
+                        x = std::max (x, v);
+                    }
+            return r;
+        }
+
+        CompasBaix baixATresets (const CompasBaix& b, int N)
+        {
+            CompasBaix r;
+            for (int s = 0; s < N * 3; ++s) { r.nota[(size_t) s] = b.nota[(size_t) setzenaDeTreset (s)]; r.atac[(size_t) s] = 0; }
+            for (int j = 0; j < N * 4 && j < 16; ++j)
+                if (b.atac[(size_t) j]) { const int s = tresetDeSetzena (j); r.atac[(size_t) s] = 1; if (b.nota[(size_t) j] >= 0) r.nota[(size_t) s] = b.nota[(size_t) j]; }
+            for (int s = N * 3; s < 16; ++s) { r.nota[(size_t) s] = -1; r.atac[(size_t) s] = 0; }
+            return r;
+        }
+
+        // de les notes del baix (en segons, 1.100) a un compàs de S caselles
+        CompasBaix baixDeNotes (const std::vector<NotaBaix>& notes, double t0, double t1, int S)
+        {
+            CompasBaix r;
+            for (auto& x : r.nota) x = -1;
+            for (auto& x : r.atac) x = 0;
+            const double pas = (t1 - t0) / S;
+            auto primera = std::lower_bound (notes.begin(), notes.end(), t0 - 4.0, [] (const NotaBaix& n, double t) { return n.ini < t; });
+            for (int s = 0; s < S && s < 16; ++s)
+            {
+                const double ts = t0 + s * pas;
+                for (auto it = primera; it != notes.end() && it->ini < ts + pas * 0.5; ++it)
+                {
+                    if (std::abs (it->ini - ts) < pas * 0.5) { r.atac[(size_t) s] = 1; r.nota[(size_t) s] = (int8_t) it->midi; }
+                    else if (it->ini <= ts && it->fi > ts + 0.02 && r.atac[(size_t) s] == 0) r.nota[(size_t) s] = (int8_t) it->midi;
+                }
+            }
+            return r;
+        }
+    }
+
     Reconstruccio reconstrueix (const DadesCanco& dOriginal, int desplacament, const std::vector<AjustU>& ajustos)
     {
         Reconstruccio r;
@@ -380,6 +430,20 @@ namespace mibase::lector
             }
         }
         if (! d.fontValid.empty()) r.presencia = presenciaPerCompas (d.font16, d.fontValid, (int) t0, nComp, a.tempsPerCompas);   // 1.97
+        // 1.108: les cançons ternàries (12/8, 6/8, shuffle): la bateria i el baix en tresets (la de la xarxa ja hi és)
+        if (a.ternari)
+        {
+            const int N = std::clamp (a.tempsPerCompas, 2, 4);
+            if (! hiHaCops) for (auto& g : r.bateria) g = bateriaATresets (g, N);
+            if (! d.baixNotes.empty() && ! r.baix.empty())
+            {
+                auto notes = d.baixNotes;
+                std::sort (notes.begin(), notes.end(), [] (const NotaBaix& x, const NotaBaix& y) { return x.ini < y.ini; });
+                for (size_t k = 0; k < r.baix.size(); ++k)
+                    r.baix[k] = baixDeNotes (notes, iniciDeCompas (a, (int) k), iniciDeCompas (a, (int) k + 1), N * 3);
+            }
+            else for (auto& b : r.baix) b = baixATresets (b, N);
+        }
         if (! r.presencia.empty()) posaPapers (r.presencia, d.altres, d.baixNotes, a.temps, (int) t0, a.tempsPerCompas);   // 1.104
         return r;
     }

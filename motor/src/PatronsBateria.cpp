@@ -13,11 +13,13 @@ namespace mibase::bateria
     namespace
     {
         const char* const etiquetes[numPistesPatro] = { "HH", "RD", "CR", "SN", "KK", "T1", "T2", "FT" };
-        constexpr int C = casellesPatro;
-
         bool buida (const std::string& s) { return s.find_first_not_of ('-') == std::string::npos; }
-        /** Copia el compàs «de» al compàs «a» (0..3). */
-        void copiaCompas (std::string& s, int de, int a) { s.replace ((size_t) (a * C), (size_t) C, s, (size_t) (de * C), (size_t) C); }
+        /** Copia el compàs «de» al compàs «a» (0..3). (1.108: les caselles per compàs surten de la llargada de la tira) */
+        void copiaCompas (std::string& s, int de, int a)
+        {
+            const size_t C = s.size() / (size_t) compassosPatro;
+            s.replace ((size_t) a * C, C, s, (size_t) de * C, C);
+        }
 
         std::uint32_t barreja (std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint32_t d)
         {
@@ -55,7 +57,7 @@ namespace mibase::bateria
         /** Un cop «de mans» (caixa o toms) que no és una nota fantasma. */
         bool copDeMans (const GraellaPatro& g, int k)
         {
-            if (k < 0 || k >= llargPatro) return false;
+            if (k < 0 || k >= (int) g.p[0].size()) return false;
             for (int pi : { (int) PSN, (int) PT1, (int) PT2, (int) PFT })
             {
                 const char c = g.p[(size_t) pi][(size_t) k];
@@ -145,6 +147,8 @@ namespace mibase::bateria
 
     GraellaPatro graella (const PatroBat& p, Variacio v)
     {
+        // 1.108: les caselles per compàs (C), per temps (B: 4 binari, 3 ternari) i el patró sencer (llargPatro)
+        const int C = p.caselles, T = std::max (1, p.temps), B = p.perTemps(), llargPatro = p.llarg();
         GraellaPatro g;
         for (auto& s : g.p) s.assign ((size_t) llargPatro, '-');
         for (auto& [et, tira] : p.files)
@@ -180,21 +184,22 @@ namespace mibase::bateria
                 for (auto& c : HH) if (c == 'o' || c == 'X') c = 'x';
                 for (auto& c : RD) if (c == 'X') c = 'x';
                 // una petita obertura a l'última corxera, per marcar el final de la frase
-                if (HH[(size_t) (llargPatro - 2)] != '-') HH[(size_t) (llargPatro - 2)] = 'o';
+                const int ult = llargPatro - (B == 4 ? 2 : 1);   // l'última corxera (o el darrer treset)
+                if (HH[(size_t) ult] != '-') HH[(size_t) ult] = 'o';
                 break;
             }
 
             case Variacio::PreTornada:
             {
                 treuTall();
-                for (int s : { 0, 8 }) if (SN[(size_t) (2 * C + s)] == '-') SN[(size_t) (2 * C + s)] = 'x';   // caixa a totes les negres
+                for (int s = 0; s < C; s += (T >= 4 ? 2 * B : B)) if (SN[(size_t) (2 * C + s)] == '-') SN[(size_t) (2 * C + s)] = 'x';   // caixa a totes les negres
                 const size_t b = (size_t) (3 * C);
                 for (int s = 0; s < C; ++s)
                 {
-                    SN[b + (size_t) s] = s < 8 ? (s % 2 == 0 ? 'x' : '-') : (s == C - 1 ? 'X' : 'x');
-                    KK[b + (size_t) s] = s % 4 == 0 ? 'X' : '-';
+                    SN[b + (size_t) s] = s < C / 2 ? (s % (B == 4 ? 2 : B) == 0 ? 'x' : '-') : (s == C - 1 ? 'X' : 'x');
+                    KK[b + (size_t) s] = s % B == 0 ? 'X' : '-';
                     CR[b + (size_t) s] = '-';
-                    if (s >= 8) for (int i : { (int) PHH, (int) PRD, (int) PT1, (int) PT2, (int) PFT }) g.p[(size_t) i][b + (size_t) s] = '-';
+                    if (s >= C / 2) for (int i : { (int) PHH, (int) PRD, (int) PT1, (int) PT2, (int) PFT }) g.p[(size_t) i][b + (size_t) s] = '-';
                 }
                 break;
             }
@@ -204,14 +209,14 @@ namespace mibase::bateria
                 if (buida (RD) && ! buida (HH))
                 {
                     for (int k = 0; k < llargPatro; ++k)
-                        if (HH[(size_t) k] != '-' && k % 2 == 0) RD[(size_t) k] = k % 4 == 0 ? 'X' : 'x';
+                        if (HH[(size_t) k] != '-' && (B == 4 ? k % 2 == 0 : k % B == 0)) RD[(size_t) k] = k % B == 0 ? 'X' : 'x';
                     // el tall del final es queda al hihat (les obertures de l'original)
                     for (int k = 0; k < llargPatro; ++k) if (! (k >= 3 * C + C / 2 && HH[(size_t) k] == 'o')) HH[(size_t) k] = '-';
                     for (int k = 3 * C + C / 2; k < llargPatro; ++k) if (HH[(size_t) k] == 'o') RD[(size_t) k] = '-';
                 }
                 else if (! buida (RD))
                 {
-                    for (int k = 0; k < llargPatro; k += 4) if (RD[(size_t) k] != '-') RD[(size_t) k] = 'X';
+                    for (int k = 0; k < llargPatro; k += B) if (RD[(size_t) k] != '-') RD[(size_t) k] = 'X';
                 }
                 for (int k : { 0, 2 * C })
                 {
@@ -226,21 +231,25 @@ namespace mibase::bateria
             case Variacio::Pont:
             {
                 int backbeats = 0;
-                for (int b = 0; b < 3; ++b) for (int s : { 4, 12 }) { const char c = orig.p[PSN][(size_t) (b * C + s)]; if (c != '-' && c != 'g') ++backbeats; }
+                std::vector<int> contra;   // els temps «2 i 4» (de 3/4: el 2 i el 3; de 6/8: el 2)
+                if (T >= 4) contra = { B, 3 * B }; else if (T == 3) contra = { B, 2 * B }; else contra = { B };
+                for (int b = 0; b < 3; ++b) for (int s : contra) { const char c = orig.p[PSN][(size_t) (b * C + s)]; if (c != '-' && c != 'g') ++backbeats; }
                 const bool jaMigTemps = backbeats == 0;
+                const int migTemps = T >= 3 ? 2 * B : B;   // la caixa del mig temps
+                auto de16 = [&] (int s, std::initializer_list<int> llista) { for (int x : llista) if (s == x * B / 4) return true; return false; };
                 for (int k = 0; k < llargPatro; ++k)
                 {
                     const int s = k % C;
                     if (! jaMigTemps)
                     {
-                        if (SN[(size_t) k] != 'g') SN[(size_t) k] = s == 8 ? 'X' : '-';
-                        if (! (s == 0 || s == 6 || s == 7 || s == 10 || s == 11)) KK[(size_t) k] = '-';
-                        for (auto* t : { &HH, &RD }) if (s % 2 != 0) (*t)[(size_t) k] = '-';
+                        if (SN[(size_t) k] != 'g') SN[(size_t) k] = s == migTemps ? 'X' : '-';
+                        if (! de16 (s, { 0, 6, 7, 10, 11 })) KK[(size_t) k] = '-';
+                        for (auto* t : { &HH, &RD }) if (B == 4 ? s % 2 != 0 : s % B != 0) (*t)[(size_t) k] = '-';
                     }
                     else
                     {
-                        if (! (s == 0 || s == 10 || s == 11)) KK[(size_t) k] = '-';
-                        for (auto* t : { &HH, &RD }) if (s % 4 != 0) (*t)[(size_t) k] = '-';
+                        if (! de16 (s, { 0, 10, 11 })) KK[(size_t) k] = '-';
+                        for (auto* t : { &HH, &RD }) if (s % B != 0) (*t)[(size_t) k] = '-';
                     }
                     if (s == 0) KK[(size_t) k] = 'X';
                     if (k != 0) CR[(size_t) k] = '-';
@@ -256,6 +265,7 @@ namespace mibase::bateria
 
     int velocitatPatro (const PatroBat& p, const GraellaPatro& g, Variacio v, int pista, int pas)
     {
+        const int C = p.caselles, B = p.perTemps(), llargPatro = p.llarg();   // 1.108
         if (pista < 0 || pista >= numPistesPatro || pas < 0 || pas >= llargPatro) return 0;
         const auto& tira = g.p[(size_t) pista];
         const char ch = tira[(size_t) pas];
@@ -272,17 +282,17 @@ namespace mibase::bateria
         switch (pista)
         {
             case PKK:
-                vel = s == 0 ? 118.0 : s % 4 == 0 ? 110.0 : s % 2 == 0 ? 104.0 : 98.0;
+                vel = s == 0 ? 118.0 : s % B == 0 ? 110.0 : (B == 4 && s % 2 == 0) ? 104.0 : 98.0;
                 if (ch == 'x') vel -= 12.0;
-                if (s % 4 != 0 && hiHa (pas + 1)) vel -= 12.0;      // doble de bombo: el primer cop, més fluix
+                if (s % B != 0 && hiHa (pas + 1)) vel -= 12.0;      // doble de bombo: el primer cop, més fluix
                 break;
 
             case PSN: case PT1: case PT2: case PFT:
             {
-                if (pista == PSN) vel = (s == 4 || s == 12 || s == 8) ? 116.0 : 104.0;
+                if (pista == PSN) vel = (s != 0 && s % B == 0) ? 116.0 : 104.0;
                 else vel = pista == PFT ? 108.0 : 106.0;
                 if (ch == 'x') vel -= 13.0;
-                else if (pista != PSN && s % 4 != 0) vel -= 5.0;                      // als toms, el temps pesa més
+                else if (pista != PSN && s % B != 0) vel -= 5.0;                      // als toms, el temps pesa més
                 // Redobles i talls: una tirada curta de cops seguits comença fluixa i creix. Primer es mira la
                 // tirada del mateix tambor; si no en fa, la de caixa i toms junts (un tall que baixa pels toms).
                 // Una tirada llarga no és un tall, és el ritme (un ostinato de goliat): es queda amb els seus accents.
@@ -311,24 +321,25 @@ namespace mibase::bateria
                 }
                 else if (llarg == 2)
                     vel += pas == i0 ? -12.0 : 2.0;
-                if (v == Variacio::PreTornada && compas == 3 && pista == PSN) vel = 72.0 + 3.3 * (double) s;   // tot el compàs puja
+                if (v == Variacio::PreTornada && compas == 3 && pista == PSN) vel = 72.0 + 3.3 * (double) s * 16.0 / C;   // tot el compàs puja
                 break;
             }
 
             case PHH:
             {
                 bool semis = false;   // el compàs va a semicorxeres?
-                for (int k = compas * C + 1; k < (compas + 1) * C; k += 2) if (tira[(size_t) k] != '-') { semis = true; break; }
+                if (B == 4) for (int k = compas * C + 1; k < (compas + 1) * C; k += 2) if (tira[(size_t) k] != '-') { semis = true; break; }
                 static const double perSemis[4] = { 100.0, 62.0, 82.0, 66.0 };
-                vel = semis ? perSemis[s % 4] : (s % 4 == 0 ? 98.0 : s % 2 == 0 ? 78.0 : 70.0);
+                if (B == 4) vel = semis ? perSemis[s % 4] : (s % 4 == 0 ? 98.0 : s % 2 == 0 ? 78.0 : 70.0);
+                else vel = s % B == 0 ? 98.0 : s % B == 2 ? 80.0 : 70.0;   // 1.108: tresets (el darrer porta al temps següent)
                 if (ch == 'X') vel = std::max (vel + 14.0, 110.0);
-                if (ch == 'o') vel = s % 4 == 0 ? 106.0 : 98.0;
+                if (ch == 'o') vel = s % B == 0 ? 106.0 : 98.0;
                 ball = 5;
                 break;
             }
 
             case PRD:
-                vel = ch == 'X' ? (s % 4 == 0 ? 112.0 : 102.0) : (s % 4 == 0 ? 94.0 : s % 2 == 0 ? 76.0 : 66.0);
+                vel = ch == 'X' ? (s % B == 0 ? 112.0 : 102.0) : (s % B == 0 ? 94.0 : (B == 4 ? s % 2 == 0 : s % B == 2) ? 76.0 : 66.0);
                 ball = 5;
                 break;
 
@@ -338,7 +349,7 @@ namespace mibase::bateria
 
             default: break;
         }
-        if (v == Variacio::PreTornada && compas == 3 && pista == PKK) vel = 100.0 + (double) s;
+        if (v == Variacio::PreTornada && compas == 3 && pista == PKK) vel = 100.0 + (double) s * 16.0 / C;
         // Cada compàs, una mica diferent (el segon afluixa, el quart empeny), i un petit ball a cada cop.
         vel += compas == 1 ? -1.0 : compas == 3 ? 2.0 : 0.0;
         vel += (double) ((int) (h % (std::uint32_t) (2 * ball + 1)) - ball);
@@ -352,6 +363,7 @@ namespace mibase::bateria
         std::vector<Nota> out;
         if (compassos <= 0 || ticksCompas <= 0) return out;
         const GraellaPatro g = graella (p, v);
+        const int C = p.caselles;   // 1.108
         for (int b = 0; b < compassos; ++b)
             for (int pi = 0; pi < numPistesPatro; ++pi)
             {

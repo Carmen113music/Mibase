@@ -8,7 +8,7 @@ namespace
         prova ("0.50 patrons de bateria: 150, de 4 compassos de 16 caselles, amb símbols coneguts", []
         {
             const auto& v = bt::patronsBat();
-            comprova (v.size() == 150, "n'hi ha 150");
+            comprova (v.size() == 170, "n'hi ha 170 (1.108: 20 de ternaris)");
             int dolents = 0, senseBase = 0;
             for (size_t i = 0; i < v.size(); ++i)
             {
@@ -16,7 +16,7 @@ namespace
                 for (auto& [et, tira] : v[i].files)
                 {
                     const std::string s = tira;
-                    if (s.size() != (size_t) bt::llargPatro || s.find_first_not_of ("xXog-") != std::string::npos) ++dolents;
+                    if (s.size() != (size_t) v[i].llarg() || s.find_first_not_of ("xXog-") != std::string::npos) ++dolents;
                 }
                 const auto g = bt::graella (v[i]);
                 if ((bt::capesDe (g) & (bt::CapaBombo | bt::CapaCaixa)) == 0) ++senseBase;
@@ -24,7 +24,7 @@ namespace
             comprova (dolents == 0, "numeració i tires bones");
             comprova (senseBase == 0, "tots tenen bombo o caixa");
             comprova (bt::patroBat (1) != nullptr && std::string (bt::patroBat (1)->nom) == "Back in Black Groove", "el primer és el Back in Black");
-            comprova (bt::patroBat (151) == nullptr, "el 151 no existeix");
+            comprova (bt::patroBat (171) == nullptr && bt::patroBat (151) != nullptr && bt::patroBat (151)->caselles == 12, "el 171 no existeix; el 151 és de 12/8");
         });
 
         prova ("0.50 patrons de bateria: capes i notes a les files de la pista", []
@@ -135,7 +135,7 @@ namespace
             for (auto& q : bt::patronsBat())
                 for (int v = 1; v < bt::numVariacions; ++v)
                     if (bt::graella (q, (bt::Variacio) v) == bt::graella (q)) ++iguals;
-            comprova (iguals <= 15, "les variacions canvien alguna cosa (menys als patrons que ja no tenen tall o ja porten crash)");
+            comprova (iguals <= 19, "les variacions canvien alguna cosa (menys als patrons que ja no tenen tall o ja porten crash; 1.108: amb els ternaris)");
             std::printf ("        (variacions iguals a l'original: %d de 750)\n", iguals);
         });
 

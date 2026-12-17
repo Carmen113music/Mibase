@@ -61,7 +61,8 @@ namespace mibase::lector
         dos compassos separats per «|». Buit si no hi ha baix. */
     std::string patroBaix (const std::vector<CompasBaix>& b, const Analisi& a, int ini, int fi);
     /** El mateix, a partir dels acords d'una fitxa (arrel per mig compàs, -1 si no n'hi ha). */
-    std::string patroBaix (const std::vector<CompasBaix>& b, const std::vector<int>& arrelPerMig, int ini, int fi);
+    std::string patroBaix (const std::vector<CompasBaix>& b, const std::vector<int>& arrelPerMig, int ini, int fi,
+                           int temps = 4, int perTemps = 4);   // 1.108: temps per compàs i caselles per temps (4 setzenes, 3 tresets)
     std::vector<int> arrelPerMig (const Analisi& a);
 
     // ---- 1.93: netejar la bateria i el baix extrets (es fa en fer-los servir; les dades desades no es toquen) ----

@@ -163,11 +163,14 @@ public:
         const auto gr = bt::graella (*p, variacio());
         const unsigned actives = capesActives();
         const int gx = zonaGraella.getX() + ampleNoms, gy = zonaGraella.getY() + 16;
+        // 1.108: els patrons ternaris tenen menys caselles per compàs (12 o 6): cada casella, més ampla
+        const int C = p->caselles, L = p->llarg(), ample = bt::llargPatro * ampleCasella / juce::jmax (1, L), perTemps = p->perTemps();
         g.setFont (dibuix::lletra (10.0f));
         for (int b = 0; b < bt::compassosPatro; ++b)
         {
             g.setColour (tema::suau);
-            g.drawText (juce::String (b + 1), gx + b * bt::casellesPatro * ampleCasella + 2, zonaGraella.getY(), 30, 14, juce::Justification::centredLeft);
+            g.drawText (juce::String (b + 1) + (b == 0 && L != bt::llargPatro ? "   (" + juce::String (p->compas()) + ")" : juce::String()),
+                        gx + b * C * ample + 2, zonaGraella.getY(), 80, 14, juce::Justification::centredLeft);
         }
         for (int i = 0; i < bt::numPistesPatro; ++i)
         {
@@ -175,27 +178,27 @@ public:
             const bool activa = (bt::capaDePista (i) & actives) != 0;
             const bool teCops = gr.p[(size_t) i].find_first_not_of ('-') != std::string::npos;
             g.setColour (i % 2 == 0 ? juce::Colours::black.withAlpha (0.30f) : juce::Colours::black.withAlpha (0.20f));
-            g.fillRect (gx, y, bt::llargPatro * ampleCasella, altFilaGraella - 1);
+            g.fillRect (gx, y, L * ample, altFilaGraella - 1);
             g.setColour (teCops ? (activa ? tema::textMig : tema::suau.withAlpha (0.6f)) : tema::linia2);
             g.setFont (dibuix::lletra (11.0f));
             g.drawText (noms[i], zonaGraella.getX(), y, ampleNoms - 4, altFilaGraella - 1, juce::Justification::centredLeft);
             const auto col = activa ? colorCapa (bt::capaDePista (i)) : tema::linia2;
-            for (int k = 0; k < bt::llargPatro; ++k)
+            for (int k = 0; k < L; ++k)
             {
                 const char ch = gr.p[(size_t) i][(size_t) k];
                 if (ch == '-') continue;
                 const float vel = (float) bt::velocitatPatro (*p, gr, variacio(), i, k) / 127.0f;
                 const float alt = ch == 'g' ? 5.0f : 4.0f + 9.0f * vel;
-                juce::Rectangle<float> c ((float) (gx + k * ampleCasella), (float) y + ((float) altFilaGraella - 1.0f - alt) * 0.5f, (float) ampleCasella - 1.0f, alt);
+                juce::Rectangle<float> c ((float) (gx + k * ample), (float) y + ((float) altFilaGraella - 1.0f - alt) * 0.5f, (float) ample - 1.0f, alt);
                 g.setColour (col.withAlpha (activa ? 0.35f + 0.65f * vel : 0.8f));
                 if (ch == 'o') g.drawRect (c, 1.2f);      // hihat obert: buit per dins
                 else g.fillRect (c);
             }
         }
-        for (int k = 0; k <= bt::llargPatro; k += 4)
+        for (int k = 0; k <= L; k += perTemps)
         {
-            g.setColour (k % bt::casellesPatro == 0 ? tema::linia2 : tema::linia.withAlpha (0.5f));
-            g.fillRect (gx + k * ampleCasella - (k % bt::casellesPatro == 0 ? 1 : 0), gy, 1, bt::numPistesPatro * altFilaGraella - 1);
+            g.setColour (k % C == 0 ? tema::linia2 : tema::linia.withAlpha (0.5f));
+            g.fillRect (gx + k * ample - (k % C == 0 ? 1 : 0), gy, 1, bt::numPistesPatro * altFilaGraella - 1);
         }
         if (avis.isNotEmpty())
         {

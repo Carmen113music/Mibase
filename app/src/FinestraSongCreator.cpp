@@ -1433,17 +1433,20 @@ public:
                 g.drawText (t, zl.removeFromTop (22).withTrimmedTop (4), juce::Justification::centredLeft, true);
             };
             // ---- Bateria ----
-            capcalera ("BATERIA (UN COMPÀS PER QUADRE: BOMBO, CAIXA, CHARLES, PLATS, TOMS)"_ca);
+            capcalera (f->perTempsRitme == 3 ? "BATERIA EN TRESETS (UN COMPÀS PER QUADRE: BOMBO, CAIXA, CHARLES, PLATS, TOMS)"_ca
+                                             : "BATERIA (UN COMPÀS PER QUADRE: BOMBO, CAIXA, CHARLES, PLATS, TOMS)"_ca);
+            // 1.108: les caselles de cada compàs (16 de 4/4, 12 de 3/4 o 12/8, 6 de 6/8) i les de cada temps (4 o 3, tresets)
+            const int SC = mibase::cancons::casellesRitme (*f), P = f->perTempsRitme == 3 ? 3 : 4;
             auto dibuixaCompas = [&] (const mibase::lector::Graella& gr, juce::Rectangle<int> z)
             {
-                const float cw = (float) z.getWidth() / 16.0f, ch = 16.0f / (float) mibase::lector::numCarrils;
-                for (int pas = 0; pas < 16; pas += 4)
+                const float cw = (float) z.getWidth() / (float) SC, ch = 16.0f / (float) mibase::lector::numCarrils;
+                for (int pas = 0; pas < SC; pas += P)
                 {
                     g.setColour (juce::Colour (0xff121216));
-                    g.fillRect ((float) z.getX() + pas * cw, (float) z.getY(), cw * 4.0f - 1.0f, ch * 4.0f + 2.0f);
+                    g.fillRect ((float) z.getX() + pas * cw, (float) z.getY(), cw * (float) P - 1.0f, ch * 4.0f + 2.0f);
                 }
                 for (int c = 0; c < mibase::lector::numCarrils; ++c)
-                    for (int pas = 0; pas < 16; ++pas)
+                    for (int pas = 0; pas < SC; ++pas)
                     {
                         const int v = gr[(size_t) c][(size_t) pas];
                         if (v == 0) continue;
@@ -1481,7 +1484,7 @@ public:
             }
             // ---- Baix ----
             zl.removeFromTop (12);
-            capcalera ("BAIX PER CORXERES (R = ARREL, 8 = OCTAVA, - = ALLARGA)"_ca);
+            capcalera (P == 3 ? "BAIX PER CORXERES DE TRESET (R = ARREL, 8 = OCTAVA, - = ALLARGA)"_ca : "BAIX PER CORXERES (R = ARREL, 8 = OCTAVA, - = ALLARGA)"_ca);
             const auto lletraBaix = juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.5f, juce::Font::plain));
             for (auto* sc : ps)
             {
@@ -1749,11 +1752,12 @@ private:
                 if (files[i].font == lc::PVeu && v > 0 && c.veu != 0 && rc.getWidth() >= 8.0f)
                 {
                     // la veu: a quines setzenes canta (es veu si entra abans de l'u)
-                    for (int st = 0; st < 16; ++st)
+                    const int sv = std::clamp (f.tempsPerCompas, 2, 4) * 4;   // 1.108: setzenes del compàs (12 en 3/4)
+                    for (int st = 0; st < sv; ++st)
                         if ((c.veu >> st) & 1)
                         {
                             g.setColour (files[i].color.withAlpha (0.3f + 0.23f * (float) v));
-                            g.fillRect (rc.withX (rc.getX() + rc.getWidth() * (float) st / 16.0f).withWidth (rc.getWidth() / 16.0f + 0.3f));
+                            g.fillRect (rc.withX (rc.getX() + rc.getWidth() * (float) st / (float) sv).withWidth (rc.getWidth() / (float) sv + 0.3f));
                         }
                     continue;
                 }
