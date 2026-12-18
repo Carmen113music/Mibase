@@ -2,6 +2,7 @@
 
 #include <map>
 #include <memory>
+#include "DeixaAlExtractor.h"
 #include "Controls.h"
 #include "Pom.h"
 #include "VistesEstudi.h"
@@ -77,6 +78,7 @@ public:
     {
         sobreFitxer = false;
         repaint();
+        if (extractor::deixaSiEsSobre (d, *this)) return;   // 1.110.3: era per al Drumkit Extractor
         const auto t = d.description.toString();
         if (t.startsWith ("mibase-clip:"))   // 0.29: «mibase-clip:pista:clip»
         {

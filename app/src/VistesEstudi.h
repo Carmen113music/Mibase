@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DeixaAlExtractor.h"
 #include "DialegText.h"
 #include "OpcionsPista.h"
 
@@ -116,6 +117,7 @@ public:
     void itemDragExit (const SourceDetails&) override { filaDeixar = -2; repaint(); }
     void itemDropped (const SourceDetails& d) override
     {
+        if (extractor::deixaSiEsSobre (d, *this)) { filaDeixar = -2; repaint(); return; }   // 1.110.3: era per al Drumkit Extractor
         if (d.description.toString() == "mibase-acord") { deixaAcord (d.localPosition); return; }   // 0.36
         filaDeixar = -2;
         int fila = estat.pistaA (d.localPosition.y);

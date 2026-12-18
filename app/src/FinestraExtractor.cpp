@@ -752,6 +752,30 @@ private:
 };
 
 //==============================================================================
+// ---- 1.110.3: deixar al lloc bo encara que el clic arribi a l'estudi ------------------------------------------------
+namespace
+{
+    juce::Component::SafePointer<FinestraExtractor>& extractorObert() { static juce::Component::SafePointer<FinestraExtractor> f; return f; }
+}
+
+namespace extractor
+{
+    bool deixaSiEsSobre (const juce::DragAndDropTarget::SourceDetails& d, juce::Component& on)
+    {
+        auto* f = extractorObert().getComponent();
+        if (f == nullptr || ! f->isShowing() || f->isMinimised()) return false;
+        const auto pantalla = on.localPointToGlobal (d.localPosition);
+        if (! f->getScreenBounds().contains (pantalla)) return false;
+        auto* c = dynamic_cast<juce::DragAndDropTarget*> (f->getContentComponent());
+        if (c == nullptr) return true;   // és damunt de l'extractor: a l'estudi no s'hi deixa res
+        auto d2 = d;
+        d2.localPosition = f->getContentComponent()->getLocalPoint (nullptr, pantalla);
+        if (c->isInterestedInDragSource (d2)) c->itemDropped (d2);
+        f->toFront (false);
+        return true;
+    }
+}
+
 FinestraExtractor::FinestraExtractor (std::function<void()> enTancar,
                                       std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta,
                                       std::function<juce::File (int, int, const juce::File&)> trosDeClip)
@@ -765,6 +789,7 @@ FinestraExtractor::FinestraExtractor (std::function<void()> enTancar,
     centreWithSize (1040, 740);
     setVisible (true);
     quedaSobreMibase (*this);   // 1.110.1: no se'n va darrere en clicar el taulell (com els efectes i els kits)
+    extractorObert() = this;    // 1.110.3
     principal = finestraMibase().getComponent();
     if (principal != nullptr && principal != this) principal->addComponentListener (this);
 }
