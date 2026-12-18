@@ -79,6 +79,8 @@ add_library(mibase_motor STATIC
     src/VocalMelodyPresets.cpp
     src/Bump.cpp
     src/BumpPresets.cpp
+    src/OneKnobs.cpp
+    src/OneKnobsPresets.cpp
     src/Limitador.cpp
     src/LimitadorPresets.cpp
     src/Doubler.cpp
