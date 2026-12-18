@@ -1,4 +1,5 @@
 #include "FinestraExtractor.h"
+#include "DeixaAlExtractor.h"
 #include "FinestraFlotant.h"
 #include "Controls.h"
 #include "Dibuix.h"
@@ -90,6 +91,19 @@ public:
         btPara.onClick = [this] { finestra.escoltaSo (nullptr); };
         btBuida.onClick = [this] { buidaTot(); };
 
+        // 1.112: l'editor del so triat (inici i final)
+        for (auto* b : { &btEdEscolta, &btEdRestaura, &btEdTanca })
+        {
+            b->setMidaText (12.0f);
+            addChildComponent (*b);
+        }
+        btEdEscolta.setTooltip ("Escolta el so amb l'inici i el final d'ara"_ca);
+        btEdRestaura.setTooltip ("Torna a l'inici i el final que hi havia en obrir l'editor"_ca);
+        btEdTanca.setTooltip ("Tanca l'editor i torna a veure el loop"_ca);
+        btEdEscolta.onClick = [this] { if (editant >= 0) escoltaPeca (editant); };
+        btEdRestaura.onClick = [this] { restauraEditor(); };
+        btEdTanca.onClick = [this] { tancaEditor(); };
+
         triaLoop.setTooltip ("Quin loop es veu a l'ona"_ca);
         triaLoop.onChange = [this] { vista = triaLoop.getSelectedId() - 1; repaint(); };
         addChildComponent (triaLoop);
@@ -99,6 +113,7 @@ public:
             auto& fu = files[(size_t) p];
             fu.escolta.setTooltip ("Escolta aquest so"_ca);
             fu.altre.setTooltip ("Un altre cop d'aquesta peça (també pots clicar les marques de l'ona)"_ca);
+            // 1.112: clic a l'ona petita = editar l'inici i el final; arrossegar-la a una altra peça = canviar-li el so
             fu.inclou.setButtonText ("Al kit"_ca);
             fu.inclou.setTooltip ("Si està marcat, aquest so va al kit"_ca);
             fu.inclou.setColour (juce::ToggleButton::tickColourId, tema::accent);
@@ -139,7 +154,7 @@ public:
         g.drawText ("Drumkit Extractor", zTitol, juce::Justification::centredLeft);
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (12.5f));
-        g.drawText ("Treu els sons d'un o més loops de bateria i en fa un kit. També pots deixar un so solt damunt de cada peça."_ca,
+        g.drawText ("Treu els sons d'uns loops de bateria i en fa un kit. Clica l'ona d'una peça per ajustar-ne l'inici i el final; arrossega-la a una altra peça per canviar-li el so."_ca,
                     zSubtitol, juce::Justification::centredLeft);
 
         // L'ona del loop (o la zona on deixar-lo)
@@ -150,7 +165,9 @@ public:
         if (sobreOna || fonts.empty()) vora (g, z, sobreOna ? tema::accent : tema::linia2);
         else { g.setColour (tema::linia); g.drawRoundedRectangle (z, 6.0f, 1.0f); }
 
-        if (auto* fo = font (vista))
+        if (editant >= 0 && triat (editant) != nullptr)
+            pintaEditor (g);
+        else if (auto* fo = font (vista))
         {
             auto zo = zonaOna();
             for (int p = 0; p < ex::numPeces; ++p)
@@ -189,7 +206,7 @@ public:
         for (int p = 0; p < ex::numPeces; ++p)
         {
             auto r = zFiles[(size_t) p];
-            const bool sobreFila = sobre && filaSobre == p;
+            const bool sobreFila = (sobre && filaSobre == p) || (arrossegaPeca >= 0 && arrossegaMogut && filaSobre == p && p != arrossegaPeca);
             g.setColour (sobreFila ? tema::sobre : tema::superficie);
             g.fillRoundedRectangle (r.toFloat(), 5.0f);
             if (sobreFila) vora (g, r.toFloat(), tema::accent);
@@ -223,6 +240,21 @@ public:
             }
         }
 
+        // 1.112: el so que s'arrossega d'una peça a una altra
+        if (arrossegaPeca >= 0 && arrossegaMogut)
+        {
+            auto r = juce::Rectangle<float> (180.0f, 26.0f).withPosition (posArrossega.toFloat() + juce::Point<float> (12.0f, 8.0f));
+            g.setColour (tema::superficie2.withAlpha (0.95f));
+            g.fillRoundedRectangle (r, 5.0f);
+            g.setColour (colorPeca (arrossegaPeca));
+            g.drawRoundedRectangle (r, 5.0f, 1.5f);
+            g.setColour (tema::text);
+            g.setFont (dibuix::lletra (12.0f, true));
+            g.drawText ("So de "_ca + juce::String::fromUTF8 (ex::nomPeca (arrossegaPeca))
+                        + (filaSobre >= 0 && filaSobre != arrossegaPeca ? " → "_ca + juce::String::fromUTF8 (ex::nomPeca (filaSobre)) : juce::String()),
+                        r.reduced (8.0f, 0.0f), juce::Justification::centredLeft);
+        }
+
         if (estat.isNotEmpty())
         {
             g.setColour (error ? tema::errorText : tema::suau);
@@ -247,6 +279,14 @@ public:
         r.removeFromTop (10);
         zOna = r.removeFromTop (juce::jlimit (150, 230, r.getHeight() / 3));
         triaLoop.setBounds (zOna.reduced (8, 5).removeFromTop (22).removeFromRight (260));
+        {
+            auto b = zOna.reduced (8, 4).removeFromTop (26);
+            btEdTanca.setBounds (b.removeFromRight (btEdTanca.ampladaIdeal()));
+            b.removeFromRight (6);
+            btEdRestaura.setBounds (b.removeFromRight (btEdRestaura.ampladaIdeal()));
+            b.removeFromRight (6);
+            btEdEscolta.setBounds (b.removeFromRight (btEdEscolta.ampladaIdeal()));
+        }
         r.removeFromTop (12);
 
         zEstat = r.removeFromBottom (22);
@@ -285,13 +325,26 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         const auto pos = e.getPosition();
+        arrossegaPeca = -1;
+        arrossegaMogut = false;
+        nansa = 0;
         for (int p = 0; p < ex::numPeces; ++p)
             if (zFiles[(size_t) p].contains (pos))
             {
                 if (e.mods.isPopupMenu()) menuPeca (p);
-                else if (zMinis[(size_t) p].contains (pos)) escoltaPeca (p);
+                else if (zMinis[(size_t) p].contains (pos) && triat (p) != nullptr) { arrossegaPeca = p; posArrossega = pos; }   // 1.112: clic (editor) o arrossegar (a una altra peça)
                 return;
             }
+        if (editant >= 0 && zonaEditor().contains (pos.toFloat()))   // 1.112: les nanses de l'inici i el final
+        {
+            const auto* o = triat (editant);
+            if (o == nullptr) return;
+            const float xi = xEd (o->c.inici), xf = xEd (o->c.fi), x = (float) e.x;
+            nansa = std::abs (x - xi) <= std::abs (x - xf) ? 1 : 2;
+            mouSobreNansa (x, e.mods.isShiftDown());
+            return;
+        }
+        if (editant >= 0) return;
         if (font (vista) == nullptr || ! zOna.contains (pos)) return;
         // la marca més propera (de qualsevol peça del loop que es veu) a menys de 7 px
         float millor = 7.0f;
@@ -311,6 +364,54 @@ public:
         actualitzaBotons();
         repaint();
         escoltaPeca (pm);
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (nansa > 0) { mouSobreNansa ((float) e.x, e.mods.isShiftDown()); return; }
+        if (arrossegaPeca < 0) return;
+        if (! arrossegaMogut && e.getDistanceFromDragStart() < 6) return;
+        arrossegaMogut = true;
+        posArrossega = e.getPosition();
+        filaSobre = filaA (posArrossega);
+        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+        repaint();
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        setMouseCursor (juce::MouseCursor::NormalCursor);
+        if (nansa > 0)
+        {
+            nansa = 0;
+            if (editant >= 0) escoltaPeca (editant);   // en deixar anar, se sent com queda
+            return;
+        }
+        const int p = arrossegaPeca;
+        arrossegaPeca = -1;
+        if (p < 0) return;
+        if (! arrossegaMogut) { obreEditor (p); escoltaPeca (p); return; }   // un clic: s'obre l'ona del so
+        arrossegaMogut = false;
+        const int a = filaA (e.getPosition());
+        filaSobre = -1;
+        if (a >= 0 && a != p) intercanvia (p, a);
+        repaint();
+    }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    {
+        if (editant < 0 || ! zonaEditor().contains (e.position)) return;
+        // la roda fa zoom al voltant del ratolí
+        const double centre = mostraEd ((float) e.x);
+        const double factor = w.deltaY > 0 ? 0.8 : 1.25;
+        const auto* o = triat (editant);
+        const auto* fo = o != nullptr ? font (o->font) : nullptr;
+        if (fo == nullptr) return;
+        const double minim = fo->m->fs * 0.01, maxim = (double) fo->mono.size();
+        const double llarg = juce::jlimit (minim, maxim, (double) (ed1 - ed0) * factor);
+        double a = centre - (centre - (double) ed0) * llarg / (double) (ed1 - ed0);
+        a = juce::jlimit (0.0, maxim - llarg, a);
+        ed0 = (size_t) a;
+        ed1 = (size_t) std::min (maxim, a + llarg);
+        repaint();
     }
 
     // ---- arrossegar: a l'ona, un loop més; damunt d'una peça, un so solt per a aquella peça ----
@@ -381,6 +482,192 @@ private:
     };
 
     static constexpr int amplaNom = 104;
+
+    // ---- 1.112: editor de l'inici i el final del so triat d'una peça ----
+    int editant = -1;            // la peça que s'edita (-1: es veu el loop)
+    int editantOpcio = -1;       // quina opció era (si canvia, la vista es torna a centrar)
+    ex::Candidat original;       // per a «Restaura»
+    size_t ed0 = 0, ed1 = 0;     // les mostres que es veuen
+    int nansa = 0;               // 1 = inici, 2 = final (mentre s'arrossega)
+    int arrossegaPeca = -1;      // el so d'una peça que s'arrossega a una altra
+    bool arrossegaMogut = false;
+    juce::Point<int> posArrossega;
+    Boto btEdEscolta { "Escolta"_ca, dibuix::Icona::Play, Boto::Estil::Secundari };
+    Boto btEdRestaura { "Restaura"_ca, dibuix::Icona::Desfes, Boto::Estil::Secundari };
+    Boto btEdTanca { "Fet"_ca, dibuix::Icona::Tanca, Boto::Estil::Secundari };
+
+    juce::Rectangle<float> zonaEditor() const { return zOna.toFloat().reduced (10.0f, 0.0f).withTrimmedTop (36.0f).withTrimmedBottom (22.0f); }
+    float xEd (size_t m) const
+    {
+        const auto z = zonaEditor();
+        return z.getX() + z.getWidth() * (float) (((double) m - (double) ed0) / (double) std::max<size_t> (1, ed1 - ed0));
+    }
+    double mostraEd (float x) const
+    {
+        const auto z = zonaEditor();
+        return (double) ed0 + (double) (x - z.getX()) / (double) z.getWidth() * (double) (ed1 - ed0);
+    }
+    Opcio* triatMut (int p)
+    {
+        auto& v = opcions[(size_t) p];
+        const int i = tria[(size_t) p];
+        return i >= 0 && i < (int) v.size() ? &v[(size_t) i] : nullptr;
+    }
+    /** La vista: una mica abans de l'inici i una mica després del final. */
+    void centraEditor()
+    {
+        const auto* o = triat (editant);
+        const auto* fo = o != nullptr ? font (o->font) : nullptr;
+        if (fo == nullptr) return;
+        const double fs = fo->m->fs;
+        const size_t llarg = o->c.fi - o->c.inici;
+        const size_t abans = (size_t) std::max (0.08 * fs, 0.15 * (double) llarg), despres = (size_t) std::max (0.2 * fs, 0.35 * (double) llarg);
+        ed0 = o->c.inici > abans ? o->c.inici - abans : 0;
+        ed1 = std::min (fo->mono.size(), o->c.fi + despres);
+        if (ed1 <= ed0 + 16) ed1 = std::min (fo->mono.size(), ed0 + (size_t) (0.1 * fs));
+        editantOpcio = tria[(size_t) editant];
+    }
+    void obreEditor (int p)
+    {
+        const auto* o = triat (p);
+        if (o == nullptr) return;
+        editant = p;
+        original = o->c;
+        centraEditor();
+        for (auto* b : { &btEdEscolta, &btEdRestaura, &btEdTanca }) b->setVisible (true);
+        triaLoop.setVisible (false);
+        posaEstat ("Arrossega les ratlles d'inici i final (Maj: més fi; la roda fa zoom). En deixar-les, se sent com queda."_ca);
+        repaint();
+    }
+    void tancaEditor()
+    {
+        editant = -1;
+        nansa = 0;
+        for (auto* b : { &btEdEscolta, &btEdRestaura, &btEdTanca }) b->setVisible (false);
+        actualitzaBotons();
+        posaEstat ({});
+        repaint();
+    }
+    void restauraEditor()
+    {
+        if (auto* o = triatMut (editant)) { o->c.inici = original.inici; o->c.fi = original.fi; o->c.tallat = original.tallat; }
+        centraEditor();
+        repaint();
+        escoltaPeca (editant);
+    }
+    /** Mou la nansa (1 inici, 2 final) a la x de la pantalla. Amb Maj, l'inici s'enganxa al pas per zero més proper. */
+    void mouSobreNansa (float x, bool fi)
+    {
+        auto* o = triatMut (editant);
+        const auto* fo = o != nullptr ? font (o->font) : nullptr;
+        if (fo == nullptr) return;
+        const double fs = fo->m->fs;
+        const size_t n = fo->mono.size();
+        const size_t minLlarg = (size_t) (0.01 * fs);
+        auto m = (size_t) juce::jlimit (0.0, (double) n, mostraEd (x));
+        if (nansa == 1)
+        {
+            if (fi)   // el pas per zero més proper (a ±2 ms), perquè l'atac no faci clic
+            {
+                const size_t r = (size_t) (0.002 * fs);
+                size_t millor = m;
+                for (size_t i = m > r ? m - r : 1; i < std::min (n, m + r); ++i)
+                    if ((fo->mono[i - 1] <= 0.0f) != (fo->mono[i] <= 0.0f)) { if (millor == m || (i > m ? i - m : m - i) < (millor > m ? millor - m : m - millor)) millor = i; }
+                m = millor;
+            }
+            o->c.inici = std::min (m, o->c.fi > minLlarg ? o->c.fi - minLlarg : 0);
+        }
+        else o->c.fi = std::max (m, o->c.inici + minLlarg);
+        o->c.fi = std::min (o->c.fi, n);
+        o->c.tallat = false;
+        repaint();
+    }
+    void pintaEditor (juce::Graphics& g)
+    {
+        const auto* o = triat (editant);
+        const auto* fo = o != nullptr ? font (o->font) : nullptr;
+        if (fo == nullptr) return;
+        if (tria[(size_t) editant] != editantOpcio) { original = o->c; centraEditor(); }
+        const double fs = fo->m->fs;
+        const auto col = colorPeca (editant);
+        auto cap = zOna.reduced (12, 6).removeFromTop (26);
+        g.setColour (tema::text);
+        g.setFont (dibuix::lletra (13.5f, true));
+        g.drawText (juce::String::fromUTF8 (ex::nomPeca (editant)) + ": inici i final del so"_ca, cap, juce::Justification::centredLeft);
+        const auto z = zonaEditor();
+        g.setColour (tema::fons);
+        g.fillRect (z);
+        const float xi = xEd (o->c.inici), xf = xEd (o->c.fi);
+        g.setColour (col.withAlpha (0.13f));
+        g.fillRect (juce::Rectangle<float> (xi, z.getY(), std::max (1.0f, xf - xi), z.getHeight()).getIntersection (z));
+        // l'ona: dins el tros, amb el color de la peça; fora, apagada
+        g.saveState();
+        g.reduceClipRegion (z.toNearestInt());
+        g.setColour (tema::suau.withAlpha (0.45f));
+        dibuixaOna (g, z, fo->mono, ed0, ed1, 0.95f);
+        g.reduceClipRegion (juce::Rectangle<float> (xi, z.getY(), std::max (1.0f, xf - xi), z.getHeight()).toNearestInt());
+        g.setColour (col.withAlpha (0.95f));
+        dibuixaOna (g, z, fo->mono, ed0, ed1, 0.95f);
+        g.restoreState();
+        g.setColour (tema::linia);
+        g.drawHorizontalLine ((int) z.getCentreY(), z.getX(), z.getRight());
+        // les nanses
+        auto nansaDe = [&] (float x, const juce::String& txt, bool esq)
+        {
+            if (x < z.getX() - 1.0f || x > z.getRight() + 1.0f) return;
+            g.setColour (tema::text);
+            g.fillRect (x - 1.0f, z.getY(), 2.0f, z.getHeight());
+            auto et = juce::Rectangle<float> (48.0f, 16.0f).withPosition (esq ? x - 48.0f : x, z.getY());
+            g.setColour (col);
+            g.fillRoundedRectangle (et, 3.0f);
+            g.setColour (tema::fons);
+            g.setFont (dibuix::lletra (10.5f, true));
+            g.drawText (txt, et, juce::Justification::centred);
+        };
+        nansaDe (xi, "INICI", false);
+        nansaDe (xf, "FINAL", true);
+        // temps i llargada
+        auto peu = zOna.toFloat().reduced (12.0f, 0.0f).removeFromBottom (20.0f);
+        g.setColour (tema::suau);
+        g.setFont (dibuix::lletra (11.5f));
+        g.drawText ("Llarg "_ca + juce::String (juce::roundToInt ((double) (o->c.fi - o->c.inici) / fs * 1000.0)) + " ms   ·   inici a "
+                    + juce::String ((double) o->c.inici / fs, 3).replaceCharacter ('.', ',') + " s del loop   ·   es veuen "
+                    + juce::String (juce::roundToInt ((double) (ed1 - ed0) / fs * 1000.0)) + " ms"
+                    + "   ·   Maj: l'inici s'enganxa al pas per zero"_ca,
+                    peu, juce::Justification::centredLeft);
+    }
+    /** Arrossegar el so d'una peça a una altra: si l'altra ja en tenia un, s'intercanvien (per exemple, Tom 1 i Tom 2). */
+    void intercanvia (int p, int a)
+    {
+        auto& vp = opcions[(size_t) p];
+        auto& va = opcions[(size_t) a];
+        const int ip = tria[(size_t) p], ia = tria[(size_t) a];
+        if (ip < 0 || ip >= (int) vp.size()) return;
+        const auto op = vp[(size_t) ip];
+        const bool teAltre = ia >= 0 && ia < (int) va.size();
+        const bool incP = files[(size_t) p].inclou.getToggleState();
+        if (teAltre)
+        {
+            const auto oa = va[(size_t) ia];
+            vp[(size_t) ip] = oa;
+            va[(size_t) ia] = op;
+            posaEstat ("S'han intercanviat els sons de "_ca + juce::String::fromUTF8 (ex::nomPeca (p)) + " i " + juce::String::fromUTF8 (ex::nomPeca (a)) + ".");
+        }
+        else
+        {
+            vp.erase (vp.begin() + ip);
+            tria[(size_t) p] = vp.empty() ? -1 : std::min (ip, (int) vp.size() - 1);
+            va.push_back (op);
+            tria[(size_t) a] = (int) va.size() - 1;
+            posaEstat ("El so ha passat de "_ca + juce::String::fromUTF8 (ex::nomPeca (p)) + " a " + juce::String::fromUTF8 (ex::nomPeca (a)) + ".");
+        }
+        files[(size_t) a].inclou.setToggleState (true, juce::dontSendNotification);
+        if (teAltre) files[(size_t) p].inclou.setToggleState (incP, juce::dontSendNotification);
+        if (editant == p || editant == a) { const int e = editant; editant = -1; obreEditor (e == p ? a : p); }   // l'editor segueix el so
+        actualitzaBotons();
+        repaint();
+        escoltaPeca (a);
+    }
 
     FinestraExtractor& finestra;
     std::function<juce::File (int, int, const juce::File&)> trosDeClip;
@@ -483,7 +770,7 @@ private:
         for (size_t i = 0; i < fonts.size(); ++i)
             if (! fonts[i].solt) triaLoop.addItem ("Loop "_ca + juce::String (++comptador) + ": " + fonts[i].nom, (int) i + 1);
         triaLoop.setSelectedId (vista + 1, juce::dontSendNotification);
-        triaLoop.setVisible (comptador > 1);
+        triaLoop.setVisible (comptador > 1 && editant < 0);
     }
 
     void obreDelDisc (int peca)
@@ -661,6 +948,7 @@ private:
         const int i = tria[(size_t) p];
         if (i < 0 || i >= (int) v.size()) return;
         const auto o = v[(size_t) i];
+        if (editant == p) tancaEditor();
         v.erase (v.begin() + i);
         tria[(size_t) p] = v.empty() ? -1 : std::min (i, (int) v.size() - 1);
         if (a >= 0 && a < ex::numPeces)
@@ -676,6 +964,7 @@ private:
 
     void buidaTot()
     {
+        if (editant >= 0) tancaEditor();
         ++generacio;
         analitzant = false;
         finestra.escoltaSo (nullptr);
@@ -766,6 +1055,8 @@ namespace extractor
         if (f == nullptr || ! f->isShowing() || f->isMinimised()) return false;
         const auto pantalla = on.localPointToGlobal (d.localPosition);
         if (! f->getScreenBounds().contains (pantalla)) return false;
+        // 1.112: només si de debò es veu l'extractor en aquell punt (si està tapat per Mibase, el que es deixa va a l'estudi)
+        if (! finestraVisibleA (*f, pantalla)) return false;
         auto* c = dynamic_cast<juce::DragAndDropTarget*> (f->getContentComponent());
         if (c == nullptr) return true;   // és damunt de l'extractor: a l'estudi no s'hi deixa res
         auto d2 = d;
