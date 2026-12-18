@@ -1,3 +1,4 @@
+#include "DeixaAlExtractor.h"
 #include "PianoRoll.h"
 #include "EditorRasgueig.h"
 #include "FinestraPatronsInstrument.h"
@@ -2516,6 +2517,7 @@ void PianoRoll::itemDragExit (const SourceDetails&)
 
 void PianoRoll::itemDropped (const SourceDetails& d)
 {
+    if (extractor::deixaSiEsSobre (d, *this)) { ratoli = { -1.0f, -1.0f }; repaint(); return; }   // 1.110.3
     if (d.description.toString().startsWith ("mibase-sample:"))
     {
         ratoli = { -1.0f, -1.0f };

@@ -3890,8 +3890,16 @@ void PantallaEstudi::deixaSample (const juce::File& f, int fila, double temps)
 {
     if (! f.existsAsFile()) return;
     auto* t = fila >= 0 ? estat.pista (fila) : nullptr;
-    if (t == nullptr) { pistaSamplerNova (f); return; }                   // sota les pistes: pista Samplejador nova
-    if (mibase::esSampler (*t)) { obreSampler (fila); carregaSample (t->id, f); return; }
+    // 1.110.3: deixar un sample al taulell ja no obre el samplejador. A sota de les pistes: pista d'àudio nova amb el clip
+    // (per fer-ne un samplejador, a la Biblioteca hi ha «Obre al samplejador»). Damunt d'un samplejador: s'hi carrega.
+    if (t == nullptr) { importa (juce::StringArray (f.getFullPathName()), -1, temps); return; }
+    if (mibase::esSampler (*t))
+    {
+        carregaSample (t->id, f);
+        estat.info = "«"_ca + f.getFileNameWithoutExtension() + "» carregat al samplejador «"_ca + dibuix::utf8 (t->nom) + "»"_ca;
+        estat.avisa();
+        return;
+    }
     if (mibase::esMidi (*t))
     {
         estat.info = "Aquesta pista és d'instrument: deixa'l en una pista d'àudio (clip), en una de samplejador o a sota de les pistes (pista nova)"_ca;
