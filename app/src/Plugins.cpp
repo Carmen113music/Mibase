@@ -7,6 +7,7 @@
 #include "FinestraDrive.h"
 #include "FinestraEvolve.h"
 #include "FinestraBump.h"
+#include "FinestraOneKnob.h"
 #include "FinestraGuitarRack.h"
 #include "FinestraLimitador.h"
 #include "FinestraVocalStudio.h"
@@ -456,6 +457,8 @@ void GestorPlugins::obreFinestra (const std::string& clau, const juce::String& t
             finestres[clau] = creaFinestraEvolve (evo, titol, [this, clau] { finestres.erase (clau); });
         else if (auto bmp = std::dynamic_pointer_cast<mibase::bump::Bump> (r->second))   // 1.90
             finestres[clau] = creaFinestraBump (bmp, titol, [this, clau] { finestres.erase (clau); });
+        else if (auto okn = std::dynamic_pointer_cast<mibase::oneknob::OneKnob> (r->second))   // 1.111: MiB OneKnobs (té el seu ON/OFF)
+            finestres[clau] = creaFinestraOneKnob (okn, titol, [this, clau] { finestres.erase (clau); });
         else if (auto gtr = std::dynamic_pointer_cast<mibase::guitarrack::GuitarRack> (r->second))   // 1.5
             finestres[clau] = creaFinestraGuitarRack (gtr, titol, [this, clau] { finestres.erase (clau); });
         else if (auto rk = std::dynamic_pointer_cast<mibase::rack::Rack> (r->second))   // 0.70
@@ -486,6 +489,11 @@ std::shared_ptr<mibase::EfecteIntern> GestorPlugins::creaIntern (const mibase::I
         auto gtr = std::make_shared<mibase::guitarrack::GuitarRack>();
         gtr->posaTempo (&RellotgePlugins::global().tempo);
         r = gtr;
+    }
+    else if (auto okn = mibase::oneknob::crea (x.plugin))   // 1.111: MiB OneKnobs (el tempo, abans de l'estat: PUMP i SPACE)
+    {
+        okn->posaTempo (&RellotgePlugins::global().tempo);
+        r = okn;
     }
     else if (x.plugin == mibase::bump::idPlugin)   // 1.90: BUMP (el tempo, abans de l'estat)
     {
@@ -723,6 +731,17 @@ juce::String GestorPlugins::informe (const mibase::Projecte& p) const
             for (int k = 0; k < mibase::eq::maxBandes; ++k) if (q->banda (k).usada) ++n;
             t << "intern (EQ Pro) · "_ca << n << " bandes · sortida "_ca << juce::String (q->sortida(), 1) << " dB" << (q->bypass() ? " · bypass"_ca : juce::String())
               << " · "_ca << juce::String (q->frequenciaMostreig(), 0) << " Hz\n";
+            return;
+        }
+        if (mibase::oneknob::esOneKnob (x.plugin))   // 1.111
+        {
+            auto r = reverbs.find (x.id);
+            auto* d = r != reverbs.end() ? dynamic_cast<mibase::oneknob::OneKnob*> (r->second.get()) : nullptr;
+            if (d == nullptr) { t << "intern (OneKnob), encara no creat\n"_ca; return; }
+            const auto& m = d->mesures();
+            t << "intern (" << mibase::oneknob::nomPlugin (d->tipus()) << ") · pom " << juce::String (d->valor (mibase::oneknob::Knob), 0) << " % · "
+              << (d->valor (mibase::oneknob::On) > 0.5f ? "ON" : "OFF") << " · latència "_ca << d->latencia() << " · blocs " << (juce::int64) m.blocs.load()
+              << " · entra " << dB (m.entrada.load()) << " dB · surt " << dB (m.sortida.load()) << " dB · " << juce::String::fromUTF8 (d->resumViu().c_str()) << "\n";
             return;
         }
         if (x.plugin == mibase::reverb::idPlugin)

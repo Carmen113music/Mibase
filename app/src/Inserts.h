@@ -54,6 +54,7 @@ namespace inserts
                                    : x.plugin == mibase::guitarrack::idPlugin ? "Guitar Rack · "_ca   // 1.5
                                    : x.plugin == mibase::evolve::idPlugin ? "EVOLVE · "_ca   // 1.13
                                    : x.plugin == mibase::bump::idPlugin ? "BUMP · "_ca   // 1.90
+                                   : mibase::oneknob::esOneKnob (x.plugin) ? juce::String (mibase::oneknob::nomPlugin (mibase::oneknob::tipusPerId (x.plugin))) + " · "   // 1.111
                                    : x.plugin == mibase::tune::idPlugin ? "Tune · "_ca   // 0.80
                                    : x.plugin == mibase::limitador::idPlugin ? "Limitador · "_ca
                                    : x.plugin == mibase::rack::idPlugin ? "Vocal Studio · "_ca
@@ -404,8 +405,10 @@ namespace inserts
             case 13: return "Guitar Rack";
             case 14: return "EVOLVE";
             case 15: return "BUMP";
-            default: return {};
+            default: break;
         }
+        if (r >= 16 && r < 16 + mibase::oneknob::numTipus) return mibase::oneknob::nomPlugin (r - 16);   // 1.111: MiB OneKnobs
+        return {};
     }
 
     /** Tria un plugin d'efecte per posar-lo a l'insert k (si k és el primer buit, se n'afegeix un). */
@@ -463,6 +466,13 @@ namespace inserts
             m.addItem (4, "Dinàmica: compressor, gate, expander, de-esser"_ca);
             m.addItem (5, "EQ Pro: equalitzador de fins a 24 bandes"_ca);
             m.addItem (14, "EVOLVE: un sol pom que transforma el so (distorsió, filtre, bombeig, shimmer)"_ca);   // 1.13
+            {
+                // 1.111: la carpeta OneKnobs (vuit efectes d'un sol pom, cadascun un plugin a part)
+                juce::PopupMenu ones;
+                for (int o = 0; o < mibase::oneknob::numTipus; ++o)
+                    ones.addItem (16 + o, juce::String (mibase::oneknob::nomPlugin (o)) + ": "_ca + juce::String::fromUTF8 (mibase::oneknob::descripcio (o)));
+                m.addSubMenu ("OneKnobs", ones);
+            }
             m.addItem (3, "Reverb: espais, plates, convolució, shimmer…"_ca);
             m.addItem (11, "Tune: afinació de la veu a l'escala"_ca);   // 0.80
             // 0.22: el Vocal Editor, només a les pistes d'àudio i un per pista
@@ -493,7 +503,7 @@ namespace inserts
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (on), [&estat, plugins, pista, k, nou, tipus, recents] (int r)
         {
             if (r >= 2000 && r - 2000 < (int) recents->size()) r = (*recents)[(size_t) (r - 2000)];   // 1.90: un dels últims
-            if (r == 1 || (r >= 3 && r <= 15)) recordaEfecte ("i:"_ca + juce::String (r));
+            if (r == 1 || (r >= 3 && r <= 15 + mibase::oneknob::numTipus)) recordaEfecte ("i:"_ca + juce::String (r));
             else if (r >= 1000 && r - 1000 < tipus->size()) recordaEfecte ("v:"_ca + (*tipus)[r - 1000].createIdentifierString());
             if (r == 2) { treu (estat, plugins, pista, k); return; }
             if (r == 20) { enganxa (estat, plugins, pista, k); return; }   // 1.29
@@ -509,6 +519,27 @@ namespace inserts
                     else l[(size_t) k] = x;
                 }, "Efecte: Vocal Editor"_ca);
                 juce::MessageManager::callAsync ([pista] { if (obreVeu()) obreVeu() (pista); });
+                return;
+            }
+            if (r >= 16 && r < 16 + mibase::oneknob::numTipus)   // 1.111: un MiB OneKnob
+            {
+                std::string id;
+                const int o = r - 16;
+                canvia (estat, plugins, pista, [&] (std::vector<mibase::Insert>& l)
+                {
+                    mibase::Insert x;
+                    x.id = id = "i" + std::to_string (++estat.projecte.comptador);
+                    x.plugin = mibase::oneknob::idPlugin (o);
+                    x.nom = mibase::oneknob::nomPlugin (o);
+                    if (nou || k >= (int) l.size()) l.push_back (x);
+                    else l[(size_t) k] = x;
+                }, "Efecte: "_ca + juce::String (mibase::oneknob::nomPlugin (o)));
+                juce::MessageManager::callAsync ([&estat, plugins, pista, id]
+                {
+                    if (auto* l = llista (estat, pista))
+                        for (int i = 0; i < (int) l->size(); ++i)
+                            if ((*l)[(size_t) i].id == id) obre (estat, plugins, pista, i);
+                });
                 return;
             }
             if (r >= 3 && r <= 15)

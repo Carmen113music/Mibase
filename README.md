@@ -544,6 +544,28 @@ Un tècnic de mescla que escolta cada pista i la mescla sencera, i et diu què n
 - **Automatització** («A» → EVOLVE): l'Evolution, Dry/Wet, Input, Output, Hold, l'encès de cada mòdul, tots els seus paràmetres, els nivells In/Out i els LFO (Depth, Rate…).
 - Els projectes fets amb la 1.13 s'obren igual (els mòduls nous hi són apagats de so i al final de la cadena).
 
+### MiB OneKnobs: vuit efectes d'un sol pom (1.111)
+
+Al menú d'efectes d'un insert (pista, bus o màster), dins **Efectes → OneKnobs**, hi ha vuit efectes. Cadascun és un plugin a part (se'n poden posar tants com calgui) i tots tenen la mateixa finestra:
+
+- **El pom gran (0–100 %)** mou alhora diversos ajustos interns. Arrossega amunt o avall (Maj = fi), fes servir la roda o fes doble clic per tornar al valor del preset. Sota el pom es llegeix què fa en aquell moment (per exemple: «Ratio 3,0:1 · llindar −21 dB · atac 17 ms · makeup +8,4 dB»).
+- **ON/OFF** (a dalt a la dreta): apaga l'efecte per comparar, sense clics. Es pot automatitzar. A l'SPACE, en apagar-lo, la cua de la reverb continua sonant.
+- **Vúmetres** d'entrada i de sortida i, quan toca, la **reducció de guany** (COMPRESS i LOUD), el control dinàmic (FAT), el que s'aparta de les sibilàncies (BRIGHT) o la protecció de la ressonància (FILTER).
+- **Selectors de caràcter** a baix (cicle, tipus de filtre, model…) i els poms petits **Mix** i **Sortida** (on tenen sentit).
+- **Presets**: de fàbrica (de 6 a 8 per efecte) i propis (Desa). Es guarden a `Documents\Mibase\OneKnobs\<NOM>\presets.json`. Els presets canvien els ajustos interns i deixen el pom on toca.
+- El pom, el Mix, la Sortida, l'ON/OFF i els selectors **es poden automatitzar** i tot es desa amb el projecte.
+
+| Efecte | Què fa el pom | Selectors |
+|---|---|---|
+| **MiB PUMP** | Quant bombeja el volum al tempo de la cançó (fins a −30 dB), com un sidechain sense cap compressor. L'atac i el retorn s'adapten al cicle. | Cicle 1/1, 1/2, 1/4, 1/8 · Comportament Clàssic, Suau, Dur, Rebot |
+| **MiB FILTER** | Escombra el tall: passa-baix (més fosc), passa-alt (més prim) o DJ (al mig no fa res). La ressonància puja sola i està protegida (mai més de 6 dB per sobre de l'entrada). | Tipus · Pendent 12 o 24 dB · Ressonància Neta, Musical, Ressonant |
+| **MiB COMPRESS** | Baixa el llindar (relatiu al nivell del material) i puja la ratio; l'atac i el release s'adapten, amb release automàtic. El makeup iguala el volum, perquè no sembli millor només perquè sona més fort. | Caràcter Suau, Veu, Punch, Glue, Contundent |
+| **MiB SPACE** | De l'habitació petita a l'espai enorme: decay (0,3–7,5 s), pre-delay, damping, diffusion, primeres reflexions, amplada i EQ de la cua (talla greus i aguts) es mouen junts. Fa servir la Reverb de Mibase per dins. | Espai Natural, Plate, Cambra, Ambient · To Fosc, Neutre, Brillant |
+| **MiB FAT** | Greus, cos i harmònics dels greus, amb un control dinàmic perquè no s'acumulin i menys realç si el material ja és molt greu. Treu una mica de «fang» (mitjos-greus bruts). | Material Baix, Bombo, Guitarra, Veu, General |
+| **MiB BRIGHT** | Presència i aire amb EQ dinàmica: s'aparta quan hi ha una «s» i dona més a un so apagat que a un de brillant. | Material Veu, Guitarra, General, Suau |
+| **MiB DRIVE** | De la saturació de cinta subtil a la distorsió intensa. Oversampling x2 o x4 automàtic segons el drive (poc aliasing) i volum de sortida compensat sol. | Model Cinta, Vàlvula, Analògic, Crunch, Heavy · Color · Simetria |
+| **MiB LOUD** | Més volum percebut: un compressor suau i el Limitador de Mibase (true peak). Cap pic passa del sostre. Mostra el pic i l'RMS de sortida. No substitueix el Mastering Studio. | Estil Transparent, Punch, Dens, Agressiu · Sostre (−3 a −0,1 dB) |
+
 ### BUMP de Mibase, bombeig i trèmolo amb una corba (1.90)
 - **+ Efecte → Efectes → BUMP**, a qualsevol pista, bus o al màster. Puja i baixa el volum seguint una **corba que dibuixes tu**, sempre quadrada amb el tempo de la cançó: bombeig tipus sidechain, trèmolo, gate rítmic i autopan.
 - **Cicle**: el botó de dalt tria quant dura la corba abans de repetir-se: 4 o 2 compassos, 1/1, 1/2, 1/4, 1/8, 1/16, 1/32, i també amb punt i tresets. Si la cançó té parts amb un altre tempo, el BUMP les segueix (el cicle torna a començar a cada canvi de tempo). Aturat, el cicle va lliure.
@@ -788,6 +810,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.111.0** — **MiB OneKnobs**: una família de vuit efectes d'un sol pom, dins **Efectes → OneKnobs** al menú dels inserts: **PUMP** (bombeig al tempo), **FILTER** (filtre creatiu), **COMPRESS** (compressor d'un pom), **SPACE** (reverb), **FAT** (greus i cos), **BRIGHT** (presència i aire), **DRIVE** (saturació) i **LOUD** (maximitzador). Són vuit plugins separats que comparteixen la mateixa finestra: pom gran amb escala, què fa ara el pom, vúmetres, reducció de guany, selectors de caràcter, Mix, Sortida, ON/OFF sense clics (l'SPACE deixa sonar la cua) i presets de fàbrica i propis. Tot s'automatitza i es desa amb el projecte. El LOUD declara la latència del limitador (la compensa el PDC).
 - **1.110.3** — (1) **Drumkit Extractor**: el que s'hi deixa anar (de la Biblioteca o del taulell) ja no cau mai a l'estudi: encara que Windows enviï el clic a la finestra de Mibase de sota, l'estudi mira primer si el ratolí és damunt de l'extractor i hi deixa el so allà. (2) **Deixar un sample de la Biblioteca al taulell ja no obre el samplejador**: a sota de les pistes fa una pista d'àudio nova amb el clip; damunt d'una pista de samplejador, s'hi carrega sense obrir-lo. Per fer-ne un samplejador, a la Biblioteca hi ha «Obre al samplejador».
 - **1.110.2** — **Drumkit Extractor: el que s'hi deixa ja no va a parar a l'estudi**. Quan la finestra de Mibase passava al davant (en passar el ratolí per l'estudi), el que arrossegaves al Drumkit Extractor travessava la finestra i queia al taulell (i obria el samplejador). Ara l'extractor torna a ser el primer cada cop.
 - **1.110.1** — **Drumkit Extractor: arrossegar des del taulell**. La finestra es queda sempre per sobre de Mibase (com els efectes i els kits) i un clip d'àudio del taulell s'hi pot deixar (abans només deixava treure clips cap al samplejador).
