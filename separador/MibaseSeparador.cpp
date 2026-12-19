@@ -410,9 +410,9 @@ namespace
 
 int main (int argc, const char** argv)
 {
-    if (argc != 5)
+    if (argc != 5 && argc != 6)
     {
-        std::fprintf (stderr, "Us: MibaseSeparador <model.bin> <entrada.f32> <carpeta de sortida> <fils>\n");
+        std::fprintf (stderr, "Us: MibaseSeparador <model.bin> <entrada.f32> <carpeta de sortida> <fils> [estereo]\n");
         return 2;
     }
 #ifdef _WIN32
@@ -435,7 +435,9 @@ int main (int argc, const char** argv)
 #else
     for (int i = 0; i < argc; ++i) args.emplace_back (argv[i]);
 #endif
-    if (args.size() != 5) return 2;
+    if (args.size() != 5 && args.size() != 6) return 2;
+    // 1.113: «estereo» (Mode assaig): la sortida en estèreo intercalat i a 44 100 Hz (per escoltar-la), no en mono a 22 050 Hz
+    const bool estereo = args.size() == 6 && args[5] == "estereo";
     const std::string fitxerModel = args[1], entrada = args[2];
     const std::filesystem::path sortida = std::filesystem::u8path (args[3]);
     const int fils = std::clamp (std::atoi (args[4].c_str()), 1, 16);
@@ -521,11 +523,20 @@ int main (int argc, const char** argv)
     std::filesystem::create_directories (sortida);
     for (int t = 0; t < fonts; ++t)
     {
-        std::vector<float> mono (n);
-        for (size_t i = 0; i < n; ++i) mono[i] = 0.5f * (sortides (t, 0, (Eigen::Index) i) + sortides (t, 1, (Eigen::Index) i));
-        const auto petit = aMeitat (mono);
+        std::vector<float> dades;
+        if (estereo)
+        {
+            dades.resize (n * 2);
+            for (size_t i = 0; i < n; ++i) { dades[2 * i] = sortides (t, 0, (Eigen::Index) i); dades[2 * i + 1] = sortides (t, 1, (Eigen::Index) i); }
+        }
+        else
+        {
+            std::vector<float> mono (n);
+            for (size_t i = 0; i < n; ++i) mono[i] = 0.5f * (sortides (t, 0, (Eigen::Index) i) + sortides (t, 1, (Eigen::Index) i));
+            dades = aMeitat (mono);
+        }
         std::ofstream out (sortida / (std::string (noms[t]) + ".f32"), std::ios::binary);
-        out.write ((const char*) petit.data(), (std::streamsize) (petit.size() * sizeof (float)));
+        out.write ((const char*) dades.data(), (std::streamsize) (dades.size() * sizeof (float)));
         if (! out) { std::fprintf (stderr, "No es pot escriure la sortida\n"); return 5; }
     }
     std::fprintf (stdout, "PROGRES 1.000\nFET\n");

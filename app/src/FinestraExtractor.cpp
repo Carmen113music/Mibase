@@ -1049,21 +1049,37 @@ namespace
 
 namespace extractor
 {
+    std::vector<juce::Component::SafePointer<juce::DocumentWindow>>& altresDestins() { static std::vector<juce::Component::SafePointer<juce::DocumentWindow>> v; return v; }
+    void registraDesti (juce::DocumentWindow& w) { altresDestins().push_back (&w); }
+
+    namespace
+    {
+        /** Si el punt és damunt de la finestra «f» (oberta i visible de debò), s'hi deixa allà i torna true. */
+        bool provaFinestra (juce::DocumentWindow* f, const juce::DragAndDropTarget::SourceDetails& d, juce::Point<int> pantalla)
+        {
+            if (f == nullptr || ! f->isShowing() || f->isMinimised()) return false;
+            if (! f->getScreenBounds().contains (pantalla)) return false;
+            // 1.112: només si de debò es veu la finestra en aquell punt (si està tapada per Mibase, el que es deixa va a l'estudi)
+            if (! finestraVisibleA (*f, pantalla)) return false;
+            auto* contingut = f->getContentComponent();
+            auto* c = dynamic_cast<juce::DragAndDropTarget*> (contingut);
+            if (c == nullptr) return true;   // és damunt de la finestra: a l'estudi no s'hi deixa res
+            auto d2 = d;
+            d2.localPosition = contingut->getLocalPoint (nullptr, pantalla);
+            if (c->isInterestedInDragSource (d2)) c->itemDropped (d2);
+            f->toFront (false);
+            return true;
+        }
+    }
+
     bool deixaSiEsSobre (const juce::DragAndDropTarget::SourceDetails& d, juce::Component& on)
     {
-        auto* f = extractorObert().getComponent();
-        if (f == nullptr || ! f->isShowing() || f->isMinimised()) return false;
         const auto pantalla = on.localPointToGlobal (d.localPosition);
-        if (! f->getScreenBounds().contains (pantalla)) return false;
-        // 1.112: només si de debò es veu l'extractor en aquell punt (si està tapat per Mibase, el que es deixa va a l'estudi)
-        if (! finestraVisibleA (*f, pantalla)) return false;
-        auto* c = dynamic_cast<juce::DragAndDropTarget*> (f->getContentComponent());
-        if (c == nullptr) return true;   // és damunt de l'extractor: a l'estudi no s'hi deixa res
-        auto d2 = d;
-        d2.localPosition = f->getContentComponent()->getLocalPoint (nullptr, pantalla);
-        if (c->isInterestedInDragSource (d2)) c->itemDropped (d2);
-        f->toFront (false);
-        return true;
+        if (provaFinestra (extractorObert().getComponent(), d, pantalla)) return true;
+        auto& v = altresDestins();   // 1.113: també el Mode assaig
+        v.erase (std::remove_if (v.begin(), v.end(), [] (const auto& x) { return x == nullptr; }), v.end());
+        for (auto& w : v) if (provaFinestra (w.getComponent(), d, pantalla)) return true;
+        return false;
     }
 }
 

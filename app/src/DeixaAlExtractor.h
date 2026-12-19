@@ -13,4 +13,7 @@ namespace extractor
     /** 1.112: si al punt de la pantalla es veu de debò aquesta finestra (a Windows ho pregunta al sistema: la finestra que hi ha
         a sobre de tot en aquell punt). Fora de Windows, sempre true. */
     bool finestraVisibleA (juce::Component& finestra, juce::Point<int> pantalla);
+
+    /** 1.113: una altra finestra que rep el que s'hi deixa (com l'extractor): el Mode assaig. Es treu sola en tancar-se. */
+    void registraDesti (juce::DocumentWindow& w);
 }

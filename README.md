@@ -297,6 +297,26 @@ Efecte intern per a qualsevol pista, bus, retorn d'efectes o el màster: **+ Efe
 - **Presets**: 100 de fàbrica en 9 categories, cercador (sense accents ni majúscules), filtres Tots / Favorits / Fàbrica / Meus. Un clic l'escolta, doble clic el posa i tanca. Els teus presets es poden reanomenar, moure de carpeta i esborrar; es desen a `Documents\Mibase\Reverb\presets.json`.
 - Els ajustos es desen amb el projecte (com els d'un VST3).
 
+### Afinador (1.113)
+Botó del **diapasó** a la barra d'eines o tecla **T** (la mateixa tecla el tanca).
+- Escolta l'**entrada de la targeta de la pista triada** («Automàtic»), o la que triïs al botó de l'entrada.
+- La **nota** en gran, la **corda** més propera de l'afinació, els **Hz** i una **agulla** de −50 a +50 cèntims. La zona verda és ±3 cèntims («AFINADA»).
+- **Afinacions**: Estàndard (E A D G B E), Drop D, Mig to avall (D# G# C# F# A# D#), Re obert (D A D F# A D), Baix de 4 cordes (E A D G) i Cromàtic (qualsevol nota).
+- **Clic a una corda** de baix: l'agulla compta respecte d'aquella (per si la corda està tan desafinada que en sembla una altra). Un altre clic: automàtic.
+- **Estrobo**: unes ratlles que es mouen cap a un costat o l'altre segons la desafinació i es queden quietes quan està afinada (per afinar molt fi).
+- **La de referència** (−/+): de 430 a 450 Hz (440 de fàbrica). Tot es recorda.
+
+### Mode assaig (1.113)
+Menú **Eines → Mode assaig...** o **F6**. Per aprendre i assajar una cançó.
+- **Deixa-hi una cançó** (mp3, wav, flac…) des de l'Explorador o la Biblioteca, o prem **Obre una cançó...**. Surten l'**ona**, els **acords** (amb sostinguts) i les **parts** (Intro, Estrofa, Pont, Tornada, C…) a sobre, el **BPM**, el **compàs**, la **tonalitat** i el compàs i l'acord d'ara.
+- **Instruments**: si tens el model del separador (Fitxer → Descàrregues essencials), es separen sols la **bateria**, el **baix**, la **veu** i **la resta** (guitarres, teclats, sintes). **M** silencia; **S** el deixa sol (pots deixar-ne sols més d'un). Si no en toques cap, sona la cançó original.
+- **Bucles**: arrossega per la **regla dels compassos** (el bucle s'enganxa als compassos), o clica una **part**. **L** o el botó **Bucle** l'encén i l'apaga; doble clic a la regla el treu.
+- **Moure's**: clic a l'ona o a un acord hi porta el capçal; fletxes esquerra/dreta, compàs a compàs; **Inici**, al principi del bucle o de la cançó; **Espai** fa sonar o para. La roda fa zoom (amb Maj, desplaça).
+- **Velocitat**: del 50 al 100 % (de 5 en 5) **sense canviar el to**. En deixar anar el pom es prepara en uns segons; mentrestant continua sonant com abans. El BPM de dalt diu el tempo nou.
+- **Transport**: de −6 a +6 semitons (per tocar-la en un altre to); els acords i la tonalitat també canvien.
+- Sona pel parell del màster, a part del transport de Mibase, amb el seu **volum**.
+- Cada cançó es **recorda** a `Documents\Mibase\Assaig` (l'anàlisi i els instruments separats, en FLAC): la segona vegada s'obre de seguida. Es guarden les 12 últimes.
+
 ### Drumkit Extractor (1.109, 1.110, 1.112)
 Menú **Eines → Drumkit Extractor...**. De loops de **bateria sola** (sense altres instruments) i de sons solts en fa un kit nou per al Drumpad.
 - **Les 12 peces hi són sempre** (1.110): Bombo, Caixa, Rimshot, Palmes, Hihat tancat, Hihat obert, Hihat pedal, Tom 1, Tom 2, Tom 3, Ride i Crash. Les que no tenen so diuen «Buit».
@@ -812,6 +832,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.113.0** — (inclou la 1.112) **Afinador** i **Mode assaig**. L'afinador: botó del diapasó a la barra d'eines i tecla **T** (obre i tanca); escolta l'entrada de la pista triada (o la que triïs), amb agulla, nota, corda més propera i estroboscopi; afinacions Estàndard, Drop D, Mig to avall, Re obert (DADF#AD), Baix de 4 cordes i Cromàtic; La regulable (430-450 Hz). El Mode assaig (Eines → Mode assaig, o **F6**): una finestra on deixes una cançó i en surten els acords i les parts sobre l'ona, el BPM, el compàs i la tonalitat; els instruments separats (bateria, baix, veu i la resta) amb M i S; bucles per compassos; velocitat del 50 al 100 % sense canviar el to; transport de ±6 semitons (els acords també canvien). Cada cançó es recorda a `Documents\Mibase\Assaig`. El separador accepta una opció nova («estereo») per treure els instruments en estèreo i a 44,1 kHz. El que es deixa anar damunt del Mode assaig ja no cau a l'estudi de sota.
 - **1.112.0** — (inclou la 1.111) **Drumkit Extractor**: (1) clicant l'ona petita d'una peça s'obre aquell so en gran per **ajustar-ne l'inici i el final** (arrossegant les ratlles INICI i FINAL; Maj enganxa l'inici al pas per zero; la roda fa zoom; en deixar-les se sent com queda; «Restaura» torna a com era; «Fet» torna al loop). (2) **Arrossegar l'ona d'una peça a una altra** li passa el so (per exemple, de Tom 1 a Tom 2); si l'altra ja en tenia un, s'intercanvien. (3) A Windows, el que es deixa anar a l'estudi (un sample de la Biblioteca a una pista) ja no va a parar a l'extractor quan aquest és obert però tapat en aquell punt: ara es mira quina finestra es veu de debò.
 - **1.111.0** — **MiB OneKnobs**: una família de vuit efectes d'un sol pom, dins **Efectes → OneKnobs** al menú dels inserts: **PUMP** (bombeig al tempo), **FILTER** (filtre creatiu), **COMPRESS** (compressor d'un pom), **SPACE** (reverb), **FAT** (greus i cos), **BRIGHT** (presència i aire), **DRIVE** (saturació) i **LOUD** (maximitzador). Són vuit plugins separats que comparteixen la mateixa finestra: pom gran amb escala, què fa ara el pom, vúmetres, reducció de guany, selectors de caràcter, Mix, Sortida, ON/OFF sense clics (l'SPACE deixa sonar la cua) i presets de fàbrica i propis. Tot s'automatitza i es desa amb el projecte. El LOUD declara la latència del limitador (la compensa el PDC).
 - **1.110.3** — (1) **Drumkit Extractor**: el que s'hi deixa anar (de la Biblioteca o del taulell) ja no cau mai a l'estudi: encara que Windows enviï el clic a la finestra de Mibase de sota, l'estudi mira primer si el ratolí és damunt de l'extractor i hi deixa el so allà. (2) **Deixar un sample de la Biblioteca al taulell ja no obre el samplejador**: a sota de les pistes fa una pista d'àudio nova amb el clip; damunt d'una pista de samplejador, s'hi carrega sense obrir-lo. Per fer-ne un samplejador, a la Biblioteca hi ha «Obre al samplejador».

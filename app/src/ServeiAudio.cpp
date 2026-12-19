@@ -263,6 +263,16 @@ void ServeiAudio::audioDeviceIOCallbackWithContext (const float* const* entrades
         reproductorFont.processa (c < numSortides ? sortides[c] : nullptr, c + 1 < numSortides ? sortides[c + 1] : nullptr, numMostres);
     }
 
+    // 1.113: l'afinador (només copia l'entrada) i el Mode assaig (al mateix parell que la Font d'inspiració)
+    numEntradesVistes.store (numEntrades, std::memory_order_relaxed);
+    if (const int ca = canalAfinador.load (std::memory_order_relaxed); ca >= 0 && ca < numEntrades && entrades[ca] != nullptr)
+        afinadorAudio.alimenta (entrades[ca], numMostres);
+    {
+        int c = 2 * parellFont.load (std::memory_order_relaxed);
+        if (c + 1 >= numSortides) c = 0;
+        reproductorAssaig.processa (c < numSortides ? sortides[c] : nullptr, c + 1 < numSortides ? sortides[c + 1] : nullptr, numMostres);
+    }
+
     // 1.8: temps del bloc (sense demanar memòria ni esperar: només números atòmics).
     {
         const float ms = (float) juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - tic0) * 1000.0f;
@@ -312,6 +322,8 @@ void ServeiAudio::audioDeviceAboutToStart (juce::AudioIODevice* d)
     fsDispositiu = d->getCurrentSampleRate() > 0 ? d->getCurrentSampleRate() : 48000.0;
     pitjorBlocMs = 0.0f; pitjorBlocTotalMs = 0.0f; blocsAlLimit = 0; blocsTard = 0;   // 1.8: mesura nova
     reproductorFont.prepara (fsDispositiu, juce::jmax (d->getCurrentBufferSizeSamples(), 2048));   // 0.97
+    afinadorAudio.prepara (fsDispositiu);         // 1.113
+    reproductorAssaig.prepara (fsDispositiu);     // 1.113
 
     // Les entrades actives arriben juntes a la crida d'àudio: per a cada entrada, la seva posició.
     std::vector<int> mapa;
