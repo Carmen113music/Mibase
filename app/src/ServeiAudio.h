@@ -13,6 +13,8 @@
 #include <mibase/TeclatAcords.h>
 #include <mibase/Bateria.h>
 #include <mibase/FontInspiracio.h>
+#include <mibase/Afinador.h>
+#include <mibase/Assaig.h>
 #include <atomic>
 
 /** Connecta el motor amb la targeta d'àudio i els teclats MIDI (via JUCE),
@@ -60,6 +62,11 @@ public:
     /** 0.97: el que sona de la Font d'inspiració (a part del transport) i a quin parell de sortides va (el del màster). */
     mibase::font::Reproductor& font() noexcept { return reproductorFont; }
     std::atomic<int> parellFont { 0 };
+    // 1.113: l'afinador (llegeix l'entrada «canalAfinador» de la targeta) i el reproductor del Mode assaig (al parell del màster)
+    mibase::afinador::Afinador& afinador() noexcept { return afinadorAudio; }
+    std::atomic<int> canalAfinador { 0 };
+    int numEntradesAra() const noexcept { return numEntradesVistes.load (std::memory_order_relaxed); }
+    mibase::assaig::Reproductor& assaig() noexcept { return reproductorAssaig; }
 
     /** 0.20: pads per ordre de files a la pista de bateria «slot»: la nota 36 + k toca la fila k (notesFiles[k]).
         slot -1: desactivat. Fil de la interfície. */
@@ -146,6 +153,9 @@ private:
     mibase::MotorDiagnostic motorDiag;
     mibase::MotorEstudi motorEstudi;
     mibase::font::Reproductor reproductorFont;   // 0.97
+    mibase::afinador::Afinador afinadorAudio;     // 1.113
+    mibase::assaig::Reproductor reproductorAssaig;   // 1.113
+    std::atomic<int> numEntradesVistes { 0 };
     std::unique_ptr<juce::PropertiesFile> ajustos;
     std::unique_ptr<EscanerPlugins> plugins;
 

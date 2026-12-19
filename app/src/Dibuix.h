@@ -12,7 +12,7 @@ namespace dibuix
                        Principi, Grava, Desfes, Refes, Metronom, Importa, Rebobina, Endavant, Atura,
                        Fletxa2, Llapis, Goma, Tisores, Cola, Silenci, Mescla, Pistes, Requadre, Insereix,
                        Piano, Desenganxa, Enganxa, Fantasma, Quantitza, Amaga, Notes, Cadenat, Bucle,
-                       Encen, Canvia, Bateria, Finestra, Elastic, Font, Assistent, Dau, CadenatObert };
+                       Encen, Canvia, Bateria, Finestra, Elastic, Font, Assistent, Dau, CadenatObert, Diapaso, Assaig };
 
     inline juce::Path icona (Icona i, juce::Rectangle<float> r)
     {
@@ -239,6 +239,17 @@ namespace dibuix
                 p.addRoundedRectangle (5.0f, 11.0f, 14.0f, 10.0f, 2.0f);
                 p.startNewSubPath (16, 11); p.lineTo (16, 7); p.quadraticTo (16, 3, 20, 3); p.quadraticTo (23, 3, 23, 7);
                 p.startNewSubPath (12, 15); p.lineTo (12, 17);
+                break;
+            case Icona::Diapaso:   // 1.113: afinador (diapasó)
+                p.startNewSubPath (8, 3); p.lineTo (8, 11); p.quadraticTo (8, 15, 12, 15); p.quadraticTo (16, 15, 16, 11); p.lineTo (16, 3);
+                p.startNewSubPath (12, 15); p.lineTo (12, 21);
+                p.startNewSubPath (4, 6); p.quadraticTo (2.5f, 8, 4, 10);
+                p.startNewSubPath (20, 6); p.quadraticTo (21.5f, 8, 20, 10);
+                break;
+            case Icona::Assaig:    // 1.113: Mode assaig (una ona amb un bucle a sobre)
+                p.startNewSubPath (3, 15); p.lineTo (5, 12); p.lineTo (7, 18); p.lineTo (9, 10); p.lineTo (11, 20); p.lineTo (13, 11);
+                p.lineTo (15, 17); p.lineTo (17, 13); p.lineTo (19, 16); p.lineTo (21, 15);
+                p.startNewSubPath (6, 6); p.lineTo (18, 6); p.startNewSubPath (15, 3.5f); p.lineTo (18, 6); p.lineTo (15, 8.5f);
                 break;
             case Icona::Casa:
                 p.startNewSubPath (4, 11); p.lineTo (12, 4); p.lineTo (20, 11);

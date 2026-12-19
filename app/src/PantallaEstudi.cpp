@@ -1,4 +1,5 @@
 #include "PantallaEstudi.h"
+#include "FinestraAfinador.h"
 #include <mibase/DeteccioAcords.h>
 #include <mibase/ContextMusical.h>
 #include <array>
@@ -325,6 +326,10 @@ PantallaEstudi::PantallaEstudi (const juce::File& f, const Projecte& p, juce::Pr
     btFont.setLlum (juce::Colour (0xff5fd4c4));
     btFont.onClick = [this] { obreFont(); };
     addAndMakeVisible (btFont);
+    btAfinador.setTooltip ("Afinador (T): afina la guitarra o el baix per l'entrada de la pista triada"_ca);   // 1.113
+    btAfinador.setLlum (juce::Colour (0xff59d68a));
+    btAfinador.onClick = [this] { commutaAfinador(); };
+    addAndMakeVisible (btAfinador);
     btBarraMescles.setTooltip ("Taula de mescles (F9): en una finestra a part"_ca);
     btBarraMescles.setLlum (vintage::ledTaronja);
     btBarraMescles.onClick = [this] { commutaMescles(); };
@@ -507,10 +512,10 @@ PantallaEstudi::PantallaEstudi (const juce::File& f, const Projecte& p, juce::Pr
     {
         const int c = k.getKeyCode();
         // 1.16: F1–F4 (amb Maj o sense), F8 i F9 també des de les finestres a part (taula de mescles, plugins…)
-        const bool tecFun = (c >= juce::KeyPress::F1Key && c <= juce::KeyPress::F4Key) || c == juce::KeyPress::F7Key || c == juce::KeyPress::F8Key || c == juce::KeyPress::F9Key;
+        const bool tecFun = (c >= juce::KeyPress::F1Key && c <= juce::KeyPress::F4Key) || c == juce::KeyPress::F6Key || c == juce::KeyPress::F7Key || c == juce::KeyPress::F8Key || c == juce::KeyPress::F9Key;
         if (tecFun && ! k.getModifiers().isCommandDown() && ! k.getModifiers().isAltDown()) return keyPressed (k);
         if (k.getModifiers().isAnyModifierKeyDown()) return false;
-        const bool transport = c == juce::KeyPress::spaceKey || c == 'L' || c == 'l' || esNumpad0 (k)
+        const bool transport = c == juce::KeyPress::spaceKey || c == 'L' || c == 'l' || c == 'T' || c == 't' || esNumpad0 (k)
                             || c == juce::KeyPress::homeKey || c == juce::KeyPress::returnKey;
         return transport && keyPressed (k);
     };
@@ -1171,6 +1176,8 @@ void PantallaEstudi::resized()
     btRefes.setBounds (b.removeFromLeft (40));
     b.removeFromLeft (16);
     btFont.setBounds (b.removeFromLeft (40));   // 0.97
+    b.removeFromLeft (3);
+    btAfinador.setBounds (b.removeFromLeft (40));   // 1.113
     b.removeFromLeft (16);
     btBarraEstructura.setBounds (b.removeFromRight (40));   // 1.21
     b.removeFromRight (3);
@@ -3207,6 +3214,8 @@ bool PantallaEstudi::keyPressed (const juce::KeyPress& k)
     auto lletra = [codi] (char c) { return codi == c || codi == c + 32; };
     if (codi == juce::KeyPress::deleteKey || codi == juce::KeyPress::backspaceKey) { treu(); return true; }
     if (codi == juce::KeyPress::F8Key) { obreFont(); return true; }   // 0.97 (1.16: F8; abans F9)
+    if (codi == juce::KeyPress::F6Key) { if (onModeAssaig) onModeAssaig(); return true; }   // 1.113: Mode assaig
+    if (cap && lletra ('T')) { commutaAfinador(); return true; }   // 1.113: afinador
     if (codi == juce::KeyPress::F9Key) { commutaMescles(); return true; }
     if (codi == juce::KeyPress::F7Key) { commutaMixAssistant(); return true; }   // 1.23: Mix Assistant   // 1.16: taula de mescles en una finestra a part
     // 1.16: marcadors. Maj+F1…F4 desa on és el capçal; F1…F4 hi porta el capçal.
@@ -3944,6 +3953,7 @@ void PantallaEstudi::tancaTot()
     esquerra.opcions.tancaFinestresSinte();
     finestraKits.reset();
     if (finestraFont != nullptr) { finestraFont.reset(); btFont.setToggleState (false, juce::dontSendNotification); }   // 0.97
+    if (finestraAfinador != nullptr) { finestraAfinador.reset(); btAfinador.setToggleState (false, juce::dontSendNotification); }   // 1.113
     if (estat.sampler.obert) tancaSampler();
     if (estat.veu.obert) tancaVeu();
     if (estat.pianoRoll) mostraPianoRoll (false);
@@ -4663,6 +4673,29 @@ void PantallaEstudi::obreFont()
         [jo] { if (jo != nullptr && jo->estat.transport != 0) jo->atura(); },
         [jo] { if (jo != nullptr) { jo->finestraFont.reset(); jo->btFont.setToggleState (false, juce::dontSendNotification); } });
     btFont.setToggleState (true, juce::dontSendNotification);
+}
+
+// 1.113: l'afinador (botó i tecla T): s'obre i es tanca
+void PantallaEstudi::commutaAfinador()
+{
+    if (finestraAfinador != nullptr)
+    {
+        finestraAfinador.reset();
+        btAfinador.setToggleState (false, juce::dontSendNotification);
+        return;
+    }
+    juce::Component::SafePointer<PantallaEstudi> jo (this);
+    finestraAfinador = creaFinestraAfinador (servei,
+        [jo]() -> int
+        {
+            if (jo == nullptr) return -1;
+            const int i = jo->estat.pistaTriada;
+            if (i < 0 || i >= (int) jo->estat.projecte.pistes.size()) return -1;
+            return jo->estat.projecte.pistes[(size_t) i].entrada;
+        },
+        [jo] { return jo != nullptr ? jo->estat.nomsEntrades : juce::StringArray(); },
+        [jo] { if (jo != nullptr) { jo->finestraAfinador.reset(); jo->btAfinador.setToggleState (false, juce::dontSendNotification); } });
+    btAfinador.setToggleState (true, juce::dontSendNotification);
 }
 
 void PantallaEstudi::editaTempoEnLinia()

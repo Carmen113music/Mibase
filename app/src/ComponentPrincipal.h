@@ -4,6 +4,7 @@
 #include "Capcalera.h"
 #include "Descarregues.h"
 #include "FinestraExtractor.h"
+#include "FinestraAssaig.h"
 #include "FinestraSongCreator.h"
 #include "Historial.h"
 #include "PantallaDiagnostic.h"
@@ -148,6 +149,7 @@ public:
     void acabaObrir (const juce::File& f, const mibase::Projecte& p, std::shared_ptr<FeinaObrir> feina)
     {
         estudi = std::make_unique<PantallaEstudi> (f, p, servei.getAjustos(), historial, servei, &feina->pre);
+        estudi->onModeAssaig = [this] { obreAssaig(); };   // 1.113
         estudi->destiExternDeClips = [this] (juce::Point<int> q)   // 1.110.1: els clips es poden deixar al Drumkit Extractor
         {
             return extractor != nullptr && extractor->isShowing() && extractor->getScreenBounds().contains (q);
@@ -243,11 +245,23 @@ private:
         m.addSeparator();
         m.addItem (3, "Font d'inspiració...   (F8)"_ca, estudi != nullptr);
         m.addItem (4, "Drumkit Extractor..."_ca);   // 1.109
+        m.addItem (5, "Mode assaig...   (F6)"_ca);   // 1.113
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&on), [this] (int r)
         {
             if (r == 1 || r == 2) obreSongCreator (r == 1 ? FinestraSongCreator::Pestanya::Crear : FinestraSongCreator::Pestanya::Lector);
             else if (r == 3 && estudi) { mostra (Capcalera::Pantalla::Estudi); estudi->obreFontDesDeMenu(); }
             else if (r == 4) obreExtractor();
+            else if (r == 5) obreAssaig();
+        });
+    }
+
+    // 1.113: el Mode assaig (una finestra de tot el programa; F6 la porta al davant)
+    void obreAssaig()
+    {
+        if (assaig != nullptr) { assaig->toFront (true); return; }
+        assaig = creaFinestraAssaig (servei, [sp = juce::Component::SafePointer<ComponentPrincipal> (this)]
+        {
+            if (sp != nullptr) sp->assaig = nullptr;
         });
     }
 
@@ -352,6 +366,7 @@ private:
     std::unique_ptr<PantallaDiagnostic> diagnostic;
     std::unique_ptr<FinestraSongCreator> songCreator;   // 1.33
     std::unique_ptr<FinestraExtractor> extractor;       // 1.109
+    std::unique_ptr<juce::DocumentWindow> assaig;       // 1.113: Mode assaig
     std::unique_ptr<FinestraDescarregues> descarregues;   // 1.53
     juce::TooltipWindow tooltips { this, 600 };
     Capcalera::Pantalla actual = Capcalera::Pantalla::Inici;
