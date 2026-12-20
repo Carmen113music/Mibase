@@ -35,6 +35,9 @@ target_sources(Mibase PRIVATE
     src/FinestraFont.cpp
     src/FinestraSongCreator.cpp
     src/FinestraExtractor.cpp
+    src/FinestraVisible.cpp
+    src/FinestraAfinador.cpp
+    src/FinestraAssaig.cpp
     src/FinestraLead.cpp
     src/FinestraAtmos.cpp
     src/FinestraNeo.cpp

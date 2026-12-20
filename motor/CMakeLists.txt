@@ -81,6 +81,8 @@ add_library(mibase_motor STATIC
     src/BumpPresets.cpp
     src/OneKnobs.cpp
     src/OneKnobsPresets.cpp
+    src/Afinador.cpp
+    src/Assaig.cpp
     src/Limitador.cpp
     src/LimitadorPresets.cpp
     src/Doubler.cpp

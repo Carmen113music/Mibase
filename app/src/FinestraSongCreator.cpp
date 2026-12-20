@@ -176,6 +176,7 @@ namespace
         bool separada = false;
         bool graellaDeBateria = false;   // 1.54: els compassos surten de la bateria
         bool bateriaDeSeparada = false;  // 1.105: els cops de la bateria són de la bateria separada (no de la cançó sencera)
+        bool bateria44 = false;          // 1.114: i a 44,1 kHz (amb els aguts)
         bool refet = false;              // 1.105: refet amb les dades desades (moure l'u...), no analitzat de nou
         std::vector<std::string> etiquetesAmbient;   // 1.63: escoltant la cançó (en català)
         std::shared_ptr<mibase::lector::DadesCanco> dades;   // 1.66: el que s'ha sentit (per moure l'u sense tornar a analitzar)
@@ -481,7 +482,9 @@ namespace
             for (size_t im = 0; im < models.size() && codi != 0; ++im)
             {
                 if (im > 0) dir.getChildFile ("drums.f32").deleteFile();
-                codi = executaSeparador (models[im], entrada, dir, fils, res);
+                // 1.114: amb la bateria separada (i tota la cançó), també la bateria a 44,1 kHz per a la xarxa
+                const bool bat44 = bateriaSeparada && trossos.size() == 1 && trossos[0].compasIni == 0;
+                codi = executaSeparador (models[im], entrada, dir, fils, res, bat44);
                 if (threadShouldExit()) return;
                 if (codi != 0 && im + 1 < models.size())
                     res.avisSeparacio = "La targeta gràfica no ha anat (codi " + juce::String ((int) codi) + "): s'ha fet amb el processador";
@@ -495,11 +498,12 @@ namespace
         }
 
         // Engega MibaseSeparador amb un model i n'espera el final (llegint-ne el progrés, el dispositiu i els segons).
-        juce::int64 executaSeparador (const juce::File& model, const juce::File& entrada, const juce::File& dir, int fils, Resultat& res)
+        juce::int64 executaSeparador (const juce::File& model, const juce::File& entrada, const juce::File& dir, int fils, Resultat& res, bool bat44 = false)
         {
             const bool gpu = model.hasFileExtension ("onnx");
-            const juce::StringArray args { fitxerSeparador (gpu).getFullPathName(), model.getFullPathName(),
+            juce::StringArray args { fitxerSeparador (gpu).getFullPathName(), model.getFullPathName(),
                                            entrada.getFullPathName(), dir.getFullPathName(), juce::String (fils) };
+            if (bat44) args.add ("bateria44");
             auto p = std::make_unique<juce::ChildProcess>();
             if (! p->start (args, juce::ChildProcess::wantStdOut))
             {
@@ -565,7 +569,27 @@ namespace
                 if (bateriaSeparada && trossos.size() == 1 && trossos[0].compasIni == 0 && res.dades != nullptr)
                     if (const auto& x = xarxa(); x.llesta())
                     {
-                        const auto act2 = x.activacions (bat.data(), bat.size(), fsS, [this] (float) { return ! threadShouldExit(); });
+                        // 1.114: si hi és, la bateria a 44,1 kHz (amb els aguts del charles, el ride i els plats); si no, la de 22 kHz
+                        std::vector<float> bat44;
+                        {
+                            juce::MemoryBlock mb;
+                            if (dir.getChildFile ("drums44.f32").loadFileAsData (mb) && ! rangs.empty())
+                            {
+                                const auto* x44 = (const float*) mb.getData();
+                                const size_t n44 = mb.getSize() / sizeof (float);
+                                bat44.assign ((size_t) (durada * 44100.0) + 1, 0.0f);
+                                for (auto& r : rangs)
+                                {
+                                    const size_t d0 = (size_t) (r.ini * 44100.0), o0 = r.a44;
+                                    const size_t q = (size_t) ((r.fi - r.ini) * 44100.0);
+                                    for (size_t i = 0; i < q && o0 + i < n44 && d0 + i < bat44.size(); ++i) bat44[d0 + i] = x44[o0 + i];
+                                }
+                            }
+                        }
+                        res.bateria44 = ! bat44.empty();
+                        if (res.bateria44) res.dispositiu += " \xc2\xb7 bateria a 44,1 kHz";
+                        const auto act2 = bat44.empty() ? x.activacions (bat.data(), bat.size(), fsS, [this] (float) { return ! threadShouldExit(); })
+                                                        : x.activacions (bat44.data(), bat44.size(), 44100.0, [this] (float) { return ! threadShouldExit(); });
                         if (! act2.empty() && ! threadShouldExit())
                         {
                             res.dades->cops = mibase::lector::copsXarxa (act2);

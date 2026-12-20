@@ -47,6 +47,7 @@ class PantallaEstudi : public juce::Component,
 public:
     /** 1.33: la Font d'inspiració des del menú Song Creator (si ja és oberta, només es porta al davant). */
     void obreFontDesDeMenu() { if (finestraFont != nullptr) finestraFont->toFront (true); else obreFont(); }
+    std::function<void()> onModeAssaig;   // 1.113: F6 (la finestra és de tot el programa)
     /** 1.79: «Passa a pistes» del Creador: les pistes noves al projecte, des del capçal (o des del principi i amb el
         tempo de la proposta, si el projecte és buit). Es desfà amb Ctrl+Z. Retorna què s'ha fet. */
     juce::String passaDelCreador (const mibase::creador::Proposta& r);
@@ -266,6 +267,9 @@ private:
     Boto btBarraEstructura { {}, dibuix::Icona::Notes, Boto::Estil::Tecla };
     Boto btBarraMix { {}, dibuix::Icona::Assistent, Boto::Estil::Tecla };   // 1.23: Mix Assistant (F7)
     std::unique_ptr<juce::DocumentWindow> finestraFont;
+    std::unique_ptr<juce::DocumentWindow> finestraAfinador;   // 1.113
+    Boto btAfinador { {}, dibuix::Icona::Diapaso, Boto::Estil::Tecla };   // 1.113
+    void commutaAfinador();
     void obreFont();
     juce::Rectangle<int> zonaBarra, zonaEines, zonaInfo;
 
