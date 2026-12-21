@@ -1226,7 +1226,9 @@ namespace mibase::edicio
         if (enrere.empty())
             return false;
         endavant.push_back (p);
+        auto creador = std::move (p.songCreator);   // 1.117: el Song Creator no es desfà amb l'estudi
         p = enrere.back();
+        p.songCreator = std::move (creador);
         enrere.pop_back();
         return true;
     }
@@ -1236,7 +1238,9 @@ namespace mibase::edicio
         if (endavant.empty())
             return false;
         enrere.push_back (p);
+        auto creador = std::move (p.songCreator);
         p = endavant.back();
+        p.songCreator = std::move (creador);
         endavant.pop_back();
         return true;
     }

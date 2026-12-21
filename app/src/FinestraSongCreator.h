@@ -25,6 +25,10 @@ public:
     ~FinestraSongCreator() override;
 
     void mostraPestanya (Pestanya p);
+    /** 1.117: la sessió del Creador (frase, petició i proposta), per desar-la amb el projecte. */
+    std::string sessio() const;
+    void posaSessio (const std::string& text);
+    void posaOnSessio (std::function<void (const std::string&)> f);
     void closeButtonPressed() override;
     bool keyPressed (const juce::KeyPress& k) override;
 

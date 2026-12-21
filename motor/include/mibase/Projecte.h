@@ -478,6 +478,7 @@ namespace mibase
         int comptador = 0;       // per fer identificadors únics
         std::vector<VersioMescla> versionsMescla;   // 1.25: Mix Assistant
         std::string estilMescla;                    // 1.30: l'estil amb què el Mix Assistant jutja la mescla (buit = Indie)
+        std::string songCreator;                    // 1.117: la sessió del Song Creator (JSON; buit = cap)
         /** 1.26: historial del Mix Assistant (què s'ha preparat, aplicat o tret; versions). Només per consultar: el Desfés no el toca. */
         struct EntradaMix { std::string quan, pista, text; };
         std::vector<EntradaMix> historialMix;

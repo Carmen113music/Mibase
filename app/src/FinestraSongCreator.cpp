@@ -2145,6 +2145,10 @@ public:
     // 1.49: per fer sonar l'«Escolta» (el servei d'àudio; nullptr atura)
     std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta;
     void posaPassaAPistes (std::function<juce::String (const mibase::creador::Proposta&)> f) { crear.onPassaAPistes = std::move (f); }   // 1.79
+    std::string sessio() const { return crear.sessio(); }   // 1.117
+    void posaSessio (const std::string& t) { crear.posaSessio (t); }
+    void posaOnSessio (std::function<void (const std::string&)> f) { crear.onSessio = std::move (f); }
+    void enviaSessio() { crear.enviaSessio(); }
 
     Contingut()
     {
@@ -4572,8 +4576,13 @@ void FinestraSongCreator::mostraPestanya (Pestanya p)
     toFront (true);
 }
 
+std::string FinestraSongCreator::sessio() const { return contingut != nullptr ? contingut->sessio() : std::string(); }
+void FinestraSongCreator::posaSessio (const std::string& t) { if (contingut != nullptr) contingut->posaSessio (t); }
+void FinestraSongCreator::posaOnSessio (std::function<void (const std::string&)> f) { if (contingut != nullptr) contingut->posaOnSessio (std::move (f)); }
+
 void FinestraSongCreator::closeButtonPressed()
 {
+    if (contingut != nullptr) contingut->enviaSessio();   // 1.117: el que s'ha fet l'últim segon també es desa
     juce::MessageManager::callAsync ([t = tancar] { if (t) t(); });
 }
 
