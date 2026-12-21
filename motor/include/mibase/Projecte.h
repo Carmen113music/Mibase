@@ -157,6 +157,19 @@ namespace mibase
         std::vector<AcordClip> acordsFixos;   // 0.48: acords fixats a mà en un clip que segueix la pista d'Acords (manen sobre els de la pista)
         std::vector<VeuCompas> veus;    // 0.61: inversions / posicions CAGED per compàs
         bool acordsPropis = false;      // 0.46: aquest clip no segueix la pista d'Acords encara que la pista sí (fa servir «acords»)
+        /** 1.117: notes escrites que segueixen els acords (les del Creador, o les d'una pista amb «segueix els acords»):
+            les notes tal com es van escriure i els acords que sonaven aleshores. Quan canvia un acord, cada nota es mou a
+            la nota equivalent de l'acord nou (l'arrel a l'arrel, la tercera a la tercera...). Un retoc a mà passa a ser
+            el nou original. «empremta»: de les notes que es van posar l'últim cop (si no coincideix, s'han retocat). */
+        struct NotesQueSegueixen
+        {
+            bool actiu = false;
+            std::vector<Nota> original;
+            std::vector<AcordClip> acords;
+            std::uint64_t empremta = 0;
+            bool operator== (const NotesQueSegueixen&) const = default;
+        };
+        NotesQueSegueixen segueix;
 
         /** 0.86: Elastic Audio. Buit = l'àudio original (el temps del clip és el del fitxer). Si n'hi ha, «inici» i «fi»
             són temps del clip (ja estirat) i el primer punt és sempre el començament del fitxer (font 0, desti 0). */

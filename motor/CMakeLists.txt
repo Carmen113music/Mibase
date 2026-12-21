@@ -44,6 +44,7 @@ add_library(mibase_motor STATIC
     src/Midi.cpp
     src/Harmonia.cpp
     src/Guitarra.cpp
+    src/SegueixAcords.cpp
     src/Piano.cpp
     src/PresetsPads.cpp
     src/Bateria.cpp
