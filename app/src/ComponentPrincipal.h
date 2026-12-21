@@ -157,6 +157,15 @@ public:
         cortina = nullptr;
         obrint = nullptr;
         estudi->onObre = [this] (const juce::File& altre) { obre (altre); };
+        // 1.117: el Song Creator obert agafa el que hi havia fet en aquest projecte. Si el projecte no en té i el
+        // Creador no era de cap projecte (s'hi ha treballat sense cap projecte obert), el projecte nou se'l queda.
+        if (songCreator != nullptr)
+        {
+            const auto s = estudi->sessioCreador();
+            if (! s.empty() || creadorDeProjecte) songCreator->posaSessio (s);
+            else estudi->posaSessioCreador (songCreator->sessio());
+            creadorDeProjecte = true;
+        }
         addChildComponent (*estudi);
         capcalera.setProjecte (estudi->getNom());
         mostra (Capcalera::Pantalla::Estudi);
@@ -165,6 +174,7 @@ public:
     void tancaEstudi()
     {
         if (estudi == nullptr) return;
+        if (songCreator != nullptr) estudi->posaSessioCreador (songCreator->sessio());   // 1.117: l'últim segon també
         estudi->desaAra();
         estudi = nullptr;
         capcalera.setProjecte ({});
@@ -292,6 +302,10 @@ private:
             mostra (Capcalera::Pantalla::Estudi);
             return estudi->passaDelCreador (r);
         });
+        // 1.117: el Creador recorda el que hi has fet, dins el projecte obert
+        creadorDeProjecte = estudi != nullptr;
+        if (estudi != nullptr) songCreator->posaSessio (estudi->sessioCreador());
+        songCreator->posaOnSessio ([this] (const std::string& s) { if (estudi != nullptr) estudi->posaSessioCreador (s); });
     }
 
     void menuFitxer (juce::Component& on)
@@ -365,6 +379,7 @@ private:
     std::unique_ptr<PantallaEstudi> estudi;
     std::unique_ptr<PantallaDiagnostic> diagnostic;
     std::unique_ptr<FinestraSongCreator> songCreator;   // 1.33
+    bool creadorDeProjecte = false;   // 1.117: el que hi ha al Song Creator és d'un projecte (no s'ha de passar a un altre)
     std::unique_ptr<FinestraExtractor> extractor;       // 1.109
     std::unique_ptr<juce::DocumentWindow> assaig;       // 1.113: Mode assaig
     std::unique_ptr<FinestraDescarregues> descarregues;   // 1.53

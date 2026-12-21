@@ -343,6 +343,7 @@ namespace mibase::disc
                 if (j["marcadors"][k].is_number()) p.marcadors[k] = j["marcadors"][k].get<double>();
         p.insertsMaster = insertsDeJson (j, "insertsMaster");
         p.estilMescla = j.value ("estilMescla", std::string());   // 1.30
+        p.songCreator = j.contains ("songCreator") && j["songCreator"].is_object() ? j["songCreator"].dump() : std::string();   // 1.117
         if (j.contains ("historialMix") && j["historialMix"].is_array())   // 1.26
             for (const auto& e : j["historialMix"])
                 if (e.is_object()) p.historialMix.push_back ({ e.value ("quan", std::string()), e.value ("pista", std::string()), e.value ("text", std::string()) });
@@ -622,6 +623,20 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                             for (auto& a : k["acordsFixos"])
                                 if (a.is_object() && a.value ("dur", 0LL) > 0)
                                     c.acordsFixos.push_back ({ a.value ("ini", 0LL), a.value ("dur", 0LL), a.value ("acord", std::string()) });
+                        if (k.contains ("segueix") && k["segueix"].is_object())   // 1.117
+                        {
+                            const auto& sg = k["segueix"];
+                            c.segueix.actiu = true;
+                            c.segueix.empremta = sg.value ("empremta", (std::uint64_t) 0);
+                            if (sg.contains ("original") && sg["original"].is_array())
+                                for (auto& n : sg["original"])
+                                    if (n.is_array() && n.size() >= 5 && n[0].is_number() && n[1].is_number() && n[2].is_number() && n[3].is_number() && n[4].is_number())
+                                        c.segueix.original.push_back ({ n[0].get<long long>(), std::max (1LL, n[1].get<long long>()), std::clamp (n[2].get<int>(), 0, 127),
+                                                                        std::clamp (n[3].get<int>(), 1, 127), std::clamp (n[4].get<int>(), 0, 15) });
+                            if (sg.contains ("acords") && sg["acords"].is_array())
+                                for (auto& a : sg["acords"])
+                                    if (a.is_object()) c.segueix.acords.push_back ({ a.value ("ini", 0LL), a.value ("dur", 0LL), a.value ("acord", std::string()) });
+                        }
                         if (k.contains ("acordsClip") && k["acordsClip"].is_array())   // 0.41
                             for (auto& b : k["acordsClip"])
                                 if (b.is_object() && b.value ("dur", 0LL) > 0 && ! b.value ("acord", std::string()).empty())
@@ -809,6 +824,8 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
         if (p.fiCanco >= 0.0) j["fiCanco"] = p.fiCanco;
         if (! p.insertsMaster.empty()) j["insertsMaster"] = insertsAJson (p.insertsMaster);
         if (! p.estilMescla.empty()) j["estilMescla"] = p.estilMescla;   // 1.30
+        if (! p.songCreator.empty())   // 1.117: dins del projecte, com un objecte (no com a text)
+            try { j["songCreator"] = json::parse (p.songCreator); } catch (...) {}
         if (! p.historialMix.empty())   // 1.26
         {
             json h = json::array();
@@ -941,6 +958,13 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                     json af = json::array();
                     for (auto& a : c.acordsFixos) af.push_back ({ { "ini", a.ini }, { "dur", a.dur }, { "acord", a.acord } });
                     k["acordsFixos"] = af;
+                }
+                if (c.segueix.actiu)   // 1.117
+                {
+                    json o = json::array(), al = json::array();
+                    for (auto& n : c.segueix.original) o.push_back (json::array ({ n.ini, n.dur, n.to, n.vel, n.canal }));
+                    for (auto& x : c.segueix.acords) al.push_back ({ { "ini", x.ini }, { "dur", x.dur }, { "acord", x.acord } });
+                    k["segueix"] = { { "empremta", c.segueix.empremta }, { "original", o }, { "acords", al } };
                 }
                 if (! c.acords.empty())   // 0.41
                 {

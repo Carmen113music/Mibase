@@ -354,6 +354,11 @@ namespace mibase::creador
     struct ResultatPistes { int pistes = 0, acords = 0, parts = 0, compassos = 0; };
     ResultatPistes passaAPistes (Projecte& p, const Proposta& r, double compas0, const std::vector<Pista>& plantilles, bool posaTempo);
 
+    /** 1.117: la sessió del Song Creator (la frase, la petició i la proposta), en text JSON, per desar-la amb el
+        projecte. sessioDeText torna false si el text no s'entén (i no toca res). */
+    std::string sessioAText (const std::string& frase, const Peticio& p, const Proposta& r);
+    bool sessioDeText (const std::string& text, std::string& frase, Peticio& p, Proposta& r);
+
     /** 1.57: la proposta sonant (bateria, baix i acords), estèreo a «fs». «part» = -1: tota la cançó; si no, només aquesta.
         1.77: amb «crea», els instruments que tenen so triat sonen amb el seu instrument de debò. */
     std::shared_ptr<bateria::Mostra> sonaProposta (const Proposta& r, int part, double fs, const CreaInstrument& crea = {});

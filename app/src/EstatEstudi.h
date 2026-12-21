@@ -8,6 +8,7 @@
 #include <memory>
 #include <array>
 #include <mibase/Guitarra.h>
+#include <mibase/SegueixAcords.h>
 #include <mibase/Edicio.h>
 #include <mibase/MotorEstudi.h>
 

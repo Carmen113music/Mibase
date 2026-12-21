@@ -17,6 +17,7 @@ add_library(mibase_motor STATIC
     src/CreadorGuitarra.cpp
     src/CreadorMusics.cpp
     src/CreadorPistes.cpp
+    src/CreadorDisc.cpp
     src/CreadorArranjament.cpp
     src/Arranjament.cpp
     src/Musics.cpp
@@ -43,6 +44,7 @@ add_library(mibase_motor STATIC
     src/Midi.cpp
     src/Harmonia.cpp
     src/Guitarra.cpp
+    src/SegueixAcords.cpp
     src/Piano.cpp
     src/PresetsPads.cpp
     src/Bateria.cpp

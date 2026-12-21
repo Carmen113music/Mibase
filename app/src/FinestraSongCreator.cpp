@@ -1682,7 +1682,7 @@ private:
     juce::Rectangle<int> zXips[3];
     juce::Rectangle<int> zonaFranja() const { return zEstructura.withTrimmedTop (20).withHeight (62); }
     // 1.97: el mapa de qui toca a cada compàs, just sota l'estructura
-    static constexpr int altMapa = 70;
+    static constexpr int altMapa = 84;   // 1.116: +14 (la llegenda de «Fa» va en una línia a part)
     juce::Rectangle<int> zonaMapa() const { return zEstructura.withTrimmedTop (88).withHeight (altMapa - 4); }
     juce::Rectangle<int> zonaProgressions() const { return zEstructura.withTrimmedTop (92 + altMapa); }
 
@@ -1729,23 +1729,28 @@ private:
         if (separats < (int) f.presencia.size()) titol += " \xc2\xb7 RATLLAT: NO SEPARAT (MAPA SENCER APAGAT)"_ca;
         if (senseGP) titol += " \xc2\xb7 GUITARRES I TECLATS VAN A «RESTA»"_ca;
         g.drawText (titol, zm.withHeight (14), juce::Justification::centredLeft, true);
-        if (ambPaper)   // la llegenda de la fila «Fa», a la dreta del títol
+        if (ambPaper)   // la llegenda de la fila «Fa» (1.116: en una línia a part, sota el títol; abans s'hi superposava)
         {
-            g.setFont (dibuix::lletra (9.0f, true));
-            int x = zm.getRight();
-            for (int i = (int) std::size (papers) - 1; i >= 0; --i)
+            g.setFont (dibuix::lletra (9.5f, true));
+            int x = zm.getX();
+            const int y = zm.getY() + 15;
+            g.setColour (tema::suau);
+            g.drawText ("FA:", x, y, 24, 13, juce::Justification::centredLeft, false);
+            x += 24;
+            for (int i = 0; i < (int) std::size (papers); ++i)
             {
                 const auto nom = juce::String::fromUTF8 (lc::nomPaper (papers[i].lletra)).toUpperCase();
-                const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), nom)) + 14;
-                x -= w;
+                const int w = (int) std::ceil (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), nom)) + 22;
+                if (x + w > zm.getRight()) break;
                 g.setColour (papers[i].color());
-                g.fillRect (x, zm.getY() + 4, 7, 7);
+                g.fillRect (x, y + 3, 8, 8);
                 g.setColour (tema::suau);
-                g.drawText (nom, x + 9, zm.getY(), w - 9, 14, juce::Justification::centredLeft, false);
+                g.drawText (nom, x + 11, y, w - 11, 13, juce::Justification::centredLeft, false);
+                x += w;
             }
         }
         if (files.empty()) return;
-        auto zf = zm.withTrimmedTop (16);
+        auto zf = zm.withTrimmedTop (ambPaper ? 30 : 16);
         const float alt = juce::jmin (9.0f, (float) zf.getHeight() / (float) files.size());
         const int n = (int) f.presencia.size();
         for (size_t i = 0; i < files.size(); ++i)
@@ -2140,6 +2145,10 @@ public:
     // 1.49: per fer sonar l'«Escolta» (el servei d'àudio; nullptr atura)
     std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta;
     void posaPassaAPistes (std::function<juce::String (const mibase::creador::Proposta&)> f) { crear.onPassaAPistes = std::move (f); }   // 1.79
+    std::string sessio() const { return crear.sessio(); }   // 1.117
+    void posaSessio (const std::string& t) { crear.posaSessio (t); }
+    void posaOnSessio (std::function<void (const std::string&)> f) { crear.onSessio = std::move (f); }
+    void enviaSessio() { crear.enviaSessio(); }
 
     Contingut()
     {
@@ -4567,8 +4576,13 @@ void FinestraSongCreator::mostraPestanya (Pestanya p)
     toFront (true);
 }
 
+std::string FinestraSongCreator::sessio() const { return contingut != nullptr ? contingut->sessio() : std::string(); }
+void FinestraSongCreator::posaSessio (const std::string& t) { if (contingut != nullptr) contingut->posaSessio (t); }
+void FinestraSongCreator::posaOnSessio (std::function<void (const std::string&)> f) { if (contingut != nullptr) contingut->posaOnSessio (std::move (f)); }
+
 void FinestraSongCreator::closeButtonPressed()
 {
+    if (contingut != nullptr) contingut->enviaSessio();   // 1.117: el que s'ha fet l'últim segon també es desa
     juce::MessageManager::callAsync ([t = tancar] { if (t) t(); });
 }
 

@@ -68,6 +68,14 @@ public:
 
     /** Desa ara mateix. */
     void desaAra();
+    /** 1.117: la sessió del Song Creator d'aquest projecte (es desa dins el projecte). */
+    std::string sessioCreador() const { return estat.projecte.songCreator; }
+    void posaSessioCreador (const std::string& s)
+    {
+        if (s == estat.projecte.songCreator) return;
+        estat.projecte.songCreator = s;
+        if (estat.onCanviat) estat.onCanviat ({});   // es desa sol (no és un pas del Desfés)
+    }
 
     // Accions del menú Fitxer i del transport.
     void novaVersio();

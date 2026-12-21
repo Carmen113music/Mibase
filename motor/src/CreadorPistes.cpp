@@ -5,6 +5,7 @@
 #include "mibase/Guitarra.h"
 #include "mibase/Edicio.h"
 #include "mibase/Midi.h"
+#include "mibase/SegueixAcords.h"
 
 #include <algorithm>
 
@@ -29,6 +30,7 @@ namespace mibase::creador
         const long long factor = ticksPerNegra / musics::ticksTemps;
         const auto notes = notesPerPaper (r, -1);
         std::vector<std::string> pistesGuitarra;   // 1.92: les seves notes s'escriuen quan ja hi ha la pista d'Acords
+        std::vector<std::string> pistesQueSegueixen;   // 1.117: baix, acords, pads, veu: les notes segueixen la pista d'Acords
         for (int paper = 0; paper < (int) notes.size(); ++paper)   // 1.81: tants músics com hi hagi
         {
             const auto& nn = notes[(size_t) paper];
@@ -89,6 +91,7 @@ namespace mibase::creador
             }
             std::sort (c.notes.begin(), c.notes.end(), [] (const Nota& a, const Nota& b) { return a.ini < b.ini; });
             t.clips.push_back (c);
+            if (paper != PaperBateria) { t.segueixAcords = true; pistesQueSegueixen.push_back (t.id); }
             ++res.pistes;
         }
         // la pista d'Acords: un acord per compàs (els iguals seguits, junts) i les parts a la regla
@@ -117,6 +120,11 @@ namespace mibase::creador
                     for (auto& cl : t.clips)
                         for (int q = 0; q < (int) cl.blocs.size(); ++q)
                             guitarra::escriuBloc (cl, q, guitarra::acordsDe (p, t, cl), p.tempo);
+        // 1.117: les altres comencen a seguir els acords que hi ha ara (si en canvies un, les notes s'hi mouen)
+        for (auto& id : pistesQueSegueixen)
+            for (auto& t : p.pistes)
+                if (t.id == id)
+                    for (auto& cl : t.clips) segueix::activa (p, t, cl);
         return res;
     }
 }

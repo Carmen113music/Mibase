@@ -20,6 +20,8 @@ public:
     std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> onEscolta;
     // 1.79: «Passa a pistes» (ho fa l'estudi, si hi ha un projecte obert); retorna el que s'ha fet
     std::function<juce::String (const mibase::creador::Proposta&)> onPassaAPistes;
+    // 1.117: la sessió (frase, petició i proposta) ha canviat: l'estudi la desa amb el projecte
+    std::function<void (const std::string&)> onSessio;
     ~PanellCrear() override { atura(); }
 
     explicit PanellCrear (Biblioteca& b) : bib (b), atzar (std::random_device {}())
@@ -103,9 +105,36 @@ public:
         addAndMakeVisible (tempo);
         actualitzaCadenats();
         carregaMusics();   // 1.75
+        vigilaSessio.startTimer (1500);   // 1.117
     }
 
     void actualitza() { refesEtiquetes(); refesFiles(); repaint(); }
+
+    // 1.117: la sessió, per desar-la amb el projecte (buit = no hi ha res fet)
+    std::string sessio() const
+    {
+        if (proposta.parts.empty() && frase.isEmpty() && peticio.etiquetes.empty() && peticio.estils.empty()) return {};
+        return mibase::creador::sessioAText (frase.getText().toStdString(), peticio, proposta);
+    }
+    /** Posa la sessió d'un projecte (buit = el Creador queda en blanc). */
+    void posaSessio (const std::string& text)
+    {
+        atura();
+        std::string f;
+        mibase::creador::Peticio p;
+        mibase::creador::Proposta r;
+        if (text.empty() || ! mibase::creador::sessioDeText (text, f, p, r)) { f.clear(); p = {}; r = {}; }
+        frase.setText (juce::String::fromUTF8 (f.c_str()), juce::dontSendNotification);
+        peticio = std::move (p);
+        proposta = std::move (r);
+        tempo.setValue (peticio.tempo, juce::dontSendNotification);
+        ultimaSessio = sessio();
+        refesEtiquetes();
+        actualitzaBotoEstil();
+        actualitzaCadenats();
+        refesFiles();
+        repaint();
+    }
 
     void paint (juce::Graphics& g) override
     {
@@ -1618,6 +1647,19 @@ private:
     mibase::creador::Peticio peticio;
     mibase::creador::Proposta proposta;
     juce::TextEditor frase;
+    // 1.117: cada segon i mig mira si la sessió ha canviat i, si és així, l'envia a l'estudi
+    std::string ultimaSessio;
+    juce::TimedCallback vigilaSessio { [this] { if (! isMouseButtonDownAnywhere()) enviaSessio(); } };
+public:
+    void enviaSessio()
+    {
+        if (! onSessio) return;
+        auto s = sessio();
+        if (s == ultimaSessio) return;
+        ultimaSessio = std::move (s);
+        onSessio (ultimaSessio);
+    }
+private:
     juce::Slider tempo;
     std::vector<FilaEtiqueta> files;
     std::vector<FilaAcords> filesAcords;

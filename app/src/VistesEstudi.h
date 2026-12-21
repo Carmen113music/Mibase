@@ -332,8 +332,8 @@ public:
                 const auto& t = estat.projecte.pistes[(size_t) k];
                 botons[i]->setButtonText (juce::String (k + 1) + "  " + juce::String::fromUTF8 (t.nom.c_str()));
                 botons[i]->setToggleState (t.segueixAcords, juce::dontSendNotification);
-                botons[i]->setTooltip (t.segueixAcords ? "Segueix la pista d'Acords. Clica per deixar-la anar sola."_ca
-                                                       : "No segueix la pista d'Acords. Clica perquè la segueixi."_ca);
+                botons[i]->setTooltip (t.segueixAcords ? "Segueix la pista d'Acords: si canvies un acord, les notes i els patrons s'hi mouen. Clica per deixar-la anar sola."_ca
+                                                       : "No segueix la pista d'Acords. Clica perquè la segueixi (les notes i els patrons es mouran amb els acords)."_ca);
             }
         repaint();
     }
