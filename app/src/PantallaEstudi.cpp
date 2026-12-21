@@ -327,7 +327,7 @@ PantallaEstudi::PantallaEstudi (const juce::File& f, const Projecte& p, juce::Pr
     btFont.onClick = [this] { obreFont(); };
     addAndMakeVisible (btFont);
     btAfinador.setTooltip ("Afinador (T): afina la guitarra o el baix per l'entrada de la pista triada"_ca);   // 1.113
-    btAfinador.setLlum (juce::Colour (0xff59d68a));
+    btAfinador.setLlum (tema::accent);   // 1.115: llumeta taronja
     btAfinador.onClick = [this] { commutaAfinador(); };
     addAndMakeVisible (btAfinador);
     btBarraMescles.setTooltip ("Taula de mescles (F9): en una finestra a part"_ca);
