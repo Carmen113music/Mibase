@@ -124,6 +124,7 @@ namespace
             btInici.setTooltip ("Torna a l'inici del bucle o de la cançó (Inici)"_ca);
             btBucle.setTooltip ("Encén o apaga el bucle (L). El bucle es fa arrossegant per la regla de compassos o clicant una part."_ca);
             btBucle.setLlum (tema::accent);
+            btPlay.setLlum (tema::accent);   // 1.115: les tecles actives, amb la llumeta taronja
             btObre.onClick = [this] { obreDialeg(); };
             btPlay.onClick = [this] { commutaPlay(); };
             btInici.onClick = [this] { alPrincipi(); };
@@ -141,8 +142,8 @@ namespace
                 auto& st = stem[(size_t) i];
                 st.mut.setTooltip ("Silencia "_ca + u8 (as::nomFont (i + 1)).toLowerCase());
                 st.solo.setTooltip ("Només "_ca + u8 (as::nomFont (i + 1)).toLowerCase() + " (pots deixar-ne sols més d'un)"_ca);
-                st.mut.setLlum (tema::error);
-                st.solo.setLlum (tema::guitarra);
+                st.mut.setLlum (tema::accent);
+                st.solo.setLlum (tema::accent);
                 st.mut.onClick = [this, i] { stem[(size_t) i].m = ! stem[(size_t) i].m; aplicaGuanys(); };
                 st.solo.onClick = [this, i] { stem[(size_t) i].s = ! stem[(size_t) i].s; aplicaGuanys(); };
                 addAndMakeVisible (st.mut);
@@ -296,6 +297,13 @@ namespace
                 return;
             }
             if (zParts.contains (e.getPosition()))
+            {
+                // 1.115: la vora entre dues parts s'arrossega (s'enganxa als compassos; amb Maj, lliure)
+                vora = voraA ((float) e.x);
+                if (vora >= 0) return;
+                if (e.mods.isPopupMenu()) { menuPart (t); return; }
+            }
+            if (zParts.contains (e.getPosition()))
                 for (const auto& p : dades.parts)
                     if (t >= p.ini && t < p.fi) { bucleIni = p.ini; bucleFi = p.fi; bucleActiu = true; aplicaBucle(); servei.assaig().vesA (p.ini); return; }
             if (zAcords.contains (e.getPosition()))
@@ -303,8 +311,14 @@ namespace
                     if (t >= a.ini && t < a.fi) { servei.assaig().vesA (a.ini); return; }
             if (zOna.contains (e.getPosition())) servei.assaig().vesA (juce::jmax (0.0, t));
         }
+        void mouseMove (const juce::MouseEvent& e) override
+        {
+            const bool sobreVora = zParts.contains (e.getPosition()) && voraA ((float) e.x) >= 0;
+            setMouseCursor (sobreVora ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+        }
         void mouseDrag (const juce::MouseEvent& e) override
         {
+            if (vora >= 0) { mouVora ((float) e.x, e.mods.isShiftDown()); return; }
             if (! arrossegantRegla) return;
             const int k = as::compasA (dades, tDeX ((float) e.x));
             if (k >= 0) compasA1 = k;
@@ -315,6 +329,7 @@ namespace
         }
         void mouseUp (const juce::MouseEvent& e) override
         {
+            if (vora >= 0) { vora = -1; desaDades(); posaEstat ("Estructura desada."_ca, -1.0f); return; }
             if (! arrossegantRegla) return;
             arrossegantRegla = false;
             if (e.getDistanceFromDragStart() < 4) { servei.assaig().vesA (dades.compassos[(size_t) compasA0]); return; }   // un clic: hi va
@@ -371,6 +386,78 @@ namespace
             bool m = false, s = false;
             Boto mut { "M", std::nullopt, Boto::Estil::Tecla }, solo { "S", std::nullopt, Boto::Estil::Tecla };
         };
+
+        // ---- 1.115: editar l'estructura (vores, nom, dividir, unir) ----
+        /** La vora més propera a x (a menys de 6 píxels): l'índex de la part que s'hi acaba. -1 si cap. */
+        int voraA (float x) const
+        {
+            int millor = -1;
+            float dist = 6.0f;
+            for (int i = 0; i + 1 < (int) dades.parts.size(); ++i)
+            {
+                const float d = std::abs (x - xDeT (dades.parts[(size_t) i].fi));
+                if (d < dist) { dist = d; millor = i; }
+            }
+            return millor;
+        }
+        double enganxa (double t, bool lliure) const
+        {
+            if (lliure || dades.compassos.empty()) return t;
+            double millor = t, dist = 1e9;
+            for (double c : dades.compassos) if (std::abs (c - t) < dist) { dist = std::abs (c - t); millor = c; }
+            return millor;
+        }
+        void mouVora (float x, bool lliure)
+        {
+            auto& a = dades.parts[(size_t) vora];
+            auto& b = dades.parts[(size_t) vora + 1];
+            const double minim = 0.5;
+            const double t = juce::jlimit (a.ini + minim, b.fi - minim, enganxa (tDeX (x), lliure));
+            a.fi = t;
+            b.ini = t;
+            repaint (zTaula);
+        }
+        void desaDades()
+        {
+            if (fitxer == juce::File() || ! dades.correcte) return;
+            carpetaDe (fitxer).getChildFile ("dades.json").replaceWithText (u8 (as::aJson (dades)));
+        }
+        void menuPart (double t)
+        {
+            int i = -1;
+            for (int k = 0; k < (int) dades.parts.size(); ++k) if (t >= dades.parts[(size_t) k].ini && t < dades.parts[(size_t) k].fi) i = k;
+            if (i < 0) return;
+            static const char* noms[] = { "Intro", "Estrofa", "Pont", "Tornada", "C", "Solo", "Instrumental", "Final" };
+            juce::PopupMenu m, nom;
+            for (int k = 0; k < 8; ++k) nom.addItem (10 + k, u8 (noms[k]), true, dades.parts[(size_t) i].nom == noms[k]);
+            m.addSubMenu ("Canvia el nom"_ca, nom);
+            const int k = as::compasA (dades, t);
+            const double tall = k >= 0 ? dades.compassos[(size_t) k] : t;
+            m.addItem (1, "Divideix aquí (compàs "_ca + juce::String (k + 1) + ")", tall > dades.parts[(size_t) i].ini + 0.4 && tall < dades.parts[(size_t) i].fi - 0.4);
+            m.addItem (2, "Uneix amb la següent"_ca, i + 1 < (int) dades.parts.size());
+            m.showMenuAsync (juce::PopupMenu::Options(), [sp = juce::Component::SafePointer<PanellAssaig> (this), i, tall] (int r)
+            {
+                if (sp == nullptr || r <= 0) return;
+                auto& v = sp->dades.parts;
+                if (i >= (int) v.size()) return;
+                if (r >= 10) v[(size_t) i].nom = noms[r - 10];
+                else if (r == 1)
+                {
+                    auto nova = v[(size_t) i];
+                    nova.ini = tall;
+                    v[(size_t) i].fi = tall;
+                    v.insert (v.begin() + i + 1, nova);
+                }
+                else if (r == 2 && i + 1 < (int) v.size())
+                {
+                    v[(size_t) i].fi = v[(size_t) i + 1].fi;
+                    v.erase (v.begin() + i + 1);
+                }
+                sp->desaDades();
+                sp->posaEstat ("Estructura desada."_ca, -1.0f);
+                sp->repaint();
+            });
+        }
 
         // ---- la feina llarga (al fil a part) ----
         static void posta (juce::Component::SafePointer<PanellAssaig> sp, std::function<void (PanellAssaig&)> f)
@@ -867,6 +954,7 @@ namespace
         double vel = 1.0, v0 = 0.0, v1 = 0.0, bucleIni = 0.0, bucleFi = 0.0, posAnt = -1.0;
         int semi = 0, genVersio = 0, estatStems = 0, compasA0 = 0, compasA1 = 0;
         bool bucleActiu = false, arrossegantRegla = false, eraSonant = false;
+        int vora = -1;   // 1.115: la vora de l'estructura que s'arrossega
         float progres = -1.0f;
         juce::String estat;
         std::array<Stem, 4> stem;

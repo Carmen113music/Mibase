@@ -36,7 +36,7 @@ namespace
             btLaMenys.setTooltip ("La de referència més baix (1 Hz)"_ca);
             btLaMes.setTooltip ("La de referència més alt (1 Hz)"_ca);
             btEstrobo.setTooltip ("Estroboscopi: les ratlles es queden quietes quan la corda està afinada (per afinar molt fi)"_ca);
-            btEstrobo.setLlum (verd);
+            btEstrobo.setLlum (tema::accent);   // 1.115: llumeta taronja
             btAfinacio.onClick = [this] { menuAfinacio(); };
             btEntrada.onClick = [this] { menuEntrada(); };
             btLaMenys.onClick = [this] { canviaLa (-1.0); };
@@ -100,40 +100,100 @@ namespace
             else sota = "Toca una corda"_ca;
             g.drawText (sota, zNota.removeFromTop (20.0f), juce::Justification::centred);
 
-            // l'agulla (-50..+50 cèntims)
-            const auto z = zonaAgulla.toFloat();
-            const auto c = juce::Point<float> (z.getCentreX(), z.getBottom() - 6.0f);
-            const float R = juce::jmin (z.getWidth() * 0.5f, z.getHeight()) - 14.0f;
-            const float a0 = juce::MathConstants<float>::pi * -0.38f, a1 = juce::MathConstants<float>::pi * 0.38f;
-            auto ang = [&] (double ct) { return a0 + (a1 - a0) * (float) ((ct + 50.0) / 100.0); };
-            juce::Path zonaVerda;
-            zonaVerda.addCentredArc (c.x, c.y, R, R, 0.0f, ang (-3.0), ang (3.0), true);
-            g.setColour (verd.withAlpha (0.35f));
-            g.strokePath (zonaVerda, juce::PathStrokeType (10.0f));
-            for (int k = -50; k <= 50; k += 5)
+            // 1.115: l'agulla, dins una pantalleta com la d'un vúmetre antic (cara il·luminada, escala impresa i vidre al davant)
             {
-                const bool gran = k % 25 == 0;
-                g.setColour (k == 0 ? tema::text : tema::linia2);
-                g.drawLine ({ c.getPointOnCircumference (R - (gran ? 14.0f : 8.0f), ang (k)), c.getPointOnCircumference (R + 4.0f, ang (k)) }, gran ? 2.0f : 1.0f);
-                if (gran)
+                const auto marc = zonaAgulla.toFloat().reduced (4.0f, 2.0f);
+                // el marc de metall fosc
+                g.setColour (juce::Colours::black.withAlpha (0.5f));
+                g.fillRoundedRectangle (marc.translated (0.0f, 2.0f), 9.0f);
+                g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3a40), marc.getX(), marc.getY(), juce::Colour (0xff17171b), marc.getX(), marc.getBottom(), false));
+                g.fillRoundedRectangle (marc, 9.0f);
+                g.setColour (juce::Colours::white.withAlpha (0.10f));
+                g.drawRoundedRectangle (marc.reduced (0.5f), 9.0f, 1.0f);
+                auto cara = marc.reduced (9.0f);
+                // la cara: crema, il·luminada per darrere (més fosca si no sona res)
+                const float llum = hiHa ? 1.0f : 0.55f;
+                const auto crema = juce::Colour (0xfff2e2b8).withMultipliedBrightness (llum), vora = juce::Colour (0xffc9a96a).withMultipliedBrightness (llum);
+                g.setGradientFill (juce::ColourGradient (crema, cara.getCentreX(), cara.getBottom() - cara.getHeight() * 0.25f, vora, cara.getX(), cara.getY(), true));
+                g.fillRoundedRectangle (cara, 4.0f);
+                g.saveState();
+                g.reduceClipRegion (cara.toNearestInt());
+                const auto tinta = juce::Colour (0xff3a2a18);
+                const auto c = juce::Point<float> (cara.getCentreX(), cara.getBottom() + cara.getHeight() * 0.42f);   // el pivot, amagat sota la cara
+                const float R = cara.getHeight() * 1.18f;
+                const float a0 = juce::MathConstants<float>::pi * -0.20f, a1 = juce::MathConstants<float>::pi * 0.20f;
+                auto ang = [&] (double ct) { return a0 + (a1 - a0) * (float) ((juce::jlimit (-55.0, 55.0, ct) + 50.0) / 100.0); };
+                // l'arc de l'escala i la zona verda (±3 cèntims), impresos
+                juce::Path arc;
+                arc.addCentredArc (c.x, c.y, R * 0.80f, R * 0.80f, 0.0f, ang (-50.0), ang (50.0), true);
+                g.setColour (tinta.withAlpha (0.85f));
+                g.strokePath (arc, juce::PathStrokeType (1.3f));
+                juce::Path verda;
+                verda.addCentredArc (c.x, c.y, R * 0.80f + 5.0f, R * 0.80f + 5.0f, 0.0f, ang (-3.0), ang (3.0), true);
+                g.setColour (juce::Colour (0xff2f7d43).withMultipliedBrightness (llum));
+                g.strokePath (verda, juce::PathStrokeType (7.0f));
+                juce::Path vermells;
+                vermells.addCentredArc (c.x, c.y, R * 0.80f + 4.0f, R * 0.80f + 4.0f, 0.0f, ang (25.0), ang (50.0), true);
+                vermells.addCentredArc (c.x, c.y, R * 0.80f + 4.0f, R * 0.80f + 4.0f, 0.0f, ang (-50.0), ang (-25.0), true);
+                g.setColour (juce::Colour (0xffa8321e).withMultipliedBrightness (llum));
+                g.strokePath (vermells, juce::PathStrokeType (3.5f));
+                for (int k = -50; k <= 50; k += 5)
                 {
-                    g.setColour (tema::suau);
-                    g.setFont (dibuix::lletra (10.0f, true));
-                    g.drawText ((k > 0 ? "+" : "") + juce::String (k), juce::Rectangle<float> (34.0f, 12.0f).withCentre (c.getPointOnCircumference (R + 14.0f, ang (k))),
-                                juce::Justification::centred);
+                    const bool gran = k % 10 == 0;
+                    g.setColour (tinta);
+                    g.drawLine ({ c.getPointOnCircumference (R * 0.80f, ang (k)), c.getPointOnCircumference (R * 0.80f + (gran ? 11.0f : 6.0f), ang (k)) }, gran ? 1.6f : 1.0f);
+                    if (k % 25 == 0)
+                    {
+                        g.setFont (dibuix::lletra (11.0f, true));
+                        g.drawText ((k > 0 ? "+" : "") + juce::String (k), juce::Rectangle<float> (36.0f, 14.0f).withCentre (c.getPointOnCircumference (R * 0.80f + 22.0f, ang (k))),
+                                    juce::Justification::centred);
+                    }
                 }
+                g.setColour (tinta.withAlpha (0.8f));
+                g.setFont (dibuix::lletra (11.0f, true));
+                g.drawText ("CENTS", juce::Rectangle<float> (80.0f, 14.0f).withCentre ({ cara.getCentreX(), cara.getBottom() - cara.getHeight() * 0.30f }), juce::Justification::centred);
+                // l'agulla: negra i fina, amb ombra (si no sona res, cau a l'esquerra com un vúmetre)
+                const double ctAgulla = hiHa ? agulla : -55.0;
+                const auto punta = c.getPointOnCircumference (R * 0.93f, ang (ctAgulla));
+                g.setColour (juce::Colours::black.withAlpha (0.18f));
+                g.drawLine ({ c.translated (4.0f, 3.0f), punta.translated (4.0f, 3.0f) }, 2.2f);
+                g.setColour (juce::Colour (0xff141414));
+                g.drawLine ({ c, punta }, 1.8f);
+                g.setColour (juce::Colour (0xffb3261e));
+                g.drawLine ({ c.getPointOnCircumference (R * 0.82f, ang (ctAgulla)), punta }, 2.0f);
+                // la tapa del pivot (una franja fosca a baix)
+                auto tapa = cara.withTop (cara.getBottom() - cara.getHeight() * 0.16f);
+                g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2a30), tapa.getX(), tapa.getY(), juce::Colour (0xff141418), tapa.getX(), tapa.getBottom(), false));
+                g.fillRect (tapa);
+                g.setColour (hiHa ? col : tema::suau);
+                g.setFont (dibuix::lletra (13.0f, true));
+                g.drawText (hiHa ? (afinat ? "AFINADA"_ca : (cents > 0 ? "+" : "") + juce::String (juce::roundToInt (p.cents)) + " c") : juce::String(),
+                            tapa, juce::Justification::centred);
+                // el vidre: un reflex en diagonal i una ombra a dalt
+                juce::Path reflex;
+                reflex.startNewSubPath (cara.getX(), cara.getY());
+                reflex.lineTo (cara.getX() + cara.getWidth() * 0.62f, cara.getY());
+                reflex.lineTo (cara.getX() + cara.getWidth() * 0.30f, cara.getBottom());
+                reflex.lineTo (cara.getX(), cara.getBottom());
+                reflex.closeSubPath();
+                g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.20f), cara.getX(), cara.getY(), juce::Colours::white.withAlpha (0.0f),
+                                                         cara.getX() + cara.getWidth() * 0.45f, cara.getY() + cara.getHeight() * 0.6f, false));
+                g.fillPath (reflex);
+                g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.35f), cara.getX(), cara.getY(), juce::Colours::transparentBlack, cara.getX(), cara.getY() + 14.0f, false));
+                g.fillRect (cara.withHeight (14.0f));
+                g.restoreState();
+                g.setColour (juce::Colours::black.withAlpha (0.6f));
+                g.drawRoundedRectangle (cara, 4.0f, 1.2f);
+                // la bombeta d'«afinada» (verda) al marc
+                const auto bomb = juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ marc.getRight() - 14.0f, marc.getY() + 14.0f });
+                if (afinat)
+                {
+                    g.setColour (verd.withAlpha (0.35f));
+                    g.fillEllipse (bomb.expanded (4.0f));
+                }
+                g.setColour (afinat ? verd : verd.withMultipliedBrightness (0.3f).withMultipliedSaturation (0.5f));
+                g.fillEllipse (bomb);
             }
-            if (hiHa)
-            {
-                g.setColour (col);
-                g.drawLine ({ c, c.getPointOnCircumference (R - 2.0f, ang (agulla)) }, 3.0f);
-            }
-            g.setColour (tema::text);
-            g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre (c));
-            g.setColour (hiHa ? col : tema::suau);
-            g.setFont (dibuix::lletra (15.0f, true));
-            g.drawText (hiHa ? (afinat ? "AFINADA"_ca : (cents > 0 ? "+" : "") + juce::String (juce::roundToInt (p.cents)) + " c") : juce::String(),
-                        juce::Rectangle<float> (140.0f, 20.0f).withCentre ({ c.x, c.y - R * 0.45f }), juce::Justification::centred);
 
             // l'estroboscopi: ratlles que es mouen a la velocitat de la desafinació
             if (estrobo)
