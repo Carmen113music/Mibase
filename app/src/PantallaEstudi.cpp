@@ -2559,6 +2559,16 @@ bool PantallaEstudi::importaUn (const juce::File& f, int& pista, double on, doub
         return false;
     }
 
+    // 1.116: a la pista d'Acords, a un bus, a una pista MIDI o a una carpeta no s'hi pot posar àudio: va a una pista nova
+    if (pista >= 0 && pista < estat.numPistes())
+    {
+        const auto& d = estat.projecte.pistes[(size_t) pista];
+        if (mibase::esAcords (d) || mibase::esBus (d) || mibase::esMidi (d) || estat.filaCarpeta (pista))
+        {
+            estat.info = "Aquella pista no és d'àudio: l'àudio va a una pista nova"_ca;
+            pista = -1;
+        }
+    }
     if (pista < 0 || pista >= estat.numPistes())
     {
         auto base = f.getFileNameWithoutExtension().substring (0, 40).trim();
