@@ -74,7 +74,7 @@ namespace mibase::creador
                 // una guitarra: amb un so d'elèctrica, l'ampli del Guitar Rack (el so de GM distorsionat passa a net:
                 // la distorsió la fa l'ampli)
                 const auto ins = t.instrument;
-                bool electrica = conte (minus (t.instrument), "electric") || conte (minus (t.nom), "el\xc3\xa8ctrica");
+                bool electrica = conte (minus (t.instrument), "electric") || conte (minus (t.nom), "el\xc3\xa8" "ctrica");
                 for (int pg = 26; pg <= 31; ++pg) electrica = electrica || ins == gm::instrument (pg);
                 if (tg == 2 && (ins == gm::instrument (29) || ins == gm::instrument (30) || ins == gm::instrument (25) || ins == gm::instrument (24)))
                     { t.instrument = gm::instrument (27); electrica = true; }
