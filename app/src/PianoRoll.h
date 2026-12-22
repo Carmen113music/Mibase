@@ -331,6 +331,8 @@ private:
     void aturaEscolta();   // 0.49.1
     void obreEditorRasgueig();
     void obreEditorBaix();   // 1.121
+    /** 1.127: els blocs de la pista que fan servir el patró «arrel» (o una variació de part seva) passen a «nou». */
+    void canviaPatroALaPista (const std::string& nou, const std::string& arrel);
     // ---- 0.51: finestra de patrons de guitarra i piano ----
     void obreFinestraPatrons();
     std::vector<mibase::guitarra::Patro> partsColumna() const;                                    // 0.53

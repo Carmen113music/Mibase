@@ -349,7 +349,9 @@ namespace mibase::baix
             if (o.variacio > 0.0)
             {
                 vel *= 1.0 + 0.12 * o.variacio * u (at);
-                if (ini > 0) desp = (long long) std::llround (12.0 * o.variacio * u (at));
+                // 1.127: només endarrereix (una nota avançada sortia del tros del seu acord i es perdia: el primer temps
+                // d'un acord quedava en silenci)
+                if (ini > 0) desp = (long long) std::llround (12.0 * o.variacio * std::abs (u (at)));
             }
             r.push_back ({ std::max (0LL, ini + desp), dur, std::clamp (to, 0, 127), std::clamp ((int) std::lround (vel), 1, 127), 0 });
         }

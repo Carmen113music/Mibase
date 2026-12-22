@@ -1497,6 +1497,14 @@ namespace mibase::guitarra
         std::vector<Nota> r;
         if (b.silenciat) return r;   // 1.124: hi és, però no sona
         const long long bi = b.ini, bf = b.ini + b.dur;
+        // 1.127: de quin acord és cada nota. Una nota humanitzada pot caure uns quants ticks abans del canvi d'acord: és
+        // del tros que ve (si no, es perdia i el primer temps de l'acord quedava en silenci).
+        auto delTros = [bi, bf] (long long t, long long x, long long y)
+        {
+            constexpr long long marge = 30;
+            const long long x0 = x <= bi ? bi : x - marge, y0 = y >= bf ? bf : y - marge;
+            return t >= x0 && t < y0;
+        };
         if (b.tipus == "piano")
         {
             // 0.47: patró de piano. Com amb la guitarra, es toca tot el bloc amb cada acord i se'n queda el seu tros.
@@ -1511,7 +1519,7 @@ namespace mibase::guitarra
                 for (auto n : piano::toca (harmonia::llegeixAcord (a.acord), pp, b.dur, o))
                 {
                     n.ini += bi;
-                    if (n.ini < x || n.ini >= y) continue;
+                    if (! delTros (n.ini, x, y)) continue;
                     n.dur = std::min (n.dur, y - n.ini);
                     if (n.dur > 0) r.push_back (n);
                 }
@@ -1534,7 +1542,7 @@ namespace mibase::guitarra
                 for (auto n : baix::toca (harmonia::llegeixAcord (a.acord), seg, a.fi - bi, pb, b.dur, o))
                 {
                     n.ini += bi;
-                    if (n.ini < x || n.ini >= y) continue;
+                    if (! delTros (n.ini, x, y)) continue;
                     n.dur = std::min (n.dur, y - n.ini);
                     if (n.dur > 0) r.push_back (n);
                 }
@@ -1560,7 +1568,7 @@ namespace mibase::guitarra
             for (auto n : rasgueja (cordes, p, b.dur, o))   // tot el bloc amb aquest acord; se'n queda el seu tros
             {
                 n.ini += bi;
-                if (n.ini < x || n.ini >= y) continue;
+                if (! delTros (n.ini, x, y)) continue;
                 n.dur = std::min (n.dur, y - n.ini);
                 if (n.dur > 0) r.push_back (n);
             }

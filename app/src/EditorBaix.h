@@ -30,6 +30,8 @@ public:
     static constexpr int numNotes = 12, numFiles = numNotes + 4;
 
     std::function<void (const mibase::baix::Patro&)> onEscolta, onDesa;
+    /** 1.127: «Desa i canvia-ho a la pista»: el patró desat va a tots els blocs de la pista que feien servir «arrel». */
+    std::function<void (const mibase::baix::Patro&, const std::string& arrel)> onAplica;
     std::function<void (const std::string& id)> onEsborra;
     std::function<void()> onAtura;
     double msPerTick = 0.52;
@@ -351,6 +353,7 @@ private:
         if (propi != nullptr) m.addItem (4, juce::String::fromUTF8 ("Desa els canvis a «") + u8 (propi->nom) + juce::String::fromUTF8 ("»"));
         m.addItem (1, juce::String::fromUTF8 ("Desa com a patró nou (a «Els meus baixos»)…"));
         if (! arrel.empty()) m.addItem (2, juce::String::fromUTF8 ("Desa com a variació de «") + u8 (nomArrel) + juce::String::fromUTF8 ("»…"));
+        if (! arrel.empty() && onAplica) m.addItem (5, juce::String::fromUTF8 ("Desa'l i canvia-ho a la pista (on hi ha «") + u8 (nomArrel) + juce::String::fromUTF8 ("»)…"));
         std::vector<const bx::Patro*> tots;
         std::vector<std::string> grups;
         for (auto& p : bx::patrons()) { tots.push_back (&p); if (std::find (grups.begin(), grups.end(), p.grup) == grups.end()) grups.push_back (p.grup); }
@@ -379,6 +382,7 @@ private:
             }
             else if (r == 1) jo->demanaNom ({}, {});
             else if (r == 2) jo->demanaNom (jo->arrel, jo->nomArrel);
+            else if (r == 5) { jo->aplicaDespres = true; jo->demanaNom (jo->arrel, jo->nomArrel); }   // 1.127
             else if (r >= 1000 && r - 1000 < (int) tots.size()) jo->demanaNom (tots[(size_t) (r - 1000)]->id, tots[(size_t) (r - 1000)]->nom);
         });
     }
@@ -392,7 +396,7 @@ private:
         suggerit = nomLliure (suggerit);
         panellNom = std::make_unique<PanellNomRasgueig> (titol, suggerit);
         juce::Component::SafePointer<EditorBaix> jo (this);
-        panellNom->onCancella = [jo] { if (jo != nullptr) juce::MessageManager::callAsync ([jo] { if (jo != nullptr) jo->panellNom.reset(); }); };
+        panellNom->onCancella = [jo] { if (jo != nullptr) { jo->aplicaDespres = false; juce::MessageManager::callAsync ([jo] { if (jo != nullptr) jo->panellNom.reset(); }); } };
         panellNom->onDesa = [jo, de, nomDe] (const juce::String& t)
         {
             if (jo == nullptr) return;
@@ -410,6 +414,8 @@ private:
     {
         const auto p = patro();
         if (onDesa) onDesa (p);
+        if (aplicaDespres && onAplica) onAplica (p, arrel);   // 1.127
+        aplicaDespres = false;
         idOriginal = p.id;
         btEsborra.setVisible (true);
         avis = p.de.empty() ? juce::String::fromUTF8 ("Desat a «Els meus baixos».")
@@ -427,6 +433,7 @@ private:
     int pasAnterior = 1;
     int filaGest = -1, pasGest = -1, ultimGest = -1;
     bool esborrant = false;
+    bool aplicaDespres = false;   // 1.127
     std::unique_ptr<PanellNomRasgueig> panellNom;
     juce::TextEditor nom;
     Segmentat selPas { { "Negres", "Corxeres", "Semicorxeres" } };
