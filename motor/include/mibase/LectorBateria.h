@@ -34,6 +34,14 @@ namespace mibase::lector
     };
     /** El patró d'una part [ini, fi) en compassos. */
     PatroBateria patroDeLaPart (const std::vector<Graella>& g, int ini, int fi, int caselles = 16);
+    /** 1.122: el que s'ha corregit a mà al patró d'una part (abans → despres: cops canviats de carril, esborrats o
+        afegits, sense moure'ls de temps), aplicat als compassos de la cançó [ini, fi). A cada setzena: si s'han tret cops
+        d'uns carrils i se n'han posat en uns altres, és un canvi de carril (només als compassos on hi havia el cop); si
+        només se n'han tret, s'esborren; si només se n'han posat, s'afegeixen. Els compassos parells i senars segueixen
+        el compàs del patró que els toca (si en té dos). El redoble (si «ambRedoble» i la part en té) passa a ser el nou.
+        Torna els compassos que han canviat. */
+    std::vector<int> corregeixPart (std::vector<Graella>& g, int ini, int fi, const PatroBateria& abans, const PatroBateria& despres,
+                                    bool ambRedoble = true);
     /** «Bombo  x...x...  Caixa  ....x...» (per al resum de text). */
     std::string textPatro (const PatroBateria& p);
 }

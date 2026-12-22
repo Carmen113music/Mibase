@@ -619,7 +619,78 @@ namespace mibase::cancons
 
     void recalculaProgressions (Fitxa& f) { reescriuGraus (f); }
 
-    void aplicaBateria (Fitxa& f, std::vector<lector::Graella> g) { f.bateria = std::move (g); }
+    void aplicaBateria (Fitxa& f, std::vector<lector::Graella> g)
+    {
+        f.bateria = std::move (g);
+        // 1.122: les correccions a mà manen (el que ha trobat ara el Lector queda com a «lector»)
+        for (auto it = f.bateriaAMa.begin(); it != f.bateriaAMa.end();)
+        {
+            if (it->first < 0 || it->first >= (int) f.bateria.size()) { it = f.bateriaAMa.erase (it); continue; }
+            it->second.lector = f.bateria[(size_t) it->first];
+            f.bateria[(size_t) it->first] = it->second.aMa;
+            ++it;
+        }
+    }
+
+    int corregeixBateria (Fitxa& f, const lector::Seccio& s, const lector::PatroBateria& despres)
+    {
+        if (f.bateria.empty()) return 0;
+        const auto abans = patroBateria (f, s);
+        if (abans.buit()) return 0;
+        const auto original = f.bateria;
+        int quants = 0;
+        for (const auto& t : f.seccions)
+        {
+            if (t.nom != s.nom) continue;
+            // les altres parts amb el mateix nom: el mateix canvi sobre el seu patró (el redoble no: és d'aquesta)
+            const bool aquesta = t.compasIni == s.compasIni && t.compasFi == s.compasFi;
+            auto seva = aquesta ? abans : patroBateria (f, t);
+            if (seva.buit() || seva.compassos.size() != abans.compassos.size()) seva = abans;   // un altre període: es fa servir el que s'ha vist
+            auto nova = seva;
+            // el que ha canviat al patró vist, posat sobre el d'aquesta part
+            for (size_t o = 0; o < nova.compassos.size(); ++o)
+                for (int c = 0; c < lector::numCarrils; ++c)
+                    for (int x = 0; x < 16; ++x)
+                    {
+                        const bool a = abans.compassos[o][(size_t) c][(size_t) x] > 0, d = despres.compassos[o][(size_t) c][(size_t) x] > 0;
+                        if (a && ! d) nova.compassos[o][(size_t) c][(size_t) x] = 0;
+                        if (! a && d) nova.compassos[o][(size_t) c][(size_t) x] = despres.compassos[o][(size_t) c][(size_t) x];
+                    }
+            if (aquesta) { nova.teRedoble = despres.teRedoble; nova.redoble = despres.redoble; }
+            for (int k : lector::corregeixPart (f.bateria, t.compasIni, t.compasFi, seva, nova, aquesta))
+            {
+                if (f.bateriaAMa.count (k) == 0) f.bateriaAMa[k].lector = original[(size_t) k];   // el del Lector, el primer cop
+                f.bateriaAMa[k].aMa = f.bateria[(size_t) k];
+                ++quants;
+            }
+        }
+        return quants;
+    }
+
+    int treuCorreccionsBateria (Fitxa& f, const std::string& nomPart)
+    {
+        int quants = 0;
+        for (const auto& t : f.seccions)
+        {
+            if (t.nom != nomPart) continue;
+            for (int k = t.compasIni; k < t.compasFi; ++k)
+                if (auto it = f.bateriaAMa.find (k); it != f.bateriaAMa.end())
+                {
+                    if (k < (int) f.bateria.size()) f.bateria[(size_t) k] = it->second.lector;
+                    f.bateriaAMa.erase (it);
+                    ++quants;
+                }
+        }
+        return quants;
+    }
+
+    bool bateriaCorregida (const Fitxa& f, const std::string& nomPart)
+    {
+        for (const auto& t : f.seccions)
+            if (t.nom == nomPart)
+                for (int k = t.compasIni; k < t.compasFi; ++k) if (f.bateriaAMa.count (k) > 0) return true;
+        return false;
+    }
     void aplicaBaix (Fitxa& f, std::vector<lector::CompasBaix> b) { f.baix = std::move (b); }
     void aplicaVeu (Fitxa& f, std::map<std::string, lector::EstadistiquesVeu> v) { f.veu = std::move (v); }
     void aplicaAcomp (Fitxa& f, const std::vector<lector::CompasAcomp>& c)
@@ -1260,6 +1331,11 @@ namespace mibase::cancons
                     auto& bt = c["bateria"] = nlohmann::json::array();
                     for (auto& t : ambReferencies (f.bateria, codifica)) bt.push_back (t);
                 }
+                if (! f.bateriaAMa.empty())   // 1.122
+                {
+                    auto& am = c["bateriaAMa"] = nlohmann::json::object();
+                    for (auto& [k, cc] : f.bateriaAMa) am[std::to_string (k)] = nlohmann::json::array ({ codifica (cc.lector), codifica (cc.aMa) });
+                }
                 if (! f.veu.empty())
                 {
                     auto& v = c["veu"] = nlohmann::json::object();
@@ -1444,6 +1520,15 @@ namespace mibase::cancons
                             lector::Graella g {};
                             if (t.is_string() && llegeixAmbReferencia (t.get<std::string>(), f.bateria, g, descodifica)) f.bateria.push_back (g);
                             else { f.bateria.clear(); break; }
+                        }
+                    if (c.contains ("bateriaAMa") && c["bateriaAMa"].is_object())   // 1.122
+                        for (auto& [k, v] : c["bateriaAMa"].items())
+                        {
+                            if (! v.is_array() || v.size() != 2 || ! v[0].is_string() || ! v[1].is_string()) continue;
+                            Fitxa::CompasCorregit cc;
+                            int n = -1;
+                            try { n = std::stoi (k); } catch (...) {}
+                            if (n >= 0 && descodifica (v[0].get<std::string>(), cc.lector) && descodifica (v[1].get<std::string>(), cc.aMa)) f.bateriaAMa[n] = cc;
                         }
                     if (c.contains ("veu") && c["veu"].is_object())
                         for (auto& [part, v] : c["veu"].items())

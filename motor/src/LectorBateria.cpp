@@ -273,4 +273,50 @@ namespace mibase::lector
         if (p.teRedoble) s += "  (+ redoble)";
         return s;
     }
+
+    std::vector<int> corregeixPart (std::vector<Graella>& g, int ini, int fi, const PatroBateria& abans, const PatroBateria& despres, bool ambRedoble)
+    {
+        std::vector<int> canviats;
+        ini = std::max (0, ini);
+        fi = std::min ((int) g.size(), fi);
+        if (fi <= ini || abans.compassos.empty() || despres.compassos.size() != abans.compassos.size()) return canviats;
+        const int len = fi - ini;
+        const int cos = len >= 3 ? len - 1 : len;
+        const int n = (int) abans.compassos.size();
+        // l'últim compàs segueix el patró si no és un redoble
+        const int fins = abans.teRedoble ? ini + cos : fi;
+        for (int k = ini; k < fins; ++k)
+        {
+            const auto& A = abans.compassos[(size_t) ((k - ini) % n)];
+            const auto& D = despres.compassos[(size_t) ((k - ini) % n)];
+            auto& G = g[(size_t) k];
+            const auto vell = G;
+            for (int s = 0; s < 16; ++s)
+            {
+                std::vector<int> tret, posat;
+                for (int c = 0; c < numCarrils; ++c)
+                {
+                    const bool a = A[(size_t) c][(size_t) s] > 0, d = D[(size_t) c][(size_t) s] > 0;
+                    if (a && ! d) tret.push_back (c);
+                    if (! a && d) posat.push_back (c);
+                }
+                if (tret.empty() && posat.empty()) continue;
+                int vmax = 0;
+                for (int c : tret) { vmax = std::max (vmax, (int) G[(size_t) c][(size_t) s]); G[(size_t) c][(size_t) s] = 0; }
+                for (int c : posat)
+                {
+                    auto& x = G[(size_t) c][(size_t) s];
+                    if (! tret.empty()) { if (vmax > 0) x = (uint8_t) std::max ((int) x, vmax); }   // canvi de carril: on hi havia el cop
+                    else if (x == 0) x = D[(size_t) c][(size_t) s];                                    // afegit
+                }
+            }
+            if (G != vell) canviats.push_back (k);
+        }
+        if (ambRedoble && abans.teRedoble && despres.teRedoble && len >= 3 && g[(size_t) fi - 1] != despres.redoble)
+        {
+            g[(size_t) fi - 1] = despres.redoble;
+            canviats.push_back (fi - 1);
+        }
+        return canviats;
+    }
 }

@@ -73,6 +73,10 @@ namespace mibase::cancons
 
         // 1.34: la bateria a MIDI (un compàs per compàs; buit si no s'ha pogut separar)
         std::vector<lector::Graella> bateria;
+        /** 1.122: compassos de bateria corregits a mà: el que va trobar el Lector i com ha quedat. Tornar a analitzar
+            els manté (si el compàs encara hi és). */
+        struct CompasCorregit { lector::Graella lector {}, aMa {}; };
+        std::map<int, CompasCorregit> bateriaAMa;
         // 1.35: el baix a MIDI (un compàs per compàs; buit si no s'ha pogut separar)
         std::vector<lector::CompasBaix> baix;
         // 1.43: com canta la veu a cada part (estadístiques, mai la melodia); buit si no s'ha pogut separar
@@ -124,6 +128,14 @@ namespace mibase::cancons
     /** 1.49: els inicis dels compassos d'una anàlisi (n + 1: l'últim és el final). */
     std::vector<double> iniciCompassos (const lector::Analisi& a);
     void aplicaBateria (Fitxa& f, std::vector<lector::Graella> g);
+    /** 1.122: corregeix la bateria de totes les parts amb el nom de «s» com s'ha corregit el patró d'aquesta (vegeu
+        lector::corregeixPart; el redoble, només el d'aquesta). Ho apunta a bateriaAMa. Torna quants compassos han canviat. */
+    int corregeixBateria (Fitxa& f, const lector::Seccio& s, const lector::PatroBateria& despres);
+    /** 1.122: torna els compassos corregits a mà de les parts amb aquest nom al que va trobar el Lector. */
+    int treuCorreccionsBateria (Fitxa& f, const std::string& nomPart);
+    /** 1.122: si alguna part amb aquest nom té la bateria corregida a mà. */
+    bool bateriaCorregida (const Fitxa& f, const std::string& nomPart);
+
     /** 1.35: posa el baix transcrit. */
     void aplicaBaix (Fitxa& f, std::vector<lector::CompasBaix> b);
     /** 1.43: posa les estadístiques de la veu. */
