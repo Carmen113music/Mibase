@@ -1036,9 +1036,56 @@ namespace mibase::guitarra
         return *v;
     }
 
+    static Patro deBaix (const baix::Patro& q)
+    {
+        Patro p;
+        p.id = q.id; p.nom = q.nom; p.grup = q.grup; p.compas = q.compas; p.pasTicks = q.pasTicks;
+        p.dibuix = baix::dibuix (q);
+        p.baix = true;
+        p.de = q.de;
+        return p;
+    }
+
+    namespace
+    {
+        // 1.121: tots els baixos (també les variacions pròpies). Es refà si canvien els propis.
+        const std::vector<Patro>& totsBaixos()
+        {
+            static auto v = std::make_unique<std::vector<Patro>>();
+            static const std::vector<baix::Patro>* fets = nullptr;
+            static size_t quants = (size_t) -1;
+            if (fets != &baix::propis() || quants != baix::propis().size())
+            {
+                if (! v->empty()) { llistesVelles().push_back (std::move (v)); v = std::make_unique<std::vector<Patro>>(); }
+                for (auto& q : baix::propis()) v->push_back (deBaix (q));
+                for (auto& q : baix::patrons()) v->push_back (deBaix (q));
+                fets = &baix::propis();
+                quants = baix::propis().size();
+            }
+            return *v;
+        }
+    }
+
+    const std::vector<Patro>& patronsBaix()
+    {
+        static auto v = std::make_unique<std::vector<Patro>>();
+        static const Patro* de = nullptr;
+        static size_t quants = (size_t) -1;
+        const auto& t = totsBaixos();
+        if (de != t.data() || quants != t.size())
+        {
+            if (! v->empty()) { llistesVelles().push_back (std::move (v)); v = std::make_unique<std::vector<Patro>>(); }
+            for (auto& p : t) if (p.de.empty()) v->push_back (p);
+            de = t.data();
+            quants = t.size();
+        }
+        return *v;
+    }
+
     const Patro* patro (const std::string& id)
     {
         for (auto& p : patrons()) if (p.id == id) return &p;
+        for (auto& p : totsBaixos()) if (p.id == id) return &p;   // 1.121
         for (auto& p : elsPropis()) if (p.id == id) return &p;
         for (auto& p : patronsPiano()) if (p.id == id) return &p;
         // 0.41: una variació («folk~ple») es fa a partir del seu patró
@@ -1118,6 +1165,7 @@ namespace mibase::guitarra
         std::vector<const Patro*> v;
         if (arrel.empty()) return v;
         for (auto& p : propis()) if (p.de == arrel) v.push_back (&p);
+        for (auto& p : totsBaixos()) if (p.de == arrel) v.push_back (&p);   // 1.121
         return v;
     }
 
@@ -1125,6 +1173,8 @@ namespace mibase::guitarra
     {
         if (id.rfind ("propi:", 0) == 0)
             for (auto& p : propis()) if (p.id == id) return p.de.empty() ? id : p.de;
+        if (id.rfind ("baix:propi:", 0) == 0)   // 1.121
+            for (auto& p : baix::propis()) if (p.id == id) return p.de.empty() ? id : p.de;
         const auto on = id.find ('~');
         return on == std::string::npos ? id : id.substr (0, on);
     }
@@ -1216,6 +1266,7 @@ namespace mibase::guitarra
     std::vector<Patro> variacions (const Patro& p)
     {
         std::vector<Patro> r;
+        if (p.baix) return r;   // 1.121: els baixos només tenen les variacions per part
         if (p.piano)
         {
             if (const auto* q = piano::patro (p.id)) for (auto& x : piano::variacions (*q)) r.push_back (dePiano (x));
@@ -1279,6 +1330,11 @@ namespace mibase::guitarra
         {
             const auto* q = piano::patro (p.id);
             return q != nullptr ? dePiano (piano::variacioPart (*q, v)) : p;
+        }
+        if (p.baix)   // 1.121
+        {
+            const auto* q = baix::patro (p.id);
+            return q != nullptr ? deBaix (baix::variacioPart (*q, v)) : p;
         }
         Patro q = p;
         q.id = p.id + "~" + sufixPart (v);
@@ -1351,6 +1407,7 @@ namespace mibase::guitarra
     BlocPatro blocDe (const Patro* p, long long ini, long long dur, double variacio, unsigned llavor, int vel)
     {
         if (p != nullptr && p->piano) return piano::blocDe (piano::patro (p->id), ini, dur, variacio, llavor, vel);
+        if (p != nullptr && p->baix) return baix::blocDe (baix::patro (p->id), ini, dur, variacio, llavor, vel);   // 1.121
         BlocPatro b;
         b.ini = ini; b.dur = dur; b.variacio = variacio; b.llavor = llavor; b.vel = vel;
         if (p != nullptr)
@@ -1451,6 +1508,29 @@ namespace mibase::guitarra
                 if (y - x < 10) continue;
                 o.inversio = a.pas;   // 0.61
                 for (auto n : piano::toca (harmonia::llegeixAcord (a.acord), pp, b.dur, o))
+                {
+                    n.ini += bi;
+                    if (n.ini < x || n.ini >= y) continue;
+                    n.dur = std::min (n.dur, y - n.ini);
+                    if (n.dur > 0) r.push_back (n);
+                }
+            }
+            return r;
+        }
+        if (b.tipus == "baix")
+        {
+            // 1.121: patró de baix. Com el piano: tot el bloc amb cada acord, se'n queda el seu tros; el que ve, per a
+            // l'apropament.
+            const auto pb = baix::patroDeBloc (b);
+            baix::Opcions o;
+            o.vel = b.vel; o.tempo = tempo; o.variacio = b.variacio; o.llavor = b.llavor; o.octava = b.octava;
+            for (size_t i = 0; i < acords.size(); ++i)
+            {
+                const auto& a = acords[i];
+                const long long x = std::max (bi, a.ini), y = std::min (bf, a.fi);
+                if (y - x < 10) continue;
+                const auto seg = i + 1 < acords.size() && acords[i + 1].ini <= a.fi + 10 ? harmonia::llegeixAcord (acords[i + 1].acord) : harmonia::AcordPad {};
+                for (auto n : baix::toca (harmonia::llegeixAcord (a.acord), seg, a.fi - bi, pb, b.dur, o))
                 {
                     n.ini += bi;
                     if (n.ini < x || n.ini >= y) continue;

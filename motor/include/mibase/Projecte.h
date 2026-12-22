@@ -364,6 +364,23 @@ namespace mibase
     inline bool esAcords (const Pista& t) noexcept { return t.tipus == "acords"; }
     /** 0.26: és una pista d'instrument amb el samplejador. */
     inline bool esSampler (const Pista& t) noexcept { return t.tipus == "midi" && t.instrument == instrumentSampler; }
+    /** 1.121: sembla una pista de baix: MIDI, i el nom o l'instrument diuen baix («Baix», «Bass», «sinte:subbass», un
+        programa General MIDI de baix, del 32 al 39 comptant des de 0). Per obrir-la amb els patrons de baix. */
+    inline bool esPistaDeBaix (const Pista& t)
+    {
+        if (t.tipus != "midi" || esKit (t)) return false;
+        auto minus = [] (std::string x) { for (auto& c : x) c = (char) ((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c); return x; };
+        const auto n = minus (t.nom), i = minus (t.instrument);
+        for (const char* w : { "baix", "bass", "bajo" })
+            if (n.find (w) != std::string::npos || i.find (w) != std::string::npos) return true;
+        if (i.rfind ("gm:", 0) == 0)
+        {
+            int prog = 0;
+            for (size_t k = 3; k < i.size() && i[k] >= '0' && i[k] <= '9'; ++k) prog = prog * 10 + (i[k] - '0');
+            return prog >= 32 && prog <= 39;
+        }
+        return false;
+    }
 
     /** 0.22: identificador de l'insert intern del Vocal Editor. */
     inline constexpr const char* pluginVeu = "intern:veu";

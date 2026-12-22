@@ -752,6 +752,14 @@ A les pestanyes **Patrons de guitarra** i **Patrons de piano**, el botó amb el 
   - **Guitarra**: (+) la posició **CAGED** següent, més amunt del mànec; (−) l'anterior, més avall (en cicle). Són les formes de C, A, G, E i D de l'acord (les dels acords oberts, mogudes amb celleta); si un tipus d'acord no en té una de feta, la més còmoda a aquella zona del mànec. Surt la forma activa («forma A»). Amb **Powerchords** o **Octaves**, la fonamental passa a una altra corda («5a corda»). Els acords amb una altra nota greu (C/E) no canvien.
   - Si el patró del compàs està **bloquejat** (retocat a mà), el canvi es desa però no se sent fins que el desbloqueges.
 
+### Patrons de baix (1.121)
+- Al Piano Roll hi ha una pestanya nova, **«Patrons de baix»**, que funciona com la de guitarra: tries un patró a la llista (o obres la biblioteca amb el botó del patró) i el **pintes al clip**. Les notes surten dels acords (de la pista d'Acords si la pista els segueix, o dels que posis al clip): si canvies un acord, el baix el segueix.
+- Un patró diu, a cada pas, **quina nota de l'acord** toca: arrel, 2a, 3a (la de l'acord: menor o major), 4a, 5a, 6a, 7a (la de l'acord o, si no en té, la menor), octava, la 5a de sota, **apropament** (un semitò sota l'arrel de l'acord que ve, si l'acord canvia d'aquí a un temps; si no, la quinta), nota morta o silenci; i **com**: accent, fluixa (ghost), curta, octava amunt. Les caselles buides deixen sonar la nota d'abans. L'arrel va a l'octava greu del baix (de mi 1 a re# 2); amb un acord amb baix («C/E») toca el mi. El botó **+1 oct** el puja una octava.
+- **23 patrons de sèrie** en quatre carpetes: Bàsics (rodones, blanques, negres, corxeres, arrel i quinta…), Rock i pop (rock amb apropament, punk, octaves disco, 3-3-2, galop, rock and roll), Groove (motown, funk, walking, country, reggae, soul) i Balades.
+- **Variacions per part** (Estrofa, Pre-tornada, Tornada, Pont), com a la guitarra: estrofa més buida, pre-tornada amb corxeres que empenyen, tornada plena (l'octava als contratemps) i pont amb notes llargues.
+- **Editor** (el llapis): una graella amb una fila per nota (de l'octava a baix) i, a sota, accent, fluixa, curta i octava amunt. Negres, corxeres o semicorxeres, fins a 32 passos; Escolta i Bucle. **Desa** com a patró nou (a «Els meus baixos», `Documents\Mibase\Baixos.json`) o com a **variació** d'un patró (per exemple, «La C» de «Walking»): surt a la columna de variacions.
+- **Doble clic intel·ligent**: un clip amb patrons de baix s'obre a «Patrons de baix»; un clip **buit** d'una pista de baix (el nom o l'instrument diuen baix/bass, o és un baix General MIDI) també. Com abans, un clip amb patrons de guitarra o de piano s'obre a la seva eina i una pista de bateria al Drumpad.
+
 ### Guitarra virtual (0.43 i 0.44)
 Un instrument de pista que sona amb els teus SoundFonts de guitarra.
 - **Fitxers**: els `.sf2` van a **`Documents\Mibase\SoundFonts\Guitarres`** i les imatges (`.png` o `.jpg`) a **`Documents\Mibase\Guitarres`**. Una imatge va amb un `.sf2` quan el seu nom surt dins del nom del fitxer (`Jaguar.png` amb `FS-Jaguar-I5-HedSound.sf2`). Res d'això va al repositori.
@@ -836,6 +844,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.121.0** — **Patrons de baix**: pestanya nova al Piano Roll, 23 patrons de sèrie que segueixen els acords (arrel, tercera, quinta, apropament a l'acord que ve…), variacions per part, editor propi amb «Els meus baixos» i variacions desades, i doble clic que obre l'eina de baix en un clip de baix.
 - **1.120.0** — «Après per Mibase» endreçat: **un patró per cançó** (només el títol), amb les parts (estrofa, pre-tornada, tornada, pont) com a **variacions** als botons de la dreta; els rasgueigs **repetits** fora; carpetes pel ritme (corxeres/semicorxeres, obert/tallat).
 - **1.119.0** — Patrons: carpeta **«Après per Mibase»** amb un rasgueig de guitarra i una base de piano per a cada part de les cançons analitzades pel Lector («Títol · Part»), fets a partir del ritme de l'acompanyament.
 - **1.118.0** — Estudi: les **notes escrites segueixen la pista d'Acords** (no només els patrons). «Passa a pistes» del Song Creator ho encén al baix, als acords, als pads i a la veu: canvia un acord i les notes s'hi mouen (l'arrel a l'arrel, la tercera a la tercera...). Els retocs a mà es respecten.
