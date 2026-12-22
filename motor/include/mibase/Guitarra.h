@@ -3,6 +3,8 @@
 // No és cap instrument: genera notes que després sonen amb el so que tingui la pista (sinte, samplejador o VST3).
 #include "Harmonia.h"
 #include "PartCanco.h"
+#include "Baix.h"
+#include "Piano.h"
 #include "Projecte.h"
 #include <array>
 #include <string>
@@ -92,10 +94,13 @@ namespace mibase::guitarra
         int crescendo = 0;              // 0.32: la força puja aquests punts al llarg del patró
         Forma forma = Forma::Oberts;    // 0.49: la forma d'acord que li escau (els de rock: powerchords o octaves)
         bool piano = false;             // 0.47: és un patró de piano (mibase::piano); aquí només hi ha el nom i el dibuix
+        bool baix = false;              // 1.121: és un patró de baix (mibase::baix); aquí només hi ha el nom i el dibuix
         std::string de;                 // 0.53: un rasgueig propi desat com a variació d'aquest patró (id); buit = patró nou
     };
     /** 0.47: els patrons de piano, vistos com a patrons de la llista (nom, grup, dibuix). */
     const std::vector<Patro>& patronsPiano();
+    /** 1.121: els patrons de baix (els de sèrie i els meus, sense les variacions pròpies), vistos com a patrons de la llista. */
+    const std::vector<Patro>& patronsBaix();
     /** Una casella per paraula, separades per espais:
         «D» avall, «U» amunt («d» / «u»: fluix), «.» deixa sonar, «_» silenci, «X» / «x» nota morta (avall / amunt).
         Davant: «P» palm mute («PD», «PU»), «X» nota morta («XD», «XU»), «S» slap («S» o «SD»).
@@ -107,7 +112,7 @@ namespace mibase::guitarra
     /** 1.119: els rasgueigs apresos per Mibase de les cançons de la biblioteca (grup «Après per Mibase…»). patrons()
         els porta al final. posaApresos els canvia (els punters a patrons d'abans deixen de valer). */
     const std::vector<Patro>& apresos();
-    void posaApresos (std::vector<Patro> v);
+    void posaApresos (std::vector<Patro> v, std::vector<Patro> variacions = {}, std::vector<piano::Patro> variacionsPiano = {});
     /** El patró amb aquest id (nullptr si no n'hi ha cap). */
     const Patro* patro (const std::string& id);
 

@@ -27,6 +27,8 @@
 #include <deque>
 #include <set>
 #include <thread>
+#include <optional>
+#include <tuple>
 
 /* 1.33: Song Creator, primera peça: el Lector de cançons.
    - S'afegeix un disc (una carpeta amb mp3): es llegeixen les etiquetes (ID3) i el camí (Grup > Disc > «01 - Títol»),
@@ -489,7 +491,7 @@ namespace
                 codi = executaSeparador (models[im], entrada, dir, fils, res, bat44);
                 if (threadShouldExit()) return;
                 if (codi != 0 && im + 1 < models.size())
-                    res.avisSeparacio = "La targeta gràfica no ha anat (codi " + juce::String ((int) codi) + "): s'ha fet amb el processador";
+                    res.avisSeparacio = "La targeta gràfica no ha anat (codi "_ca + juce::String ((int) codi) + "): s'ha fet amb el processador";
             }
             if (codi != 0 || ! dir.getChildFile ("drums.f32").existsAsFile())
             {
@@ -1057,6 +1059,277 @@ private:
     std::vector<std::pair<juce::Rectangle<int>, std::string>> zones;
 };
 
+// 1.122: el mini editor de la bateria d'una part (des dels dibuixets de la fitxa). Es tria quins cops i a quin carril
+// van (bombo, caixa, charles, plats, tres toms) i, 1.124, a quina casella (de costat: sense quantitzar res més);
+// també s'esborren o s'afegeixen. Cada canvi es desa com a canvi (es fa a tots els compassos de la part on hi és).
+class EditorBateriaPart : public juce::Component
+{
+public:
+    using Patro = mibase::lector::PatroBateria;
+    using Canvi = mibase::lector::CanviBateria;
+    std::function<void (const std::vector<Canvi>&)> onDesa;
+    std::function<void()> onTreu, onEscolta, onTanca;
+    static constexpr int ampleNoms = 88, cw = 20, ch = 22, sep = 14, numC = mibase::lector::numCarrils;
+
+    EditorBateriaPart (Patro p, int caselles, int perTemps, const juce::String& titolPart, bool corregida)
+        : pat (std::move (p)), original (pat), SC (juce::jlimit (1, 16, caselles)), P (juce::jmax (1, perTemps)), titol (titolPart)
+    {
+        for (auto* b : { &btEscolta, &btTreu, &btCancella, &btDesa }) addAndMakeVisible (b);
+        btTreu.setVisible (corregida);
+        btTreu.setTooltip ("Torna a deixar aquesta part com la va trobar el Lector (a totes les parts amb aquest nom)"_ca);
+        btEscolta.setTooltip ("Escolta la part de la cançó (per comparar)"_ca);
+        btEscolta.onClick = [this] { if (onEscolta) onEscolta(); };
+        btTreu.onClick = [this] { if (onTreu) onTreu(); if (onTanca) onTanca(); };
+        btCancella.onClick = [this] { if (onTanca) onTanca(); };
+        btDesa.onClick = [this] { if (onDesa && ! canvis.empty()) onDesa (canvis); if (onTanca) onTanca(); };
+        setWantsKeyboardFocus (true);
+        setSize (juce::jmax (560, 14 + ampleNoms + quadres() * (SC * cw + sep) + 6), 14 + 22 + 18 + numC * ch + 10 + 34 + 12 + 34 + 12);
+    }
+
+    void resized() override
+    {
+        auto b = getLocalBounds().reduced (14, 12).removeFromBottom (30);
+        btEscolta.setBounds (b.removeFromLeft (130));
+        b.removeFromLeft (6);
+        btTreu.setBounds (b.removeFromLeft (170));
+        btDesa.setBounds (b.removeFromRight (90));
+        b.removeFromRight (6);
+        btCancella.setBounds (b.removeFromRight (100));
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (tema::lateral);
+        g.setColour (tema::text);
+        g.setFont (dibuix::lletra (13.5f, true));
+        g.drawText ("Bateria de «"_ca + titol + "»"_ca, 14, 10, getWidth() - 28, 20, juce::Justification::centredLeft, true);
+        for (int c = 0; c < numC; ++c)
+        {
+            g.setColour (color (c));
+            g.setFont (dibuix::lletra (12.0f, true));
+            g.drawText (juce::String::fromUTF8 (nomCarril (c)), 14, y0() + c * ch, ampleNoms - 6, ch, juce::Justification::centredLeft);
+        }
+        for (int q = 0; q < quadres(); ++q)
+        {
+            const int x = x0 (q);
+            g.setColour (tema::suau);
+            g.setFont (dibuix::lletra (11.0f));
+            const bool red = esRedoble (q);
+            g.drawText (red ? juce::String ("Redoble") : (pat.compassos.size() > 1 ? "Compàs "_ca + juce::String (q + 1) : "Compàs"_ca),
+                        x, y0() - 18, SC * cw, 16, juce::Justification::centredLeft);
+            for (int c = 0; c < numC; ++c)
+                for (int s = 0; s < SC; ++s)
+                {
+                    auto r = juce::Rectangle<float> ((float) (x + s * cw), (float) (y0() + c * ch), (float) cw, (float) ch).reduced (1.5f);
+                    const int v = (int) graella (q)[(size_t) c][(size_t) s];
+                    const bool selec = seleccio.count ({ q, c, s }) > 0;
+                    g.setColour (v > 0 ? color (c).withAlpha (0.45f + 0.55f * (float) v / 127.0f)
+                                       : juce::Colours::black.withAlpha (s % P == 0 ? 0.5f : 0.32f));
+                    g.fillRoundedRectangle (r, 3.0f);
+                    if (selec) { g.setColour (juce::Colours::white); g.drawRoundedRectangle (r.reduced (0.5f), 3.0f, 2.0f); }
+                    if ((v > 0) != (graellaOriginal (q)[(size_t) c][(size_t) s] > 0))   // el que ha canviat: un puntet
+                    {
+                        g.setColour (juce::Colours::white.withAlpha (0.8f));
+                        g.fillEllipse (r.getRight() - 6.0f, r.getY() + 2.0f, 4.0f, 4.0f);
+                    }
+                }
+        }
+        if (movent && (filaDelta != 0 || casDelta != 0) && potMoure (filaDelta, casDelta))
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.7f));
+            for (auto& [q, c, s] : seleccio)
+                g.drawRect (juce::Rectangle<float> ((float) (x0 (q) + (s + casDelta) * cw), (float) (y0() + (c + filaDelta) * ch), (float) cw, (float) ch).reduced (2.0f), 1.5f);
+        }
+        if (rectangle) { g.setColour (tema::accent.withAlpha (0.25f)); g.fillRect (*rectangle); g.setColour (tema::accent); g.drawRect (*rectangle, 1); }
+        g.setColour (tema::suau);
+        g.setFont (dibuix::lletra (11.0f));
+        g.drawFittedText ("Tria cops (clic, Ctrl + clic o un requadre) i arrossega'ls (o fletxes): amunt i avall canvien de peça; de costat, de casella, amb la seva força. "
+                          "Supr: els esborra · clic en una casella buida: un cop nou · clic al nom d'una peça: omple-la o buida-la. Es corregeixen tots els compassos de la part."_ca,
+                          14, y0() + numC * ch + 8, getWidth() - 28, 32, juce::Justification::topLeft, 2, 0.85f);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        grabKeyboardFocus();
+        mogut = false;
+        filaDelta = casDelta = 0;
+        inici = e.getPosition();
+        if (e.x < 14 + ampleNoms && e.y >= y0() && e.y < y0() + numC * ch) { menuFila ((e.y - y0()) / ch); return; }   // el nom d'una peça
+        const auto cel = celaA (e.getPosition());
+        if (! cel) { if (! e.mods.isCommandDown()) seleccio.clear(); comencaRect = true; repaint(); return; }
+        const auto [q, c, s] = *cel;
+        if (graella (q)[(size_t) c][(size_t) s] > 0)
+        {
+            if (e.mods.isCommandDown()) { if (! seleccio.erase (*cel)) seleccio.insert (*cel); }
+            else if (seleccio.count (*cel) == 0) seleccio = { *cel };
+            movent = seleccio.count (*cel) > 0;
+            celaInici = *cel;
+        }
+        else
+        {
+            buida = *cel;   // si no s'arrossega: un cop nou
+            if (! e.mods.isCommandDown()) seleccio.clear();
+            comencaRect = true;
+        }
+        repaint();
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (e.getDistanceFromDragStart() > 3) mogut = true;
+        if (movent)
+        {
+            const auto [q, c, s] = celaInici;
+            filaDelta = juce::jlimit (0, numC - 1, (e.y - y0()) / ch) - c;
+            casDelta = (int) std::floor ((double) (e.x - x0 (q)) / cw) - s;
+        }
+        else if (comencaRect && mogut)
+        {
+            rectangle = juce::Rectangle<int> (inici, e.getPosition());
+            for (int q = 0; q < quadres(); ++q)
+                for (int c = 0; c < numC; ++c)
+                    for (int s = 0; s < SC; ++s)
+                        if (graella (q)[(size_t) c][(size_t) s] > 0 && rectangle->intersects (juce::Rectangle<int> (x0 (q) + s * cw, y0() + c * ch, cw, ch)))
+                            seleccio.insert ({ q, c, s });
+        }
+        repaint();
+    }
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (movent && (filaDelta != 0 || casDelta != 0)) mou (filaDelta, casDelta);
+        else if (comencaRect && ! mogut && buida)
+        {
+            const auto [q, c, s] = *buida;
+            fes ({ Canvi::Tipus::Afegeix, q, { { c, s, 100, 0 } } });
+            seleccio = { *buida };
+        }
+        movent = comencaRect = false;
+        buida.reset();
+        rectangle.reset();
+        filaDelta = casDelta = 0;
+        repaint();
+    }
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        if (k == juce::KeyPress::upKey) { mou (-1, 0); return true; }
+        if (k == juce::KeyPress::downKey) { mou (1, 0); return true; }
+        if (k == juce::KeyPress::leftKey) { mou (0, -1); return true; }
+        if (k == juce::KeyPress::rightKey) { mou (0, 1); return true; }
+        if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey)
+        {
+            std::map<int, Canvi> perQuadre;
+            for (auto& [q, c, s] : seleccio) { auto& x = perQuadre[q]; x.tipus = Canvi::Tipus::Esborra; x.quadre = q; x.cops.push_back ({ c, s, 0, 0 }); }
+            for (auto& [q, x] : perQuadre) fes (x);
+            seleccio.clear();
+            repaint();
+            return true;
+        }
+        if (k == juce::KeyPress::returnKey) { btDesa.triggerClick(); return true; }
+        return false;
+    }
+
+private:
+    using Cela = std::tuple<int, int, int>;   // quadre, carril, casella
+    Patro pat, original;
+    const int SC, P;
+    juce::String titol;
+    std::vector<Canvi> canvis;
+    std::set<Cela> seleccio;
+    bool movent = false, comencaRect = false, mogut = false;
+    int filaDelta = 0, casDelta = 0;
+    Cela celaInici { 0, 0, 0 };
+    juce::Point<int> inici;
+    std::optional<Cela> buida;
+    std::optional<juce::Rectangle<int>> rectangle;
+    Boto btEscolta { "Escolta la part", std::nullopt, Boto::Estil::Secundari };
+    Boto btTreu { "Torna al del Lector", std::nullopt, Boto::Estil::Secundari };
+    Boto btCancella { "Cancel·la"_ca, std::nullopt, Boto::Estil::Secundari };
+    Boto btDesa { "Desa", std::nullopt, Boto::Estil::Primari };
+
+    static const char* nomCarril (int c)
+    {
+        static const char* const n[numC] = { "Bombo", "Caixa", "Charles", "Plats", "Tom 1", "Tom 2", "Tom 3 (terra)" };
+        return n[c];
+    }
+    static juce::Colour color (int c)
+    {
+        const juce::Colour cs[numC] = { tema::accent, tema::guitarra, tema::veu, tema::sinte, tema::bateria,
+                                        tema::bateria.withRotatedHue (0.06f), tema::bateria.withRotatedHue (0.12f) };
+        return cs[c];
+    }
+    int quadres() const { return (int) pat.compassos.size() + (pat.teRedoble ? 1 : 0); }
+    bool esRedoble (int q) const { return pat.teRedoble && q == (int) pat.compassos.size(); }
+    int y0() const { return 14 + 22 + 18; }
+    int x0 (int q) const { return 14 + ampleNoms + q * (SC * cw + sep); }
+    mibase::lector::Graella& graella (int q) { return q < (int) pat.compassos.size() ? pat.compassos[(size_t) q] : pat.redoble; }
+    const mibase::lector::Graella& graellaOriginal (int q) const { return q < (int) original.compassos.size() ? original.compassos[(size_t) q] : original.redoble; }
+    std::optional<Cela> celaA (juce::Point<int> p) const
+    {
+        if (p.y < y0() || p.y >= y0() + numC * ch) return std::nullopt;
+        for (int q = 0; q < quadres(); ++q)
+            if (p.x >= x0 (q) && p.x < x0 (q) + SC * cw) return Cela { q, (p.y - y0()) / ch, (p.x - x0 (q)) / cw };
+        return std::nullopt;
+    }
+    /** Fa un canvi: es veu al patró i es guarda per desar-lo. */
+    void fes (const Canvi& c)
+    {
+        if (c.cops.empty()) return;
+        canvis.push_back (c);
+        mibase::lector::aplicaCanvis (pat, { c });
+        repaint();
+    }
+    bool potMoure (int dc, int ds) const
+    {
+        if (seleccio.empty()) return false;
+        for (auto& [q, c, s] : seleccio) if (c + dc < 0 || c + dc >= numC || s + ds < 0 || s + ds >= SC) return false;
+        return true;
+    }
+    /** Els cops triats van «dc» peces amunt o avall i «ds» caselles de costat (dins del seu compàs). */
+    void mou (int dc, int ds)
+    {
+        if ((dc == 0 && ds == 0) || ! potMoure (dc, ds)) return;
+        std::map<int, Canvi> perQuadre;
+        std::set<Cela> nova;
+        for (auto& [q, c, s] : seleccio)
+        {
+            auto& x = perQuadre[q];
+            x.tipus = Canvi::Tipus::Mou; x.quadre = q;
+            x.cops.push_back ({ c, s, c + dc, s + ds });
+            nova.insert ({ q, c + dc, s + ds });
+        }
+        for (auto& [q, x] : perQuadre) fes (x);
+        seleccio = std::move (nova);
+        repaint();
+    }
+    /** Clic al nom d'una peça: omplir-la (a negres, corxeres, setzenes) o buidar-la, a tots els compassos del patró. */
+    void menuFila (int c)
+    {
+        juce::PopupMenu m;
+        m.addSectionHeader (juce::String::fromUTF8 (nomCarril (c)));
+        m.addItem (1, P == 3 ? "Omple-la a cada temps"_ca : "Omple-la a negres"_ca);
+        if (P == 4) m.addItem (2, "Omple-la a corxeres"_ca);
+        m.addItem (3, P == 3 ? "Omple-la a cada casella (tresets)"_ca : "Omple-la a setzenes"_ca);
+        m.addSeparator();
+        m.addItem (4, "Buida-la"_ca);
+        juce::Component::SafePointer<EditorBateriaPart> jo (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (juce::Rectangle<int> (14, y0() + c * ch, ampleNoms, ch))), [jo, c] (int r)
+        {
+            if (jo == nullptr || r <= 0) return;
+            const int pas = r == 1 ? jo->P : r == 2 ? 2 : 1;
+            for (int q = 0; q < (int) jo->pat.compassos.size(); ++q)
+            {
+                Canvi x;
+                x.quadre = q;
+                x.tipus = r == 4 ? Canvi::Tipus::Esborra : Canvi::Tipus::Afegeix;
+                for (int s = 0; s < jo->SC; s += (r == 4 ? 1 : pas))
+                    if ((r == 4) == (jo->graella (q)[(size_t) c][(size_t) s] > 0))
+                        x.cops.push_back ({ c, s, c == mibase::lector::Charles ? 70 : 95, 0 });
+                jo->fes (x);
+            }
+            jo->seleccio.clear();
+        });
+    }
+};
+
 class PanellFitxa : public juce::Component, private juce::TextEditor::Listener
 {
 public:
@@ -1126,7 +1399,7 @@ public:
         btDoble.onClick = [this] { if (onTempo) onTempo (2.0); };
         btMeitat.onClick = [this] { if (onTempo) onTempo (0.5); };
         btTon.onClick = [this] { menuTonalitat(); };
-        btReferencia.onClick = [this] { if (auto* f = fitxa()) { f->referencia = btReferencia.getToggleState(); canviat (f->referencia ? "Marcada com a referència" : "Ja no és de referència"); } };
+        btReferencia.onClick = [this] { if (auto* f = fitxa()) { f->referencia = btReferencia.getToggleState(); canviat (f->referencia ? "Marcada com a referència"_ca : "Ja no és de referència"_ca); } };
         btRevisada.onClick = [this] { if (auto* f = fitxa()) { f->revisada = btRevisada.getToggleState(); canviat (f->revisada ? "Revisada" : "Torna a estar per revisar"); } };
         btReanalitza.onClick = [this] { if (onReanalitza) onReanalitza(); };
         btEditaEstructura.onClick = [this] { if (onEditaEstructura) onEditaEstructura(); };   // 1.87
@@ -1390,6 +1663,46 @@ public:
         contRitmes.repaint();
     }
 
+    /** 1.122: corregir a mà la bateria d'una part (els dibuixets de la fitxa). */
+    void obreEditorBateria (int idx, juce::Rectangle<int> onEs)
+    {
+        auto* f = fitxa ? fitxa() : nullptr;
+        if (f == nullptr || idx < 0 || idx >= (int) f->seccions.size()) return;
+        const auto sc = f->seccions[(size_t) idx];
+        const auto pat = mibase::cancons::patroBateria (*f, sc);
+        if (pat.buit()) return;
+        auto ed = std::make_unique<EditorBateriaPart> (pat, mibase::cancons::casellesRitme (*f), f->perTempsRitme == 3 ? 3 : 4, S (sc.nom),
+                                                       mibase::cancons::bateriaCorregida (*f, sc.nom));
+        juce::Component::SafePointer<PanellFitxa> jo (this);
+        const std::string fitxer = f->fitxer, nom = sc.nom;
+        auto busca = [jo, fitxer]() -> Fitxa*
+        {
+            if (jo == nullptr || ! jo->fitxa) return nullptr;
+            auto* g = jo->fitxa();
+            return g != nullptr && g->fitxer == fitxer ? g : nullptr;
+        };
+        ed->onDesa = [jo, busca, sc] (const std::vector<mibase::lector::CanviBateria>& canvis)
+        {
+            auto* g = busca();
+            if (g == nullptr) return;
+            const int n = mibase::cancons::corregeixBateria (*g, sc, canvis);
+            if (n > 0 && jo->onCanvi) jo->onCanvi ("Bateria de «"_ca + S (sc.nom) + "» corregida ("_ca + juce::String (n) + (n == 1 ? " compàs)"_ca : " compassos)"_ca));
+            jo->contRitmes.repaint();
+        };
+        ed->onTreu = [jo, busca, nom]
+        {
+            auto* g = busca();
+            if (g == nullptr) return;
+            if (mibase::cancons::treuCorreccionsBateria (*g, nom) > 0 && jo->onCanvi) jo->onCanvi ("Bateria de «"_ca + S (nom) + "»: torna la del Lector"_ca);
+            jo->contRitmes.repaint();
+        };
+        ed->onEscolta = [jo, idx] { if (jo != nullptr && jo->onEscoltaDes) jo->onEscoltaDes (idx); };
+        auto* edp = ed.get();
+        auto& caixa = juce::CallOutBox::launchAsynchronously (std::move (ed), onEs, nullptr);
+        juce::Component::SafePointer<juce::CallOutBox> cx (&caixa);
+        edp->onTanca = [cx] { if (cx != nullptr) cx->dismiss(); };
+    }
+
     /** 1.97.1: l'alçada que necessita la fitxa (dins de la vista que es desplaça); com a mínim, la de la vista. */
     int alcadaMinima = 0;
     void demanaAlcada (int h)
@@ -1411,6 +1724,7 @@ public:
     public:
         explicit ContingutRitmes (PanellFitxa& p) : o (p) {}
         std::vector<std::pair<juce::Rectangle<int>, int>> zones;   // play de cada fila (índex de la part)
+        std::vector<std::pair<juce::Rectangle<int>, int>> zonesBateria;   // 1.122: els dibuixets de la bateria (es cliquen per corregir-los)
 
         std::vector<const mibase::lector::Seccio*> parts() const
         {
@@ -1430,10 +1744,12 @@ public:
         void paint (juce::Graphics& g) override
         {
             zones.clear();
+            zonesBateria.clear();
             auto* f = o.fitxa ? o.fitxa() : nullptr;
             if (f == nullptr) return;
             const auto ps = parts();
-            const juce::Colour colors[mibase::lector::numCarrils] = { tema::accent, tema::guitarra, tema::veu, tema::sinte, tema::bateria };
+            const juce::Colour colors[mibase::lector::numCarrils] = { tema::accent, tema::guitarra, tema::veu, tema::sinte, tema::bateria,
+                                                                      tema::bateria.withRotatedHue (0.06f), tema::bateria.withRotatedHue (0.12f) };
             auto zl = getLocalBounds();
             auto filaPart = [&] (const mibase::lector::Seccio& sc)
             {
@@ -1492,8 +1808,10 @@ public:
                     continue;
                 }
                 const int quadres = (int) pat.compassos.size() + (pat.teRedoble ? 1 : 0);
-                const int lloc = fila.getWidth() - 6 * quadres - (pat.teRedoble ? 54 : 0);
+                const int lloc = fila.getWidth() - 6 * quadres - (pat.teRedoble ? 54 : 0) - 22;
                 const int w = juce::jlimit (24, 110, lloc / juce::jmax (1, quadres));
+                const int idxSc = (int) (sc - f->seccions.data());
+                const int xIni = fila.getX();
                 for (auto& comp : pat.compassos)
                 {
                     dibuixaCompas (comp, fila.removeFromLeft (w).withSizeKeepingCentre (w, 18));
@@ -1507,6 +1825,9 @@ public:
                     fila.removeFromLeft (4);
                     dibuixaCompas (pat.redoble, fila.removeFromLeft (w).withSizeKeepingCentre (w, 18));
                 }
+                zonesBateria.push_back ({ juce::Rectangle<int> (xIni, fila.getY(), fila.getX() - xIni, fila.getHeight()), idxSc });   // 1.122
+                if (mibase::cancons::bateriaCorregida (*f, sc->nom))   // 1.122: corregida a mà
+                    dibuix::pintaIcona (g, dibuix::Icona::Llapis, fila.removeFromLeft (20).withSizeKeepingCentre (14, 14).toFloat(), tema::accent);
             }
             // ---- Baix ----
             zl.removeFromTop (12);
@@ -1526,12 +1847,15 @@ public:
         {
             bool sobre = false;
             for (auto& [z, i] : zones) sobre = sobre || z.contains (e.getPosition());
+            for (auto& [z, i] : zonesBateria) sobre = sobre || z.contains (e.getPosition());   // 1.122
             setMouseCursor (sobre ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
         }
         void mouseDown (const juce::MouseEvent& e) override
         {
             for (auto& [z, i] : zones)
                 if (z.contains (e.getPosition())) { if (o.onEscolta) o.onEscolta (i); return; }
+            for (auto& [z, i] : zonesBateria)   // 1.122: el mini editor de la bateria
+                if (z.contains (e.getPosition())) { o.obreEditorBateria (i, localAreaToGlobal (z)); return; }
         }
     private:
         PanellFitxa& o;
@@ -3084,7 +3408,7 @@ private:
         }
         juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Recupera les parts corregides"_ca,
             "Hi ha "_ca + juce::String (n) + " cançons amb parts (o tempo, tonalitat, acords) corregides a mà a les còpies que ara no hi són. "
-            "Es tornen a posar (la resta no es toca). La biblioteca d'ara es guarda com a «biblioteca (abans de recuperar).json».",
+            "Es tornen a posar (la resta no es toca). La biblioteca d'ara es guarda com a «biblioteca (abans de recuperar).json»."_ca,
             "Recupera-les", "Cancel·la"_ca, this,
             juce::ModalCallbackFunction::create ([this, prova, n, sp = juce::Component::SafePointer<Contingut> (this)] (int res)
             {
@@ -3113,7 +3437,7 @@ private:
             auto nova = std::make_shared<Biblioteca> (std::move (*b));
             juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Recupera la còpia"_ca,
                 "La biblioteca d'ara ("_ca + juce::String ((int) bib.cancons.size()) + " cançons) se substitueix per la còpia ("_ca
-                + juce::String ((int) nova->cancons.size()) + " cançons). La d'ara es guarda com a «biblioteca (abans de recuperar).json».",
+                + juce::String ((int) nova->cancons.size()) + " cançons). La d'ara es guarda com a «biblioteca (abans de recuperar).json»."_ca,
                 "Recupera-la", "Cancel·la"_ca, this,
                 juce::ModalCallbackFunction::create ([this, sp, nova, nom = f.getFileName()] (int res)
                 {
@@ -3851,7 +4175,7 @@ private:
         juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Comença de zero"_ca,
             "S'esborrarà tot el que se sap de «"_ca + S (f->meta.titol) + "»: l'anàlisi, la bateria, el baix, els acords, les parts, "
             "el tempo, el compàs, les banderetes i les correccions que hi hagis fet. Es queden el títol, els estils i les etiquetes. "
-            "Després es torna a analitzar.",
+            "Després es torna a analitzar."_ca,
             "Esborra-ho"_ca, "Cancel·la"_ca, this,
             juce::ModalCallbackFunction::create ([this, fitxer, sp = juce::Component::SafePointer<Contingut> (this)] (int res)
             {
@@ -3881,7 +4205,7 @@ private:
         if (f == nullptr) return;
         juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Treu la cançó"_ca,
             "Es treurà «"_ca + S (f->meta.titol) + "» de la biblioteca, amb tot el que se'n sap (anàlisi, correccions, estils i etiquetes). "
-            "El fitxer de música no s'esborra: si la tornes a afegir (amb el seu disc), s'analitzarà de nou.",
+            "El fitxer de música no s'esborra: si la tornes a afegir (amb el seu disc), s'analitzarà de nou."_ca,
             "Treu-la"_ca, "Cancel·la"_ca, this,
             juce::ModalCallbackFunction::create ([this, fitxer, sp = juce::Component::SafePointer<Contingut> (this)] (int res)
             {
@@ -4534,7 +4858,7 @@ private:
     Boto btTreuDisc { "Treu-lo", std::nullopt, Boto::Estil::Secundari };
     Boto btCopia { "Copia el resultat del disc", std::nullopt, Boto::Estil::Secundari };
     Boto btReanalitzaDisc { "Torna a analitzar el disc", std::nullopt, Boto::Estil::Secundari };   // 1.36
-    Boto btAturaAnalisi { "Atura l'anàlisi", std::nullopt, Boto::Estil::Secundari };   // 1.106
+    Boto btAturaAnalisi { "Atura l'anàlisi"_ca, std::nullopt, Boto::Estil::Secundari };   // 1.106
     Boto btBiblioteca { "Biblioteca", dibuix::Icona::FletxaAvall, Boto::Estil::Secundari };          // 1.50
     bool copiaExternaFeta = false;
     Boto btEstilNou { "Estil nou...", dibuix::Icona::Mes, Boto::Estil::Secundari };

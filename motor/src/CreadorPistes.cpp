@@ -8,6 +8,7 @@
 #include "mibase/SegueixAcords.h"
 
 #include <algorithm>
+#include <array>
 
 namespace mibase::creador
 {
@@ -25,7 +26,15 @@ namespace mibase::creador
             p.tonalitatAuto = false;
         }
         for (auto& pt : r.parts) res.compassos += std::max (1, pt.compassos);
+        // 1.123: un compàs més al final: l'acord de la tònica que es deixa sonar (la cançó no queda penjada)
+        const int compasFinal = res.compassos;
+        res.compassos += 1;
         const double ini = edicio::segonsDeCompas (p, compas0), fi = edicio::segonsDeCompas (p, compas0 + res.compassos);
+        const long long tFinal = (long long) compasFinal * 4 * ticksPerNegra, llargFinal = 4 * ticksPerNegra;
+        const auto& darrera = r.parts.back();
+        const int to = ((r.to % 12) + 12) % 12;
+        const std::array<int, 3> triada { 0, r.menor ? 3 : 4, 7 };
+        auto mesPropera = [] (int pc, int centre) { int n = centre - 6; while (((n % 12) + 12) % 12 != pc) ++n; return n; };
         // els ticks del Creador (120 per temps) als del projecte (960 per negra)
         const long long factor = ticksPerNegra / musics::ticksTemps;
         const auto notes = notesPerPaper (r, -1);
@@ -56,7 +65,17 @@ namespace mibase::creador
                     for (auto& pt : r.parts)
                     {
                         const int n = std::max (1, pt.compassos);
-                        if (tocaALaPart (r, paper, pt) && ! (paper == PaperAcords && acompCallaA (r, pt.nom)))
+                        // 1.124: on la guitarra no toca, el bloc hi és igualment però silenciat (un clic l'encén)
+                        const bool toca = tocaALaPart (r, paper, pt) && ! (paper == PaperAcords && acompCallaA (r, pt.nom));
+                        if (! toca && ! calla (r, paper))
+                        {
+                            const auto var = guitarra::variacioPart (*base, (PartCanco) partCancoDe (pt.nom, pt.intensitat));
+                            auto b = guitarra::blocDe (&var, k0 * 4 * ticksPerNegra, (long long) n * 4 * ticksPerNegra, 0.12,
+                                                       (unsigned) std::hash<std::string> {} ("gtr|" + pt.nom), std::clamp (70 + 10 * pt.intensitat, 60, 112));
+                            b.silenciat = true;
+                            guitarra::posaBloc (c, b);
+                        }
+                        if (toca)
                         {
                             const auto var = guitarra::variacioPart (*base, (PartCanco) partCancoDe (pt.nom, pt.intensitat));
                             const int vel = std::clamp (70 + 10 * pt.intensitat, 60, 112);
@@ -73,6 +92,9 @@ namespace mibase::creador
                         }
                         k0 += n;
                     }
+                    // 1.123: el final: l'acord sencer, una sola vegada, deixant-lo sonar
+                    if (tocaALaPart (r, paper, darrera) && ! (paper == PaperAcords && acompCallaA (r, darrera.nom)))
+                        guitarra::posaBloc (c, guitarra::blocDe (nullptr, tFinal, llargFinal, 0.0, 1u, 96));
                 }
                 t.clips.push_back (c);
                 pistesGuitarra.push_back (t.id);
@@ -89,6 +111,32 @@ namespace mibase::creador
                 if (n.to < 0 || n.to > 127) continue;
                 c.notes.push_back (n);
             }
+            // 1.123: el final: els que toquen a l'última part fan l'acord de la tònica (la bateria, bombo i plat; el baix,
+            // l'arrel; la veu, res) i el deixen sonar
+            const bool esVeu = paper >= numPapers && paper < numMusics (r) && r.extres[(size_t) (paper - numPapers)].rol == 2;
+            if (! esVeu && ! c.notes.empty() && tocaALaPart (r, paper, darrera))
+            {
+                if (paper == PaperBateria)
+                {
+                    for (int gm : { 36, 49 }) c.notes.push_back ({ tFinal, ticksPerNegra, kit.empty() ? gm : notaDeKit (gm, kit), gm == 49 ? 112 : 104, 0 });
+                }
+                else
+                {
+                    // al registre de les últimes notes que ha tocat
+                    long long desDe = std::max (0LL, tFinal - 4 * 4 * ticksPerNegra);
+                    int suma = 0, quantes = 0, minim = 127;
+                    for (auto& n : c.notes) if (n.ini >= desDe) { suma += n.to; ++quantes; minim = std::min (minim, n.to); }
+                    if (quantes == 0) for (auto& n : c.notes) { suma += n.to; ++quantes; minim = std::min (minim, n.to); }
+                    const int centre = suma / std::max (1, quantes);
+                    if (paper == PaperBaix)
+                        c.notes.push_back ({ tFinal, llargFinal * 95 / 100, std::clamp (mesPropera (to, minim + 3), 0, 127), 100, 0 });
+                    else
+                    {
+                        const int arrel = mesPropera (to, centre - 4);
+                        for (int iv : triada) c.notes.push_back ({ tFinal, llargFinal * 95 / 100, std::clamp (arrel + iv, 0, 127), 88, 0 });
+                    }
+                }
+            }
             std::sort (c.notes.begin(), c.notes.end(), [] (const Nota& a, const Nota& b) { return a.ini < b.ini; });
             t.clips.push_back (c);
             if (paper != PaperBateria) { t.segueixAcords = true; pistesQueSegueixen.push_back (t.id); }
@@ -96,10 +144,11 @@ namespace mibase::creador
         }
         // la pista d'Acords: un acord per compàs (els iguals seguits, junts) i les parts a la regla
         double c = compas0;
-        for (auto& pt : r.parts)
+        for (size_t ip = 0; ip < r.parts.size(); ++ip)
         {
+            const auto& pt = r.parts[ip];
             const int n = std::max (1, pt.compassos);
-            edicio::creaPart (p, pt.nom, c, c + n, 0);
+            edicio::creaPart (p, pt.nom, c, c + n + (ip + 1 == r.parts.size() ? 1 : 0), 0);   // 1.123: l'última s'allarga amb el compàs final
             ++res.parts;
             int k = 0;
             while (k < n)
@@ -113,6 +162,11 @@ namespace mibase::creador
             }
             c += n;
         }
+        // 1.123: el compàs final, a la pista d'Acords: la tònica
+        if (edicio::posaAcord (p, edicio::segonsDeCompas (p, c), edicio::segonsDeCompas (p, c + 1), acordDeGrau (r.menor ? "i" : "I", r.to, r.menor)) >= 0) ++res.acords;
+        // 1.123: les banderetes d'inici i de final de la cançó: al principi i al final (amb un segon i mig perquè soni la cua)
+        p.iniciCanco = ini;
+        p.fiCanco = fi + 1.5;
         // 1.92: les guitarres de Mibase: les notes dels blocs, amb els acords que ara ja són a la pista d'Acords
         for (auto& id : pistesGuitarra)
             for (auto& t : p.pistes)

@@ -30,7 +30,8 @@ public:
 
     static constexpr int ampleLlista = 330, ampleDreta = 470, altDibuix = 150;
 
-    FinestraPatronsInstrument (bool esPiano, const std::string& triat) : piano (esPiano)
+    /** tipus: 0 guitarra, 1 piano, 2 baix (1.121). */
+    FinestraPatronsInstrument (int tipus, const std::string& triat) : piano (tipus == 1), baix (tipus == 2)
     {
         for (auto* c : std::initializer_list<juce::Component*> { &cerca, &btGrup, &llista, &selVariacio, &selForma, &btDreta, &btEsquerra,
                                                                  &selOn, &btEscolta, &btBucle, &btAtura, &btPosa })
@@ -43,7 +44,7 @@ public:
             // 0.66: i la variació (Estrofa, Tornada…), si és de les de fàbrica
             if (m.id == triat.substr (0, triat.find ('~'))) m.part = (int) mibase::guitarra::partDe (triat);
         }
-        if (mibase::guitarra::patro (m.id) == nullptr || mibase::guitarra::patro (m.id)->piano != piano) m.id = totsElsPatrons().front()->id;
+        if (const auto* q = mibase::guitarra::patro (m.id); q == nullptr || q->piano != piano || q->baix != baix) m.id = totsElsPatrons().front()->id;
 
         cerca.setFont (dibuix::lletra (13.5f));
         cerca.setTextToShowWhenEmpty ("Cerca pel nom…"_ca, tema::suau);
@@ -64,7 +65,7 @@ public:
         selVariacio.onCanvi = [this] (int v) { memoria().part = v; canviat(); };
 
         selForma.setLlum (vintage::ledTaronja);
-        selForma.setVisible (! piano);
+        selForma.setVisible (! piano && ! baix);
         selForma.setTooltip ("Com es toquen els acords: oberts, powerchords (fonamental i quinta) o octaves"_ca);
         selForma.onCanvi = [this] (int f) { if (onForma) onForma (f); canviat(); };
         for (auto* b : { &btDreta, &btEsquerra })
@@ -148,7 +149,7 @@ public:
             g.setFont (dibuix::lletra (10.5f, true));
             g.drawText (t, r, juce::Justification::centredLeft);
         };
-        titol ({ 10, 10, ampleLlista, 16 }, (piano ? "PATRONS DE PIANO · "_ca : "PATRONS DE GUITARRA · "_ca)
+        titol ({ 10, 10, ampleLlista, 16 }, (baix ? "PATRONS DE BAIX · "_ca : piano ? "PATRONS DE PIANO · "_ca : "PATRONS DE GUITARRA · "_ca)
                                               + juce::String ((int) visibles.size()) + " de " + juce::String ((int) totsElsPatrons().size()));
         const int x = 10 + ampleLlista + 12, w = ampleDreta;
         const auto* p = mibase::guitarra::patro (idVariacio());
@@ -167,8 +168,8 @@ public:
         titol ({ x, selVariacio.getY() - 18, w, 16 }, "VARIACIÓ (PER A QUINA PART DE LA CANÇÓ)"_ca);
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (11.5f));
-        g.drawFittedText (juce::String::fromUTF8 (mibase::ajudaPart (part(), piano)), x, selVariacio.getBottom() + 3, w, 18, juce::Justification::centredLeft, 1, 0.8f);
-        titol ({ x, selForma.getY() - 18, w, 16 }, piano ? "MANS QUE ES POSEN"_ca : "ACORDS"_ca);
+        g.drawFittedText (baix ? ajudaBaix (part()) : juce::String::fromUTF8 (mibase::ajudaPart (part(), piano)), x, selVariacio.getBottom() + 3, w, 18, juce::Justification::centredLeft, 1, 0.8f);
+        if (! baix) titol ({ x, selForma.getY() - 18, w, 16 }, piano ? "MANS QUE ES POSEN"_ca : "ACORDS"_ca);
         titol ({ x, selOn.getY() - 18, w, 16 }, "ON ES POSA"_ca);
 
         pintaDibuix (g);
@@ -183,7 +184,18 @@ public:
 private:
     /** El que es recorda mentre el programa és obert (una per a la guitarra i una per al piano). */
     struct Memoria { std::string id, grup; int part = 0, on = 0; unsigned mans = 3u; };
-    Memoria& memoria() const { static Memoria g, p; return piano ? p : g; }
+    Memoria& memoria() const { static Memoria g, p, b; return baix ? b : piano ? p : g; }
+    static juce::String ajudaBaix (mibase::PartCanco v)   // 1.121
+    {
+        switch (v)
+        {
+            case mibase::PartCanco::Estrofa: return "Més buit: només les notes que cauen a temps, deixant sonar"_ca;
+            case mibase::PartCanco::PreTornada: return "Corxeres d'arrel que empenyen cap a la tornada"_ca;
+            case mibase::PartCanco::Tornada: return "Ple: l'octava als contratemps i l'u marcat"_ca;
+            case mibase::PartCanco::Pont: return "Notes llargues: l'arrel i la quinta"_ca;
+            default: return "Tal com és el patró. Les notes surten dels acords (arrel, tercera, quinta…)"_ca;
+        }
+    }
 
     mibase::PartCanco part() const { return (mibase::PartCanco) juce::jlimit (0, mibase::numPartsCanco - 1, memoria().part); }
     std::string idVariacio() const
@@ -197,6 +209,7 @@ private:
     {
         std::vector<const mibase::guitarra::Patro*> v;
         if (piano) { for (auto& p : mibase::guitarra::patronsPiano()) v.push_back (&p); return v; }
+        if (baix) { for (auto& p : mibase::guitarra::patronsBaix()) v.push_back (&p); return v; }   // 1.121
         for (auto& p : mibase::guitarra::propis()) if (p.de.empty()) v.push_back (&p);   // 0.53: les variacions pròpies, a la columna
         for (auto& p : mibase::guitarra::patrons()) v.push_back (&p);
         return v;
@@ -365,7 +378,7 @@ private:
 
     void pintaDibuix (juce::Graphics& g)
     {
-        if (! piano) { pintaRasgueig (g); return; }
+        if (! piano && ! baix) { pintaRasgueig (g); return; }
         // Un petit piano roll amb el que sonarà: quatre compassos amb els acords de prova (els del clip, o els de la tonalitat).
         const auto z = zonaDibuix;
         g.setColour (juce::Colours::black.withAlpha (0.30f));
@@ -390,7 +403,7 @@ private:
             g.setColour (tema::bateria);
             g.drawText (juce::String::fromUTF8 (a.acord.c_str()), juce::Rectangle<float> (xa + 4.0f, (float) z.getY() + 1.0f, xDe (a.fi) - xa - 6.0f, 14.0f), juce::Justification::centredLeft, true);
         }
-        const auto col = piano ? tema::midi : tema::guitarra;
+        const auto col = baix ? tema::accent : piano ? tema::midi : tema::guitarra;
         for (auto& n : pr.notes)
         {
             const float vel = (float) n.vel / 127.0f;
@@ -415,12 +428,12 @@ private:
     void selectedRowsChanged (int fila) override
     {
         if (fila < 0 || fila >= (int) visibles.size() || visibles[(size_t) fila]->id == memoria().id) return;
-        tria (fila);
+        tria (fila, false);   // 1.125: un clic només el mira aquí (l'editor no canvia)
     }
     void listBoxItemDoubleClicked (int fila, const juce::MouseEvent&) override
     {
         if (fila < 0 || fila >= (int) visibles.size()) return;
-        if (visibles[(size_t) fila]->id != memoria().id) tria (fila);
+        tria (fila, true);    // 1.125: doble clic: passa a ser el patró triat de l'editor (i se sent)
         sona();
     }
     juce::String getTooltipForRow (int fila) override
@@ -428,10 +441,10 @@ private:
         if (fila < 0 || fila >= (int) visibles.size()) return {};
         return nomGrup (visibles[(size_t) fila]->grup) + " · "_ca + juce::String::fromUTF8 (visibles[(size_t) fila]->dibuix.c_str());
     }
-    void tria (int fila)
+    void tria (int fila, bool aplica)
     {
         memoria().id = visibles[(size_t) fila]->id;
-        if (onTria) onTria (memoria().id);   // pot canviar la forma (els de rock porten powerchords)
+        if (aplica && onTria) onTria (memoria().id);   // pot canviar la forma (els de rock porten powerchords)
         canviat();
     }
 
@@ -451,7 +464,7 @@ private:
     }
     void timerCallback() override { if (bucle) sona(); else stopTimer(); }
 
-    const bool piano;
+    const bool piano, baix;
     juce::TextEditor cerca;
     Boto btGrup { "Grup: tots", std::nullopt, Boto::Estil::Secundari };
     juce::ListBox llista;

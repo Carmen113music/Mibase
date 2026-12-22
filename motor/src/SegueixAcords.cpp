@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <tuple>
 
 namespace mibase::segueix
 {
@@ -93,9 +94,13 @@ namespace mibase::segueix
 
     std::uint64_t empremta (const std::vector<Nota>& notes)
     {
+        // 1.125: no depèn de l'ordre (si algú les reordena, no és un retoc)
+        auto v = notes;
+        std::sort (v.begin(), v.end(), [] (const Nota& a, const Nota& b)
+                   { return std::tie (a.ini, a.to, a.dur, a.vel, a.canal) < std::tie (b.ini, b.to, b.dur, b.vel, b.canal); });
         std::uint64_t h = 1469598103934665603ULL;
-        auto suma = [&h] (long long v) { h ^= (std::uint64_t) v; h *= 1099511628211ULL; };
-        for (auto& n : notes) { suma (n.ini); suma (n.dur); suma (n.to); suma (n.vel); suma (n.canal); }
+        auto suma = [&h] (long long x) { h ^= (std::uint64_t) x; h *= 1099511628211ULL; };
+        for (auto& n : v) { suma (n.ini); suma (n.dur); suma (n.to); suma (n.vel); suma (n.canal); }
         return h | 1;   // mai 0
     }
 
@@ -111,6 +116,7 @@ namespace mibase::segueix
         c.segueix.actiu = true;
         c.segueix.original = c.notes;
         c.segueix.acords = acordsAra (p, t, c);
+        c.segueix.aplicats = c.segueix.acords;
         c.segueix.empremta = empremta (c.notes);
     }
 
@@ -124,10 +130,18 @@ namespace mibase::segueix
             for (auto& c : t.clips)
             {
                 if (! c.midi || ! c.blocs.empty() || c.acordsPropis) continue;
-                if (! c.segueix.actiu || c.segueix.empremta != empremta (c.notes))
+                if (! c.segueix.actiu || c.segueix.acords.empty())
                 {
-                    activa (p, t, c);   // el primer cop, o retocat a mà: el que hi ha ara és l'original
+                    activa (p, t, c);   // el primer cop: comença a seguir els acords d'ara
                     continue;
+                }
+                if (c.segueix.empremta != empremta (c.notes))
+                {
+                    // 1.125: retocat a mà: el que hi ha ara és l'original, però escrit sobre els acords de l'últim cop
+                    // (no sobre els d'ara: si alhora ha canviat un acord, les notes s'hi han de moure igualment)
+                    c.segueix.original = c.notes;
+                    if (! c.segueix.aplicats.empty()) c.segueix.acords = c.segueix.aplicats;
+                    c.segueix.empremta = empremta (c.notes);
                 }
                 auto ara = acordsAra (p, t, c);
                 if (ara == c.segueix.acords && c.notes == c.segueix.original) continue;
@@ -135,6 +149,7 @@ namespace mibase::segueix
                 auto noves = mou (c.segueix.original, c.segueix.acords, ara, &*ton);
                 if (noves != c.notes) { c.notes = std::move (noves); canvi = true; }
                 c.segueix.empremta = empremta (c.notes);
+                c.segueix.aplicats = ara;
             }
         }
         return canvi;

@@ -570,6 +570,10 @@ namespace mibase::guitarra
         std::unique_ptr<std::vector<Patro>>& laLlistaTots() { static auto v = std::make_unique<std::vector<Patro>>(); return v; }
         std::vector<Patro>& elsTots() { return *laLlistaTots(); }
         std::vector<Patro>& elsApresos() { static std::vector<Patro> v; return v; }
+        // 1.120: les variacions apreses (les parts de la cançó), pel seu id «x~tornada»
+        std::vector<std::unique_ptr<std::map<std::string, Patro>>>& mapesVells() { static std::vector<std::unique_ptr<std::map<std::string, Patro>>> v; return v; }
+        std::unique_ptr<std::map<std::string, Patro>>& elMapaVariacions() { static auto m = std::make_unique<std::map<std::string, Patro>>(); return m; }
+        std::map<std::string, piano::Patro>& variacionsPianoApreses() { static std::map<std::string, piano::Patro> m; return m; }
         std::map<std::string, Patro>& cauVariacions();
         const std::vector<Patro>& deSerie();
     }
@@ -582,11 +586,26 @@ namespace mibase::guitarra
     }
 
     const std::vector<Patro>& apresos() { return elsApresos(); }
-    void posaApresos (std::vector<Patro> v)
+    void posaApresos (std::vector<Patro> v, std::vector<Patro> variacions, std::vector<piano::Patro> variacionsPiano)
     {
-        if (v.size() == elsApresos().size() && std::equal (v.begin(), v.end(), elsApresos().begin(), [] (const Patro& a, const Patro& b)
-                { return a.id == b.id && a.nom == b.nom && a.grup == b.grup && a.passos == b.passos && a.pasTicks == b.pasTicks; }))
+        auto igual = [] (const Patro& a, const Patro& b) { return a.id == b.id && a.nom == b.nom && a.grup == b.grup && a.passos == b.passos && a.pasTicks == b.pasTicks; };
+        const auto& m = *elMapaVariacions();
+        bool igualsVar = variacions.size() + variacionsPiano.size() == m.size() && variacionsPiano.size() == variacionsPianoApreses().size();
+        for (size_t i = 0; igualsVar && i < variacions.size(); ++i)
+            igualsVar = m.count (variacions[i].id) > 0 && igual (m.at (variacions[i].id), variacions[i]);
+        for (size_t i = 0; igualsVar && i < variacionsPiano.size(); ++i)
+        {
+            auto it = variacionsPianoApreses().find (variacionsPiano[i].id);
+            igualsVar = it != variacionsPianoApreses().end() && it->second.dreta == variacionsPiano[i].dreta && it->second.grup == variacionsPiano[i].grup
+                        && it->second.gate == variacionsPiano[i].gate && it->second.nom == variacionsPiano[i].nom;
+        }
+        if (igualsVar && v.size() == elsApresos().size() && std::equal (v.begin(), v.end(), elsApresos().begin(), igual))
             return;   // no ha canviat res
+        mapesVells().push_back (std::move (elMapaVariacions()));
+        elMapaVariacions() = std::make_unique<std::map<std::string, Patro>>();
+        for (auto& x : variacions) (*elMapaVariacions())[x.id] = std::move (x);
+        variacionsPianoApreses().clear();
+        for (auto& x : variacionsPiano) variacionsPianoApreses()[x.id] = std::move (x);
         elsApresos() = std::move (v);
         llistesVelles().push_back (std::move (laLlistaTots()));
         laLlistaTots() = std::make_unique<std::vector<Patro>>();
@@ -1017,14 +1036,70 @@ namespace mibase::guitarra
         return *v;
     }
 
+    static Patro deBaix (const baix::Patro& q)
+    {
+        Patro p;
+        p.id = q.id; p.nom = q.nom; p.grup = q.grup; p.compas = q.compas; p.pasTicks = q.pasTicks;
+        p.dibuix = baix::dibuix (q);
+        p.baix = true;
+        p.de = q.de;
+        return p;
+    }
+
+    namespace
+    {
+        // 1.121: tots els baixos (també les variacions pròpies). Es refà si canvien els propis.
+        const std::vector<Patro>& totsBaixos()
+        {
+            static auto v = std::make_unique<std::vector<Patro>>();
+            static const std::vector<baix::Patro>* fets = nullptr;
+            static size_t quants = (size_t) -1;
+            if (fets != &baix::propis() || quants != baix::propis().size())
+            {
+                if (! v->empty()) { llistesVelles().push_back (std::move (v)); v = std::make_unique<std::vector<Patro>>(); }
+                for (auto& q : baix::propis()) v->push_back (deBaix (q));
+                for (auto& q : baix::patrons()) v->push_back (deBaix (q));
+                fets = &baix::propis();
+                quants = baix::propis().size();
+            }
+            return *v;
+        }
+    }
+
+    const std::vector<Patro>& patronsBaix()
+    {
+        static auto v = std::make_unique<std::vector<Patro>>();
+        static const Patro* de = nullptr;
+        static size_t quants = (size_t) -1;
+        const auto& t = totsBaixos();
+        if (de != t.data() || quants != t.size())
+        {
+            if (! v->empty()) { llistesVelles().push_back (std::move (v)); v = std::make_unique<std::vector<Patro>>(); }
+            for (auto& p : t) if (p.de.empty()) v->push_back (p);
+            de = t.data();
+            quants = t.size();
+        }
+        return *v;
+    }
+
     const Patro* patro (const std::string& id)
     {
         for (auto& p : patrons()) if (p.id == id) return &p;
+        for (auto& p : totsBaixos()) if (p.id == id) return &p;   // 1.121
         for (auto& p : elsPropis()) if (p.id == id) return &p;
         for (auto& p : patronsPiano()) if (p.id == id) return &p;
         // 0.41: una variació («folk~ple») es fa a partir del seu patró
         if (const auto on = id.rfind ('~'); on != std::string::npos)
         {
+            // 1.120: les parts d'una cançó apresa (de piano, es fan el primer cop que es demanen)
+            auto& ap = *elMapaVariacions();
+            if (auto it = ap.find (id); it != ap.end()) return &it->second;
+            if (auto it = variacionsPianoApreses().find (id); it != variacionsPianoApreses().end())
+            {
+                auto q = dePiano (it->second);
+                q.id = id;
+                return &(ap[id] = std::move (q));
+            }
             auto& cau = cauVariacions();
             if (auto it = cau.find (id); it != cau.end()) return &it->second;
             if (const auto* base = patro (id.substr (0, on)))
@@ -1090,6 +1165,7 @@ namespace mibase::guitarra
         std::vector<const Patro*> v;
         if (arrel.empty()) return v;
         for (auto& p : propis()) if (p.de == arrel) v.push_back (&p);
+        for (auto& p : totsBaixos()) if (p.de == arrel) v.push_back (&p);   // 1.121
         return v;
     }
 
@@ -1097,6 +1173,8 @@ namespace mibase::guitarra
     {
         if (id.rfind ("propi:", 0) == 0)
             for (auto& p : propis()) if (p.id == id) return p.de.empty() ? id : p.de;
+        if (id.rfind ("baix:propi:", 0) == 0)   // 1.121
+            for (auto& p : baix::propis()) if (p.id == id) return p.de.empty() ? id : p.de;
         const auto on = id.find ('~');
         return on == std::string::npos ? id : id.substr (0, on);
     }
@@ -1188,6 +1266,7 @@ namespace mibase::guitarra
     std::vector<Patro> variacions (const Patro& p)
     {
         std::vector<Patro> r;
+        if (p.baix) return r;   // 1.121: els baixos només tenen les variacions per part
         if (p.piano)
         {
             if (const auto* q = piano::patro (p.id)) for (auto& x : piano::variacions (*q)) r.push_back (dePiano (x));
@@ -1251,6 +1330,11 @@ namespace mibase::guitarra
         {
             const auto* q = piano::patro (p.id);
             return q != nullptr ? dePiano (piano::variacioPart (*q, v)) : p;
+        }
+        if (p.baix)   // 1.121
+        {
+            const auto* q = baix::patro (p.id);
+            return q != nullptr ? deBaix (baix::variacioPart (*q, v)) : p;
         }
         Patro q = p;
         q.id = p.id + "~" + sufixPart (v);
@@ -1323,6 +1407,7 @@ namespace mibase::guitarra
     BlocPatro blocDe (const Patro* p, long long ini, long long dur, double variacio, unsigned llavor, int vel)
     {
         if (p != nullptr && p->piano) return piano::blocDe (piano::patro (p->id), ini, dur, variacio, llavor, vel);
+        if (p != nullptr && p->baix) return baix::blocDe (baix::patro (p->id), ini, dur, variacio, llavor, vel);   // 1.121
         BlocPatro b;
         b.ini = ini; b.dur = dur; b.variacio = variacio; b.llavor = llavor; b.vel = vel;
         if (p != nullptr)
@@ -1410,6 +1495,7 @@ namespace mibase::guitarra
     std::vector<Nota> notesBloc (const BlocPatro& b, const std::vector<Tram>& acords, double tempo)
     {
         std::vector<Nota> r;
+        if (b.silenciat) return r;   // 1.124: hi és, però no sona
         const long long bi = b.ini, bf = b.ini + b.dur;
         if (b.tipus == "piano")
         {
@@ -1423,6 +1509,29 @@ namespace mibase::guitarra
                 if (y - x < 10) continue;
                 o.inversio = a.pas;   // 0.61
                 for (auto n : piano::toca (harmonia::llegeixAcord (a.acord), pp, b.dur, o))
+                {
+                    n.ini += bi;
+                    if (n.ini < x || n.ini >= y) continue;
+                    n.dur = std::min (n.dur, y - n.ini);
+                    if (n.dur > 0) r.push_back (n);
+                }
+            }
+            return r;
+        }
+        if (b.tipus == "baix")
+        {
+            // 1.121: patró de baix. Com el piano: tot el bloc amb cada acord, se'n queda el seu tros; el que ve, per a
+            // l'apropament.
+            const auto pb = baix::patroDeBloc (b);
+            baix::Opcions o;
+            o.vel = b.vel; o.tempo = tempo; o.variacio = b.variacio; o.llavor = b.llavor; o.octava = b.octava;
+            for (size_t i = 0; i < acords.size(); ++i)
+            {
+                const auto& a = acords[i];
+                const long long x = std::max (bi, a.ini), y = std::min (bf, a.fi);
+                if (y - x < 10) continue;
+                const auto seg = i + 1 < acords.size() && acords[i + 1].ini <= a.fi + 10 ? harmonia::llegeixAcord (acords[i + 1].acord) : harmonia::AcordPad {};
+                for (auto n : baix::toca (harmonia::llegeixAcord (a.acord), seg, a.fi - bi, pb, b.dur, o))
                 {
                     n.ini += bi;
                     if (n.ini < x || n.ini >= y) continue;
@@ -1466,7 +1575,7 @@ namespace mibase::guitarra
         // Pedal «re-ped»: es deixa anar just al canvi i es torna a trepitjar una mica després (30 ticks), a cada acord
         // i un o dos cops per compàs segons el patró. Al final de cada tros, es deixa anar.
         std::vector<EventMidi> r;
-        if (b.tipus != "piano" || b.pedal <= 0) return r;
+        if (b.tipus != "piano" || b.pedal <= 0 || b.silenciat) return r;
         const long long bi = b.ini, bf = b.ini + b.dur;
         const long long compas = std::max (480LL, piano::ticksCompas (b.compas.empty() ? std::string ("4/4") : b.compas));
         const long long cada = b.pedal >= 2 ? std::max (480LL, compas / 2) : compas;

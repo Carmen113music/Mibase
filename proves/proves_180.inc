@@ -62,7 +62,13 @@ namespace
                 return false;
             };
             int batIntro = 0, baixIntro = 0, padIntro = 0, arpegiIntro = 0, arpegiFora = 0, distTornada = 0, pianoTornada = 0;
-            for (auto& x : notes[creador::PaperBateria]) batIntro += aLaPart (x, "Intro");
+            // 1.123: als dos últims temps de la intro, el break per entrar la bateria
+            for (auto& x : notes[creador::PaperBateria])
+            {
+                auto y = x;
+                y.tick += musics::ticksCompas / 2;   // la nota és als dos últims temps de la intro si mig compàs després ja no hi és
+                batIntro += aLaPart (x, "Intro") && aLaPart (y, "Intro");
+            }
             for (auto& x : notes[creador::PaperBaix]) baixIntro += aLaPart (x, "Intro");
             // 1.82: cada instrument demanat és un músic amb el seu nom: «Guitarra arpegiada», «Guitarra distorsionada», «Pad»
             auto extra = [&] (const char* nom) { for (size_t k = 0; k < r.extres.size(); ++k) if (r.extres[k].nom == nom) return (int) k + creador::numPapers; return -1; };

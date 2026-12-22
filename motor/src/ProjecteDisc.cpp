@@ -609,6 +609,7 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                                 x.gate = std::clamp (b.value ("gate", 0.9), 0.1, 1.0);
                                 x.pedal = std::clamp (b.value ("pedal", 1), 0, 2);
                                 x.compas = b.value ("compasPatro", std::string());
+                                x.silenciat = b.value ("silenciat", false);   // 1.124
                                 if (x.dur <= 0) continue;
                                 c.blocs.push_back (x);
                                 // 0.40 desava l'acord dins del bloc: ara va a la llista d'acords del clip.
@@ -636,6 +637,13 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                             if (sg.contains ("acords") && sg["acords"].is_array())
                                 for (auto& a : sg["acords"])
                                     if (a.is_object()) c.segueix.acords.push_back ({ a.value ("ini", 0LL), a.value ("dur", 0LL), a.value ("acord", std::string()) });
+                            c.segueix.aplicats = c.segueix.acords;   // 1.125
+                            if (sg.contains ("aplicats") && sg["aplicats"].is_array())
+                            {
+                                c.segueix.aplicats.clear();
+                                for (auto& a : sg["aplicats"])
+                                    if (a.is_object()) c.segueix.aplicats.push_back ({ a.value ("ini", 0LL), a.value ("dur", 0LL), a.value ("acord", std::string()) });
+                            }
                         }
                         if (k.contains ("acordsClip") && k["acordsClip"].is_array())   // 0.41
                             for (auto& b : k["acordsClip"])
@@ -937,6 +945,7 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                                         { "fix", b.fix } });
                         if (! b.forma.empty()) bl.back()["forma"] = b.forma;   // 0.49: powerchords i octaves
                         if (b.octava != 0) bl.back()["octava"] = b.octava;     // 0.66
+                        if (b.silenciat) bl.back()["silenciat"] = true;       // 1.124
                         if (! b.tipus.empty())   // 0.47: patrons de piano
                         {
                             auto& u = bl.back();
@@ -965,6 +974,12 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                     for (auto& n : c.segueix.original) o.push_back (json::array ({ n.ini, n.dur, n.to, n.vel, n.canal }));
                     for (auto& x : c.segueix.acords) al.push_back ({ { "ini", x.ini }, { "dur", x.dur }, { "acord", x.acord } });
                     k["segueix"] = { { "empremta", c.segueix.empremta }, { "original", o }, { "acords", al } };
+                    if (c.segueix.aplicats != c.segueix.acords)   // 1.125
+                    {
+                        json ap = json::array();
+                        for (auto& x : c.segueix.aplicats) ap.push_back ({ { "ini", x.ini }, { "dur", x.dur }, { "acord", x.acord } });
+                        k["segueix"]["aplicats"] = ap;
+                    }
                 }
                 if (! c.acords.empty())   // 0.41
                 {

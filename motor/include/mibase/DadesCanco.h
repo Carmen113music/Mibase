@@ -28,7 +28,7 @@ namespace mibase::lector
         std::vector<uint8_t> acompValid;            // per temps: 1 si és separat de debò (0: copiat d'una altra part)
         std::vector<int8_t> baixNota;               // el baix separat, per setzenes (4 per temps; -1 = silenci)
         std::vector<uint8_t> baixAtac, baixValid;
-        std::vector<std::array<uint8_t, numCarrils>> bateria16;   // la bateria, per setzenes (si no hi ha la xarxa)
+        std::vector<std::array<uint8_t, numCarrilsXarxa>> bateria16;   // la bateria, per setzenes (si no hi ha la xarxa)
         std::array<std::vector<std::pair<double, float>>, numClassesXarxa> cops;   // els cops de la xarxa (segons, força)
         std::vector<NotaVeu> veu;
         bool graellaDeBateria = false, separada = false;
@@ -81,7 +81,7 @@ namespace mibase::lector
     /** Passa una llista de compassos (16 setzenes cadascun, a partir del temps «t0») a setzenes de tota la cançó, i a l'inrevés. */
     void compassosASetzenes (const std::vector<CompasBaix>& c, int t0, size_t numTemps, std::vector<int8_t>& nota, std::vector<uint8_t>& atac,
                              int tempsPerCompas = 4);
-    void compassosASetzenes (const std::vector<Graella>& c, int t0, size_t numTemps, std::vector<std::array<uint8_t, numCarrils>>& s,
+    void compassosASetzenes (const std::vector<Graella>& c, int t0, size_t numTemps, std::vector<std::array<uint8_t, numCarrilsXarxa>>& s,
                              int tempsPerCompas = 4);
 
     /** Arrodoneix els nombres a 16 bits (com es desen: ocupa la meitat) perquè el que es fa ara i el que es farà amb el

@@ -101,6 +101,7 @@ public:
         bool bloquejat = false;
         bool pads = false;          // eina Chord Pad
         bool piano = false;         // 0.47: l'eina de patrons és la de piano (amb «patro»)
+        bool baix = false;          // 1.121: l'eina de patrons és la de baix (amb «patro»)
         bool patro = false;         // 0.40: eina de patrons de guitarra (els pads i, al costat, els rasgueigs)
         bool drum = false;          // 0.39: eina Drumpad (en obrir un clip: sí, si la pista sona amb un kit de bateria)
         std::vector<std::string> fantasmes;   // 0.10: pistes (id) de les quals es veuen les notes fantasma (per defecte, cap)
@@ -218,6 +219,14 @@ public:
             editors[(size_t) i].drum = false;
             editors[(size_t) i].pads = editors[(size_t) i].patro = true;
             editors[(size_t) i].piano = t->clips[(size_t) r.clip].blocs.front().tipus == "piano";   // 0.47
+            editors[(size_t) i].baix = t->clips[(size_t) r.clip].blocs.front().tipus == "baix";     // 1.121
+        }
+        else if (auto* t2 = pista (r.pista); t2 != nullptr && r.clip >= 0 && r.clip < (int) t2->clips.size()
+                 && t2->clips[(size_t) r.clip].notes.empty() && mibase::esPistaDeBaix (*t2))
+        {
+            // 1.121: un clip buit d'una pista de baix s'obre amb els patrons de baix
+            editors[(size_t) i].drum = editors[(size_t) i].piano = false;
+            editors[(size_t) i].pads = editors[(size_t) i].patro = editors[(size_t) i].baix = true;
         }
     }
 
@@ -718,6 +727,7 @@ public:
     {
         mibase::edicio::resAbansDelZero (projecte);   // 0.35: el compàs de compte enrere no és per a clips
         mibase::guitarra::actualitza (projecte);      // 0.41: els blocs de patró llegeixen els acords que hi hagi ara
+        mibase::segueix::actualitza (projecte);       // 1.118 (1.125: ara sí): les notes escrites de les pistes que els segueixen
         netejaSeleccio();
         avisa();
         if (onCanviat) onCanviat (evolucio);

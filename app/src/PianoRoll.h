@@ -46,7 +46,7 @@ private:
 class PestanyesEina : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    static constexpr int quantes = 5;
+    static constexpr int quantes = 6;
     std::function<void (int)> onTria;
     PestanyesEina() { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
     void posa (int triada, std::array<bool, quantes> disponibles)
@@ -62,7 +62,8 @@ public:
             case 1: return "Chord Pad";
             case 2: return "Drumpad";
             case 3: return juce::String::fromUTF8 ("Patrons de guitarra");
-            default: return juce::String::fromUTF8 ("Patrons de piano");
+            case 4: return juce::String::fromUTF8 ("Patrons de piano");
+            default: return juce::String::fromUTF8 ("Patrons de baix");
         }
     }
     juce::Rectangle<int> rect (int i) const
@@ -329,6 +330,7 @@ private:
     void escoltaRasgueig (const std::vector<mibase::Nota>& notes);
     void aturaEscolta();   // 0.49.1
     void obreEditorRasgueig();
+    void obreEditorBaix();   // 1.121
     // ---- 0.51: finestra de patrons de guitarra i piano ----
     void obreFinestraPatrons();
     std::vector<mibase::guitarra::Patro> partsColumna() const;                                    // 0.53
@@ -481,9 +483,13 @@ private:
     CaixaNumero octavaPads { "Octava", 1, 7, 4 };
     Segmentat voicingPads { { "Tancat", "Obert", "Guitarra" } };
     Boto btRasgueig { "Rasgueig", std::nullopt, Boto::Estil::Secundari };   // 0.29: només amb «Guitarra»
-    std::string rasgueigAltre = "pa01";   // 0.47: el patró triat a l'altra eina (guitarra / piano), per tornar-hi
+    // 0.47 / 1.121: el patró triat a cada eina (guitarra, piano, baix), per tornar-hi
+    std::array<std::string, 3> recordats { "folk", "pa01", "bx04" };
+    static int tipusPatro (const mibase::guitarra::Patro* p) { return p == nullptr ? 0 : p->baix ? 2 : p->piano ? 1 : 0; }
+    int tipusEina() const { return modeBaix() ? 2 : modePiano() ? 1 : 0; }
     std::string acordProva = "C";         // 0.47: l'últim pad tocat (per escoltar els patrons de piano)
     bool modePiano() const { return modeGuitarra() && estat.editors[(size_t) index].piano; }
+    bool modeBaix() const { return modeGuitarra() && estat.editors[(size_t) index].baix; }   // 1.121
     std::string rasgueigPads = "folk";                                      // id del patró; buit = acord sencer, sense ritme
     double variacioRasgueig = 0.5;                                          // 0.32: 0 cap, 0.25 poca, 0.5 normal, 1 molta
     mutable unsigned llavorRasgueig = 1;                                    // 0.32: nova a cada pad arrossegat
