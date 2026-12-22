@@ -183,7 +183,7 @@ namespace
             {
                 comprova (g->clips[0].notes.size() > 50, "amb les notes escrites (" + std::to_string (g->clips[0].notes.size()) + ")");
                 std::set<std::string> arrels;
-                for (auto& bl : g->clips[0].blocs) arrels.insert (guitarra::arrelDe (bl.patro));
+                for (auto& bl : g->clips[0].blocs) if (! bl.patro.empty()) arrels.insert (guitarra::arrelDe (bl.patro));   // 1.123: el final, sense patró
                 comprova (arrels.size() == 1 && *arrels.begin() == guitarra::arrelDe (id2), "tots els blocs, del mateix patró");
             }
             musics::posaActual (nullptr);

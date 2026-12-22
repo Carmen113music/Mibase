@@ -70,7 +70,8 @@ namespace
                 if (paper >= (int) notes.size()) return -1;
                 for (auto& x : notes[(size_t) paper])
                     for (size_t i = 0; i < r.parts.size(); ++i)
-                        if (r.parts[i].nom == part && x.tick >= llocs[i].first && x.tick < llocs[i].second && (tick < 0 || x.tick % 480 == tick)) ++c;
+                        if (r.parts[i].nom == part && x.tick >= llocs[i].first && x.tick < llocs[i].second && (tick < 0 || x.tick % 480 == tick)
+                            && ! (paper == creador::PaperBateria && x.tick >= llocs[i].second - musics::ticksCompas / 2)) ++c;   // 1.123: el break d'entrada
                 return c;
             };
             comprova (quants (creador::PaperBateria, "Intro", -1) == 0 && quants (creador::PaperBaix, "Intro", -1) == 0, "intro: ni bateria ni baix");

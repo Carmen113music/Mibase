@@ -1373,7 +1373,8 @@ namespace mibase::creador
             int part = -1;
             std::vector<bool> padCompas;   // 1.80: compassos on els acords són el pad (sense músic, o la part ho demana)
             /** 1.96: l'arranjament de cada compàs: si toquen la bateria i el baix, el paró (setzena) i la pujada. */
-            struct Masc { std::array<bool, 4> toca { true, true, true, true }; int paro = 0; bool pujada = false; };   // 1.97: + veu i acords
+            struct Masc { std::array<bool, 4> toca { true, true, true, true }; int paro = 0; bool pujada = false;   // 1.97: + veu i acords
+                          bool entrada = false; };   // 1.123: la bateria calla aquí i entra al compàs següent: un break per entrar
             std::vector<Masc> masc;
             cancons::Fitxa f;
             std::vector<std::pair<int, bool>> acordPerCompas;   // arrel, menor
@@ -1395,6 +1396,16 @@ namespace mibase::creador
             lector::Graella g {};
             g[lector::Bombo][0] = g[lector::Bombo][8] = 100;
             for (int st = 0; st < 16; ++st) if (st >= 12 || st % 2 == 0) g[lector::Caixa][(size_t) st] = (uint8_t) velPujada (st);
+            return g;
+        }
+
+        // 1.123: el break d'entrada: la bateria, que callava, entra a la part següent amb un redoble als dos últims temps
+        // (caixa a corxeres i toms a setzenes, cada cop més forts)
+        lector::Graella compasEntrada()
+        {
+            lector::Graella g {};
+            g[lector::Caixa][8] = 72; g[lector::Caixa][10] = 84; g[lector::Caixa][12] = 96;
+            g[lector::Toms][13] = 100; g[lector::Toms][14] = 106; g[lector::Toms][15] = 114;
             return g;
         }
 
@@ -1479,8 +1490,8 @@ namespace mibase::creador
             if (paper == PaperBateria || (paper < 0 && hiHaBat))
                 for (int k = 0; k < nm; ++k)
                 {
-                    if (! mu.masc[(size_t) k].pujada) continue;
-                    const auto g = compasPujada();
+                    if (! mu.masc[(size_t) k].pujada && ! mu.masc[(size_t) k].entrada) continue;
+                    const auto g = mu.masc[(size_t) k].pujada ? compasPujada() : compasEntrada();
                     for (int c = 0; c < lector::numCarrils; ++c)
                         for (int st = 0; st < 16; ++st)
                             if (const int v = g[(size_t) c][(size_t) st]; v > 0)
@@ -1549,7 +1560,16 @@ namespace mibase::creador
                     // 1.96: l'arranjament d'aquest compàs
                     Muntatge::Masc ms;
                     ms.toca = { tocaAlCompas (pt, 0, k), tocaAlCompas (pt, 1, k), tocaAlCompas (pt, 2, k), tocaAlCompas (pt, 3, k) };
-                    if (k == pt.compassos - 1) { ms.paro = pt.arr.paro; ms.pujada = pt.arr.pujada && ms.toca[0]; }
+                    if (k == pt.compassos - 1)
+                    {
+                        ms.paro = pt.arr.paro; ms.pujada = pt.arr.pujada && ms.toca[0];
+                        // 1.123: si la bateria no toca aquí i entra a la part següent, un break per entrar
+                        if (i + 1 < (int) r.parts.size() && ! calla (r, PaperBateria) && (pt.calla[PaperBateria] || ! ms.toca[0]))
+                        {
+                            const auto& seg = r.parts[(size_t) i + 1];
+                            ms.entrada = ! seg.calla[PaperBateria] && tocaAlCompas (seg, 0, 0) && ms.paro == 0;
+                        }
+                    }
                     mu.masc.push_back (ms);
                     f.bateria.push_back (k < (int) bat.size() && ! pt.calla[PaperBateria] && ms.toca[0] ? bat[(size_t) k] : lector::Graella {});   // 1.80
                     if (ms.pujada && ! pt.calla[PaperBateria]) f.bateria.back() = compasPujada();

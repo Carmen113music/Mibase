@@ -78,9 +78,9 @@ namespace
             if (bat != nullptr && ! bat->clips.empty())
             {
                 bool bones = ! bat->clips[0].notes.empty();
-                for (auto& n : bat->clips[0].notes) bones = bones && (n.to == 36 || n.to == 38) && n.ini % 960 == 0;
+                for (auto& n : bat->clips[0].notes) if (n.ini < 8 * 4 * 960) bones = bones && (n.to == 36 || n.to == 38) && n.ini % 960 == 0;   // 1.123: el compàs final (bombo i plat) a part
                 comprova (bones, "35 → 36, 40 → 38, a les negres (960 ticks)");
-                comprova (std::abs (bat->clips[0].fiVisible() - edicio::segonsDeCompas (p, 9.0)) < 1e-6, "el clip fa els 8 compassos");
+                comprova (std::abs (bat->clips[0].fiVisible() - edicio::segonsDeCompas (p, 10.0)) < 1e-6, "el clip fa els 8 compassos i el final (1.123)");
             }
             for (auto& t : p.pistes) if (t.nom == "Baix") comprova (t.instrument == "sinte:subbass" && ! t.clips[0].notes.empty(), "el baix (SUB & BASS)");
             musics::posaActual (nullptr);
