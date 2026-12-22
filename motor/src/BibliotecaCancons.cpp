@@ -667,6 +667,32 @@ namespace mibase::cancons
         return quants;
     }
 
+    int corregeixBateria (Fitxa& f, const lector::Seccio& s, const std::vector<lector::CanviBateria>& canvis)
+    {
+        if (f.bateria.empty() || canvis.empty()) return 0;
+        const auto vist = patroBateria (f, s);
+        if (vist.buit()) return 0;
+        const auto original = f.bateria;
+        int quants = 0;
+        for (const auto& t : f.seccions)
+        {
+            if (t.nom != s.nom) continue;
+            const bool aquesta = t.compasIni == s.compasIni && t.compasFi == s.compasFi;
+            const auto seva = aquesta ? vist : patroBateria (f, t);
+            if (seva.buit()) continue;
+            // els compassos parells i senars, com al patró que s'ha vist; el redoble, el d'aquesta part si en té
+            auto p = seva;
+            p.compassos.resize (vist.compassos.size());
+            for (int k : lector::aplicaCanvis (f.bateria, t.compasIni, t.compasFi, p, canvis, aquesta, (int) vist.compassos.size()))
+            {
+                if (f.bateriaAMa.count (k) == 0) f.bateriaAMa[k].lector = original[(size_t) k];
+                f.bateriaAMa[k].aMa = f.bateria[(size_t) k];
+                ++quants;
+            }
+        }
+        return quants;
+    }
+
     int treuCorreccionsBateria (Fitxa& f, const std::string& nomPart)
     {
         int quants = 0;
@@ -738,7 +764,11 @@ namespace mibase::cancons
         {
             static const char* hex = "0123456789abcdef";
             std::string s;
-            for (auto& carril : g) for (auto v : carril) { s += hex[v >> 4]; s += hex[v & 15]; }
+            // 1.124: els dos toms de més només si n'hi ha (així les fitxes sense es llegeixen amb les versions d'abans)
+            bool toms = false;
+            for (int c = lector::numCarrilsXarxa; c < lector::numCarrils; ++c) for (auto v : g[(size_t) c]) toms = toms || v > 0;
+            const int n = toms ? lector::numCarrils : lector::numCarrilsXarxa;
+            for (int c = 0; c < n; ++c) for (auto v : g[(size_t) c]) { s += hex[v >> 4]; s += hex[v & 15]; }
             return s;
         }
         // Un compàs de baix: 16 × (nota en 2 xifres hexadecimals, «ff» = silenci, i «1»/«0» si s'hi toca).
@@ -798,7 +828,8 @@ namespace mibase::cancons
         bool descodifica (const std::string& s, lector::Graella& g)
         {
             // 1.52: 5 carrils (amb toms); les fitxes d'abans en tenen 4
-            if (s.size() != (size_t) lector::numCarrils * 32 && s.size() != (size_t) lector::Toms * 32) return false;
+            // 1.124: 7 carrils (tres toms); les d'abans en tenen 5 o 4
+            if (s.size() != (size_t) lector::numCarrils * 32 && s.size() != (size_t) lector::numCarrilsXarxa * 32 && s.size() != (size_t) lector::Toms * 32) return false;
             auto val = [] (char c) { return c >= '0' && c <= '9' ? c - '0' : (c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1); };
             g = {};
             for (int c = 0; c < (int) (s.size() / 32); ++c)

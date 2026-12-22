@@ -2865,13 +2865,20 @@ void PianoRoll::pintaPatrons (juce::Graphics& g)
         const float x0 = xTick (posTicks() + (double) b.ini), x1 = xTick (posTicks() + (double) (b.ini + b.dur));
         if (x1 < (float) z.getX() || x0 > (float) z.getRight()) continue;
         auto r = juce::Rectangle<float> (x0 + 1.0f, (float) z.getY() + 3.0f, juce::jmax (4.0f, x1 - x0 - 2.0f), (float) z.getHeight() - 6.0f);
-        g.setColour ((b.fix ? tema::suau : color).withAlpha (i == blocTriat ? 0.95f : 0.6f));
+        g.setColour ((b.fix ? tema::suau : color).withAlpha ((i == blocTriat ? 0.95f : 0.6f) * (b.silenciat ? 0.35f : 1.0f)));
         g.fillRoundedRectangle (r, 3.0f);
+        if (b.silenciat)   // 1.124: hi és però no sona
+        {
+            g.setColour (color.withAlpha (0.8f));
+            g.drawRoundedRectangle (r.reduced (0.5f), 3.0f, 1.0f);
+            if (r.getWidth() > 26.0f)
+                dibuix::pintaIcona (g, dibuix::Icona::Silenci, r.removeFromRight (20.0f).reduced (3.0f, 4.0f), juce::Colours::white.withAlpha (0.8f));
+        }
         if (b.fix && r.getWidth() > 26.0f)
             dibuix::pintaIcona (g, dibuix::Icona::Cadenat, r.removeFromRight (20.0f).reduced (3.0f, 4.0f), juce::Colours::black);
         g.setColour (juce::Colours::black);
         g.setFont (dibuix::lletra (11.5f, true));
-        const auto nom = b.passos.empty() ? "Acord sencer"_ca : juce::String::fromUTF8 (b.nom.c_str());
+        const auto nom = (b.passos.empty() ? "Acord sencer"_ca : juce::String::fromUTF8 (b.nom.c_str())) + (b.silenciat ? " (silenciat)"_ca : juce::String());
         g.drawText (nom, r.reduced (5.0f, 0.0f), juce::Justification::centredLeft, true);
         const float wn = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), nom) + 14.0f;
         if (r.getWidth() > wn + 50.0f && ! b.passos.empty())
@@ -3130,6 +3137,7 @@ void PianoRoll::menuBloc (int quin)
     const auto* pr = guitarra::patro (rasgueigPads);
     juce::PopupMenu m;
     m.addSectionHeader (b.passos.empty() ? "Acord sencer"_ca : juce::String::fromUTF8 (b.nom.c_str()));
+    m.addItem (6, b.silenciat ? "Fes-lo sonar"_ca : "Silencia'l (es queda, però no sona)"_ca);   // 1.124
     m.addItem (1, "Toca'l d'una altra manera (petites diferències)"_ca, ! b.fix);
     m.addItem (2, "Posa-hi el rasgueig triat: "_ca + (pr != nullptr ? juce::String::fromUTF8 (pr->nom.c_str()) : "acord sencer"_ca));
     m.addSeparator();
@@ -3151,6 +3159,13 @@ void PianoRoll::menuBloc (int quin)
     {
         if (jo == nullptr || r <= 0 || jo->clip() == nullptr || quin >= (int) jo->clip()->blocs.size()) return;
         if (r == 1) { jo->variaBloc (quin); return; }
+        if (r == 6)   // 1.124
+        {
+            const bool ara = jo->clip()->blocs[(size_t) quin].silenciat;
+            jo->canviaBlocs ([&] (Clip& k) { k.blocs[(size_t) quin].silenciat = ! ara; }, ara ? "Patró encès"_ca : "Patró silenciat"_ca);
+            jo->blocTriat = quin;
+            return;
+        }
         const auto llavor = (unsigned) juce::Random::getSystemRandom().nextInt (0x7fffffff) + 1u;
         const double var = jo->variacioRasgueig;
         const int vel = jo->velRasgueig();

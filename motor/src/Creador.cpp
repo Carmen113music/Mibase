@@ -1023,7 +1023,7 @@ namespace mibase::creador
             const auto bateriaF = lector::bateriaNeta (f.bateria);          // 1.93
             const auto baixF = lector::baixQuadrat (f.baix, bateriaF);       // 1.93: el baix a temps amb la bateria
             rt.bateria = bateriaF[(size_t) tria.compas];
-            for (auto& carril : { lector::Plat, lector::Toms }) rt.bateria[(size_t) carril].fill (0);   // els plats i els toms els posa la intensitat
+            for (auto& carril : { lector::Plat, lector::Toms, lector::Tom2, lector::Tom3 }) rt.bateria[(size_t) carril].fill (0);   // els plats i els toms els posa la intensitat
             if (tria.compas < (int) baixF.size())
             {
                 const auto& cb = baixF[(size_t) tria.compas];
@@ -1405,7 +1405,7 @@ namespace mibase::creador
         {
             lector::Graella g {};
             g[lector::Caixa][8] = 72; g[lector::Caixa][10] = 84; g[lector::Caixa][12] = 96;
-            g[lector::Toms][13] = 100; g[lector::Toms][14] = 106; g[lector::Toms][15] = 114;
+            g[lector::Toms][13] = 100; g[lector::Tom2][14] = 106; g[lector::Tom3][15] = 114;   // 1.124: tom 1, 2 i el de terra
             return g;
         }
 

@@ -119,6 +119,7 @@ namespace mibase
         double gate = 0.9;
         int pedal = 1;                // 0 sense · 1 un cop per compàs · 2 dos cops
         std::string compas;
+        bool silenciat = false;       // 1.124: hi és però no sona (el Creador els deixa on la guitarra no toca: s'encén amb un clic)
         bool operator== (const BlocPatro&) const = default;
     };
 

@@ -21,7 +21,7 @@ namespace
             for (auto& x : bat)
             {
                 if (x.tick >= i1 && x.tick < f1 - tc) ++abans;
-                if (x.tick >= f1 - tc && x.tick < f1) { ++break_; if (x.tick < f1 - tc / 2) abans += 100; if (x.nota == lector::notaGM[lector::Toms]) ++toms; }
+                if (x.tick >= f1 - tc && x.tick < f1) { ++break_; if (x.tick < f1 - tc / 2) abans += 100; if (x.nota == lector::notaGM[lector::Toms] || x.nota == lector::notaGM[lector::Tom2] || x.nota == lector::notaGM[lector::Tom3]) ++toms; }
             }
             comprova (abans == 0, "a l'interludi la bateria calla (i al break, només els dos últims temps)");
             comprova (break_ >= 5 && toms >= 3, "a l'últim compàs, el break (caixa i toms): " + std::to_string (break_));
@@ -60,7 +60,7 @@ namespace
                     if (n.ini == tF) { ++alFinal; arrel = arrel || ((n.to - r.to) % 12 + 12) % 12 == 0; if (t.nom != "Bateria" && n.dur < 3 * ticksPerNegra) llargues = false; }
                 if (t.nom == "Bateria") comprova (alFinal >= 2, "la bateria: bombo i plat al final");
                 else if (t.nom == "Baix") comprova (alFinal == 1 && arrel && llargues, "el baix: l'arrel, llarga");
-                else if (! t.clips[0].blocs.empty()) comprova (t.clips[0].blocs.back().ini == tF && t.clips[0].blocs.back().passos.empty(), "la guitarra: l'acord sencer al final");
+                else if (! t.clips[0].blocs.empty() && ! t.clips[0].blocs.back().silenciat) comprova (t.clips[0].blocs.back().ini == tF && t.clips[0].blocs.back().passos.empty(), "la guitarra: l'acord sencer al final");
                 else if (alFinal > 0) comprova (alFinal == 3 && arrel && llargues, "«" + t.nom + "»: l'acord de la tònica, llarg");
             }
         });

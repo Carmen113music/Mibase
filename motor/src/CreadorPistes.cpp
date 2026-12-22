@@ -65,7 +65,17 @@ namespace mibase::creador
                     for (auto& pt : r.parts)
                     {
                         const int n = std::max (1, pt.compassos);
-                        if (tocaALaPart (r, paper, pt) && ! (paper == PaperAcords && acompCallaA (r, pt.nom)))
+                        // 1.124: on la guitarra no toca, el bloc hi és igualment però silenciat (un clic l'encén)
+                        const bool toca = tocaALaPart (r, paper, pt) && ! (paper == PaperAcords && acompCallaA (r, pt.nom));
+                        if (! toca && ! calla (r, paper))
+                        {
+                            const auto var = guitarra::variacioPart (*base, (PartCanco) partCancoDe (pt.nom, pt.intensitat));
+                            auto b = guitarra::blocDe (&var, k0 * 4 * ticksPerNegra, (long long) n * 4 * ticksPerNegra, 0.12,
+                                                       (unsigned) std::hash<std::string> {} ("gtr|" + pt.nom), std::clamp (70 + 10 * pt.intensitat, 60, 112));
+                            b.silenciat = true;
+                            guitarra::posaBloc (c, b);
+                        }
+                        if (toca)
                         {
                             const auto var = guitarra::variacioPart (*base, (PartCanco) partCancoDe (pt.nom, pt.intensitat));
                             const int vel = std::clamp (70 + 10 * pt.intensitat, 60, 112);

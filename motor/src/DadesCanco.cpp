@@ -76,7 +76,7 @@ namespace mibase::lector
             }
     }
 
-    void compassosASetzenes (const std::vector<Graella>& c, int t0, size_t numTemps, std::vector<std::array<uint8_t, numCarrils>>& s,
+    void compassosASetzenes (const std::vector<Graella>& c, int t0, size_t numTemps, std::vector<std::array<uint8_t, numCarrilsXarxa>>& s,
                              int tempsPerCompas)
     {
         const size_t S = (size_t) std::clamp (tempsPerCompas, 2, 4) * 4;
@@ -85,7 +85,7 @@ namespace mibase::lector
             for (size_t j = 0; j < S; ++j)
             {
                 const size_t i = (size_t) t0 * 4 + k * S + j;
-                if (i < s.size()) for (int q = 0; q < numCarrils; ++q) s[i][(size_t) q] = c[k][(size_t) q][j];
+                if (i < s.size()) for (int q = 0; q < numCarrilsXarxa; ++q) s[i][(size_t) q] = c[k][(size_t) q][j];
             }
     }
 
@@ -386,7 +386,7 @@ namespace mibase::lector
                 for (size_t j = 0; j < S; ++j)
                 {
                     const size_t i = t0 * 4 + k * S + j;
-                    if (i < d.bateria16.size()) for (int q = 0; q < numCarrils; ++q) r.bateria[k][(size_t) q][j] = d.bateria16[i][(size_t) q];
+                    if (i < d.bateria16.size()) for (int q = 0; q < numCarrilsXarxa; ++q) r.bateria[k][(size_t) q][j] = d.bateria16[i][(size_t) q];
                 }
         }
         // els acords, amb l'acompanyament separat

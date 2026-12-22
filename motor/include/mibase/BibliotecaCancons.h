@@ -131,6 +131,8 @@ namespace mibase::cancons
     /** 1.122: corregeix la bateria de totes les parts amb el nom de «s» com s'ha corregit el patró d'aquesta (vegeu
         lector::corregeixPart; el redoble, només el d'aquesta). Ho apunta a bateriaAMa. Torna quants compassos han canviat. */
     int corregeixBateria (Fitxa& f, const lector::Seccio& s, const lector::PatroBateria& despres);
+    /** 1.124: el mateix amb els canvis fets a l'editor (moure cops de carril i de temps, esborrar-ne, afegir-ne). */
+    int corregeixBateria (Fitxa& f, const lector::Seccio& s, const std::vector<lector::CanviBateria>& canvis);
     /** 1.122: torna els compassos corregits a mà de les parts amb aquest nom al que va trobar el Lector. */
     int treuCorreccionsBateria (Fitxa& f, const std::string& nomPart);
     /** 1.122: si alguna part amb aquest nom té la bateria corregida a mà. */

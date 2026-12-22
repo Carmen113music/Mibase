@@ -609,6 +609,7 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                                 x.gate = std::clamp (b.value ("gate", 0.9), 0.1, 1.0);
                                 x.pedal = std::clamp (b.value ("pedal", 1), 0, 2);
                                 x.compas = b.value ("compasPatro", std::string());
+                                x.silenciat = b.value ("silenciat", false);   // 1.124
                                 if (x.dur <= 0) continue;
                                 c.blocs.push_back (x);
                                 // 0.40 desava l'acord dins del bloc: ara va a la llista d'acords del clip.
@@ -937,6 +938,7 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                                         { "fix", b.fix } });
                         if (! b.forma.empty()) bl.back()["forma"] = b.forma;   // 0.49: powerchords i octaves
                         if (b.octava != 0) bl.back()["octava"] = b.octava;     // 0.66
+                        if (b.silenciat) bl.back()["silenciat"] = true;       // 1.124
                         if (! b.tipus.empty())   // 0.47: patrons de piano
                         {
                             auto& u = bl.back();

@@ -1495,6 +1495,7 @@ namespace mibase::guitarra
     std::vector<Nota> notesBloc (const BlocPatro& b, const std::vector<Tram>& acords, double tempo)
     {
         std::vector<Nota> r;
+        if (b.silenciat) return r;   // 1.124: hi és, però no sona
         const long long bi = b.ini, bf = b.ini + b.dur;
         if (b.tipus == "piano")
         {
@@ -1574,7 +1575,7 @@ namespace mibase::guitarra
         // Pedal «re-ped»: es deixa anar just al canvi i es torna a trepitjar una mica després (30 ticks), a cada acord
         // i un o dos cops per compàs segons el patró. Al final de cada tros, es deixa anar.
         std::vector<EventMidi> r;
-        if (b.tipus != "piano" || b.pedal <= 0) return r;
+        if (b.tipus != "piano" || b.pedal <= 0 || b.silenciat) return r;
         const long long bi = b.ini, bf = b.ini + b.dur;
         const long long compas = std::max (480LL, piano::ticksCompas (b.compas.empty() ? std::string ("4/4") : b.compas));
         const long long cada = b.pedal >= 2 ? std::max (480LL, compas / 2) : compas;
