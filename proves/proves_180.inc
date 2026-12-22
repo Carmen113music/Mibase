@@ -90,7 +90,9 @@ namespace
             // una frase nova sense res d'això: l'Acords 2 que havia posat la frase s'apaga
             const auto p2 = creador::interpreta ("una cançó pop", b);
             const auto r2 = creador::proposa (b, p2, at, &r);
-            comprova (creador::fontDe (r2, creador::PaperAcords2).empty() && r2.extres.size() == 1 && r2.extres[0].rol == 2, "els músics de la frase d'abans se'n van");
+            comprova (creador::fontDe (r2, creador::PaperAcords2).empty() && std::count_if (r2.extres.begin(), r2.extres.end(), [] (const creador::Extra& e) { return ! e.autom; }) == 1
+                      && std::any_of (r2.extres.begin(), r2.extres.end(), [] (const creador::Extra& e) { return ! e.autom && e.rol == 2; }),
+                      "els músics de la frase d'abans se'n van (1.129: els que tria el Creador sol no compten)");
             musics::posaActual (nullptr);
         });
     }

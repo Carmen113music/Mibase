@@ -6,12 +6,104 @@
 #include "mibase/Edicio.h"
 #include "mibase/Midi.h"
 #include "mibase/SegueixAcords.h"
+#include "mibase/GuitarRack.h"
+#include "mibase/Reverb.h"
+#include "mibase/Delay.h"
+#include "mibase/Dinamica.h"
+#include "mibase/GeneralMidi.h"
 
 #include <algorithm>
 #include <array>
 
 namespace mibase::creador
 {
+    namespace
+    {
+        bool conte (const std::string& s, const char* q) { return s.find (q) != std::string::npos; }
+        std::string minus (std::string s) { for (auto& c : s) c = (char) std::tolower ((unsigned char) c); return s; }
+
+        void afegeix (Projecte& p, Pista& t, const char* plugin, const char* nom, const std::string& estat, bool ambRM = false)
+        {
+            if (estat.empty()) return;
+            Insert x;
+            x.id = "i" + std::to_string (++p.comptador);
+            x.plugin = plugin;
+            x.nom = nom;
+            x.estat = estat;
+            x.encesAmbRM = ambRM;
+            t.inserts.push_back (x);
+        }
+        template <typename V> const auto* busca (const V& v, std::initializer_list<const char*> noms, const char* categoria)
+        {
+            for (auto* n : noms) for (auto& x : v) if (x.nom == n) return &x;
+            for (auto& x : v) if (x.categoria == categoria) return &x;
+            return v.empty() ? nullptr : &v.front();
+        }
+        void reverb (Projecte& p, Pista& t, std::initializer_list<const char*> noms, const char* cat)
+        {
+            if (auto* x = busca (reverb::presetsFabrica(), noms, cat)) afegeix (p, t, reverb::idPlugin, reverb::nomPlugin, x->p.text());
+        }
+        void delay (Projecte& p, Pista& t, std::initializer_list<const char*> noms, const char* cat)
+        {
+            if (auto* x = busca (delay::presetsFabrica(), noms, cat)) afegeix (p, t, delay::idPlugin, delay::nomPlugin, x->estat);
+        }
+        void dinamica (Projecte& p, Pista& t, std::initializer_list<const char*> noms, const char* cat)
+        {
+            if (auto* x = busca (dinamica::presetsFabrica(), noms, cat)) afegeix (p, t, dinamica::idPlugin, dinamica::nomPlugin, x->estat);
+        }
+        void rack (Projecte& p, Pista& t, std::initializer_list<const char*> noms, const char* cat)
+        {
+            if (auto* x = busca (guitarrack::presetsFabrica(), noms, cat)) afegeix (p, t, guitarrack::idPlugin, guitarrack::nomPlugin, x->estat, true);
+        }
+
+        /** 1.129: els efectes de Mibase que li escauen a cada instrument del Creador. */
+        void posaEfectes (Projecte& p, Pista& t, const Proposta& r, int paper)
+        {
+            const auto w = r.paraules;
+            const bool rock = conte (w, "rock") || conte (w, "punk") || conte (w, "canyer") || conte (w, "potent");
+            const bool suau = conte (w, "balad") || conte (w, "intim") || conte (w, "suau");
+            const int tg = tipusGuitarra (r, paper);
+            if (paper == PaperBateria) { dinamica (p, t, { "Bus de bateria" }, "Bateria"); return; }
+            if (paper == PaperBaix) { dinamica (p, t, { rock ? "Baix rock" : "Baix pop" }, "Baix"); return; }
+            int rol = 0;
+            if (paper >= numPapers && paper < numMusics (r)) rol = r.extres[(size_t) (paper - numPapers)].rol;
+            if (rol == 2) { reverb (p, t, { suau ? "Intimate Vocal" : "Big Indie Vocal" }, "Veus"); delay (p, t, { suau ? "Veu balada" : "Veu pop moderna" }, "Veus"); return; }
+            if (rol == 1) { reverb (p, t, { "Huge Synth Hall", "Infinite Pad" }, "Sintes i pads"); return; }
+            if (tg >= 0)
+            {
+                // una guitarra: amb un so d'elèctrica, l'ampli del Guitar Rack (el so de GM distorsionat passa a net:
+                // la distorsió la fa l'ampli)
+                const auto ins = t.instrument;
+                bool electrica = conte (minus (t.instrument), "electric") || conte (minus (t.nom), "el\xc3\xa8ctrica");
+                for (int pg = 26; pg <= 31; ++pg) electrica = electrica || ins == gm::instrument (pg);
+                if (tg == 2 && (ins == gm::instrument (29) || ins == gm::instrument (30) || ins == gm::instrument (25) || ins == gm::instrument (24)))
+                    { t.instrument = gm::instrument (27); electrica = true; }
+                if (tg == 2)
+                {
+                    rack (p, t, { rock ? "Stadium Rock" : "Indie Rock Crunch", "Classic Rock Marshall" }, "Rock");
+                    reverb (p, t, { "Tight Guitar Room" }, "Guitarres");
+                }
+                else if (tg == 1)
+                {
+                    if (electrica) rack (p, t, { "Dreamy Chorus", "Clean Fender" }, "Net");
+                    delay (p, t, { "Arpegis amb punt" }, "Guitarres");
+                    reverb (p, t, { electrica ? "Indie Guitar Hall" : "Acoustic Fingerstyle Hall" }, "Guitarres");
+                }
+                else
+                {
+                    if (electrica) rack (p, t, { "Indie Rock Clean", "Clean Fender" }, "Net");
+                    else dinamica (p, t, { "Ac\xc3\xbastica natural" }, "Guitarres");
+                    reverb (p, t, { electrica ? "Clean Guitar Ambience" : "Acoustic Studio" }, "Guitarres");
+                }
+                return;
+            }
+            const auto n = minus (t.nom + " " + t.instrument);
+            if (conte (n, "piano")) { dinamica (p, t, { "Piano pop" }, "Teclats i sintes"); reverb (p, t, { suau ? "Intimate Piano" : "Grand Piano Hall" }, "Piano i teclats"); }
+            else if (conte (n, "pad") || conte (n, "atmos") || conte (n, "cordes") || conte (n, "string")) reverb (p, t, { "Huge Synth Hall" }, "Sintes i pads");
+            else reverb (p, t, { "Wide Keyboard" }, "Piano i teclats");
+        }
+    }
+
     ResultatPistes passaAPistes (Projecte& p, const Proposta& r, double compas0, const std::vector<Pista>& plantilles, bool posaTempo)
     {
         ResultatPistes res;
@@ -53,12 +145,14 @@ namespace mibase::creador
             t = pl;                          // l'instrument, el preset, el kit...
             t.id = id; t.nom = nom; t.color = color; t.tipus = "midi";
             t.clips.clear();
+            if (t.inserts.empty()) posaEfectes (p, t, r, paper);   // 1.129: els efectes que li escauen (de Mibase)
             auto c = midi::clipNou (ini, fi);
             if (esGuitarraMibase (r, paper))
             {
                 // 1.92: la guitarra arriba com a blocs de patró que segueixen la pista d'Acords (un per part, amb la
                 // variació de la part): després es pot canviar el patró d'un compàs, la forma, les posicions...
                 t.segueixAcords = true;
+                const bool power = tipusGuitarra (r, paper) == 2;   // 1.129
                 if (const auto* base = guitarra::patro (patroGuitarra (r, paper)))
                 {
                     long long k0 = 0;
@@ -73,6 +167,7 @@ namespace mibase::creador
                             auto b = guitarra::blocDe (&var, k0 * 4 * ticksPerNegra, (long long) n * 4 * ticksPerNegra, 0.12,
                                                        (unsigned) std::hash<std::string> {} ("gtr|" + pt.nom), std::clamp (70 + 10 * pt.intensitat, 60, 112));
                             b.silenciat = true;
+                            if (power) b.forma = guitarra::textForma (guitarra::Forma::Power);
                             guitarra::posaBloc (c, b);
                         }
                         if (toca)
@@ -87,6 +182,7 @@ namespace mibase::creador
                             {
                                 auto b = guitarra::blocDe (&var, (k0 + a) * 4 * ticksPerNegra, llarg, 0.12,
                                                            (unsigned) std::hash<std::string> {} ("gtr|" + pt.nom), vel);
+                                if (power) b.forma = guitarra::textForma (guitarra::Forma::Power);   // 1.129
                                 guitarra::posaBloc (c, b);
                             }
                         }

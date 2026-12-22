@@ -414,12 +414,168 @@ namespace mibase::creador
                     if (pr.nom == "Indie Vocal")
                     { e.so = { vocal::idInstrument, pr.estat + ";pnom=" + pr.nom, {}, "Vocal Melody \xC2\xB7 " + pr.nom }; break; }
         }
+        // 1.129: els músics que ha triat el Creador sol: el que es demana a la frase per part («He entès») els toca a ells
+        // (no un músic repetit), i on s'ha dit «sense», hi callen
+        {
+            std::vector<bool> treure (r.extres.size(), false);
+            for (size_t ia = 0; ia < r.extres.size(); ++ia)
+            {
+                auto& au = r.extres[ia];
+                if (! au.autom) continue;
+                std::vector<std::string> on;
+                auto posa = [&] (const std::string& x) { if (x != "-" && std::find (on.begin(), on.end(), x) == on.end()) on.push_back (x); };
+                if (au.parts.empty()) for (auto& pt : r.parts) posa (pt.nom);
+                else for (auto& x : au.parts) posa (x);
+                for (size_t k = 0; k < r.extres.size(); ++k)
+                {
+                    const auto& d = r.extres[k];
+                    if (k == ia || ! d.perFrase || d.demanat != au.demanat || d.rol != au.rol) continue;
+                    if (d.parts.empty()) for (auto& pt : r.parts) posa (pt.nom);
+                    else for (auto& x : d.parts) posa (x);
+                    treure[k] = true;
+                }
+                on.erase (std::remove_if (on.begin(), on.end(), [&] (const std::string& nom)
+                {
+                    const auto it = p.parts.find (nom);
+                    return it != p.parts.end() && std::find (it->second.sense.begin(), it->second.sense.end(), au.demanat) != it->second.sense.end();
+                }), on.end());
+                std::set<std::string> totes, seves (on.begin(), on.end());
+                for (auto& pt : r.parts) totes.insert (pt.nom);
+                au.parts = seves == totes ? std::vector<std::string> {} : on.empty() ? std::vector<std::string> { "-" } : on;
+            }
+            for (size_t k = r.extres.size(); k-- > 0;) if (treure[k]) r.extres.erase (r.extres.begin() + (std::ptrdiff_t) k);
+        }
         // el so del pad, si no n'hi ha cap: un de l'ATMOS (fosc si és greu)
         for (auto& e : r.extres)
             if (e.perFrase && e.rol == 1 && e.so.buit())
                 for (auto& pr : atmos::presetsFabrica())
                     if (pr.categoria == (e.greu ? "Dark Atmospheres" : "Warm Pads"))
                     { e.so = { atmos::idInstrument, pr.estat + ";pnom=" + pr.nom, {}, "ATMOS \xC2\xB7 " + pr.nom }; break; }
+    }
+
+    // =================================================================================================================
+    // 1.129: els instruments que tria el Creador sol
+    int tipusGuitarra (const Proposta& r, int paper)
+    {
+        if (! esGuitarraMibase (r, paper)) return -1;
+        if (paper < numPapers) return 0;
+        const auto d = minuscules (r.extres[(size_t) (paper - numPapers)].demanat);
+        if (conte (d, "power") || conte (d, "distors")) return 2;
+        if (conte (d, "arpeg") || conte (d, "puntej") || conte (d, "picking")) return 1;
+        return 0;
+    }
+
+    void triaInstrumentsLliures (Proposta& r, const Peticio& p, std::mt19937& atzar)
+    {
+        std::vector<Extra> abans;
+        for (auto& e : r.extres) if (e.autom) abans.push_back (e);
+        r.extres.erase (std::remove_if (r.extres.begin(), r.extres.end(), [] (const Extra& e) { return e.autom; }), r.extres.end());
+        if (p.nomes || r.parts.empty() || r.senseBanda) return;
+        std::string w;
+        for (auto& e : p.estils) w += " " + minuscules (e);
+        for (auto& [e, v] : p.etiquetes) if (v > 0.05) w += " " + minuscules (e);
+        const bool rock = conte (w, "rock") || conte (w, "punk") || conte (w, "canyer") || conte (w, "potent") || conte (w, "estadi") || conte (w, "grunge");
+        const bool suau = conte (w, "balad") || conte (w, "intim") || conte (w, "suau") || conte (w, "trist") || conte (w, "relax") || conte (w, "melanc");
+        const bool folk = conte (w, "folk") || conte (w, "acustic") || conte (w, "ac\xc3\xbastic") || conte (w, "country");
+        const bool pop = conte (w, "pop") || conte (w, "indie");
+        const bool ambient = conte (w, "ambient") || conte (w, "atmosf") || conte (w, "epic") || conte (w, "cinema") || conte (w, "somni");
+        const bool electr = conte (w, "electr") || conte (w, "dance") || conte (w, "synth") || conte (w, "sinte");
+        auto treu = [&] (const std::vector<std::string>& v, std::initializer_list<const char*> l)
+        {
+            for (auto* x : l) if (std::find (v.begin(), v.end(), x) != v.end()) return true;
+            return false;
+        };
+        auto jaHiEs = [&] (const char* d)
+        {
+            for (auto& e : r.extres) if (conte (minuscules (e.demanat), d)) return true;
+            return false;
+        };
+        const auto nomAcords = minuscules (nomMusic (r, PaperAcords));
+        const bool acordsGuitarra = esGuitarraMibase (r, PaperAcords) && ! calla (r, PaperAcords);
+        const bool acordsPiano = conte (nomAcords, "piano") && ! calla (r, PaperAcords);
+        const bool senseGuitarres = treu (p.global.sense, { "guitarres", "guitarra", "acords" });
+        struct Cand { const char* demanat; const char* nom; int rol; double prob; int tipus; };   // tipus: 0 rítm., 1 arp., 2 power, 3 piano, 4 pad
+        std::vector<Cand> c {
+            { "guitarra power", "Guitarra power", 0, rock ? 0.85 : pop ? 0.35 : suau || folk ? 0.03 : 0.2, 2 },
+            { "guitarra arpegiada", "Guitarra arpegiada", 0, suau || ambient ? 0.6 : pop || folk ? 0.45 : rock ? 0.3 : 0.25, 1 },
+            { "guitarra r\xc3\xadtmica", "Guitarra r\xc3\xadtmica", 0, acordsGuitarra ? 0.0 : folk || pop ? 0.5 : rock ? 0.4 : 0.25, 0 },
+            { "piano", "Piano", 0, acordsPiano ? 0.0 : suau ? 0.6 : pop ? 0.35 : rock ? 0.12 : 0.25, 3 },
+            { "pads", "Pad", 1, ambient || electr ? 0.75 : suau || pop ? 0.45 : rock ? 0.25 : 0.3, 4 } };
+        std::uniform_real_distribution<double> u (0.0, 1.0);
+        std::vector<const Cand*> triats;
+        for (auto& x : c)
+        {
+            if (x.prob <= 0.0 || jaHiEs (x.tipus == 4 ? "pad" : x.tipus == 3 ? "piano" : x.demanat)) continue;
+            if (x.tipus <= 2 && senseGuitarres) continue;
+            if (x.tipus == 3 && treu (p.global.sense, { "piano", "teclats" })) continue;
+            if (x.tipus == 4 && treu (p.global.sense, { "pads", "pad" })) continue;
+            if (u (atzar) < x.prob) triats.push_back (&x);
+        }
+        std::shuffle (triats.begin(), triats.end(), atzar);
+        if (triats.size() > 3) triats.resize (3);   // prou per a una cançó (la frase en pot demanar més)
+        // on toca cada un: una regla per nom de part (les parts del mateix nom, igual)
+        auto intensitatDe = [&] (const std::string& nom)
+        {
+            for (auto& pt : r.parts) if (pt.nom == nom) return pt.intensitat;   // la primera vegada que surt
+            return 1;
+        };
+        const bool hiHaPower = std::any_of (triats.begin(), triats.end(), [] (const Cand* x) { return x->tipus == 2; });
+        auto toca = [&] (int tipus, const std::string& nom)
+        {
+            const int in = intensitatDe (nom);
+            const bool fort = in >= 2 || nom == "Tornada";
+            const bool calma = in <= 1 && (nom == "Intro" || nom == "Estrofa" || nom == "Pont" || nom == "Interludi" || nom == "Final");
+            switch (tipus)
+            {
+                case 2: return fort && nom != "Intro";                         // power chords: on la cançó empeny
+                case 1: return hiHaPower ? calma || nom == "C" : nom != "Final" || in <= 1;   // arpegis: les parts tranquil·les
+                case 0: return nom != "Intro" && nom != "Interludi";
+                case 3: return nom != "Interludi" || in <= 1;
+                case 4: return calma || nom == "C" || (in >= 2 && nom == "Tornada");   // el pad: el coixí de les parts obertes
+                default: return false;
+            }
+        };
+        for (auto* x : triats)
+        {
+            Extra e;
+            e.nom = x->nom; e.demanat = x->demanat; e.rol = x->rol; e.perFrase = false; e.autom = true;
+            e.font = x->tipus <= 2 ? "g" : "=";
+            std::set<std::string> noms, on;
+            int vegades = 0;
+            bool principal = false;
+            for (auto& pt : r.parts)
+            {
+                noms.insert (pt.nom);
+                const auto it = p.parts.find (pt.nom);
+                if (it != p.parts.end())
+                {
+                    const auto& pp = it->second;
+                    if (pp.nomes || treu (pp.sense, { x->tipus <= 2 ? "guitarres" : x->tipus == 3 ? "piano" : "pads" })) continue;
+                    if (std::find (pp.sense.begin(), pp.sense.end(), std::string (x->demanat)) != pp.sense.end()) continue;
+                }
+                if (! toca (x->tipus, pt.nom)) continue;
+                on.insert (pt.nom);
+                ++vegades;
+                principal = principal || pt.nom == "Estrofa" || pt.nom == "Tornada";
+            }
+            if (vegades < 2 || ! principal) continue;   // un instrument que només surt un moment: fora (constància)
+            if (on == noms) e.parts.clear();
+            else e.parts.assign (on.begin(), on.end());
+            for (auto& a : abans) if (a.demanat == e.demanat) { e.so = a.so; e.music = a.music; if (x->tipus > 2) e.font = a.font; }
+            if (x->tipus == 3 && (e.font == "=" || e.font.empty()))
+            {
+                // el piano, del músic d'una banda que en tingui (la de dalt, si en té)
+                if (r.banda.empty() || musicSemblant (musicsAcords (r.banda), "piano").empty())
+                    for (auto& [b, pes] : bandesPer (p, r.bpm, PaperAcords))
+                        if (! musicSemblant (musicsAcords (b.clau()), "piano").empty()) { e.font = b.clau(); break; }
+                if ((e.font == "=" || e.font.empty()) && (r.banda.empty() || musicSemblant (musicsAcords (r.banda), "piano").empty())) continue;
+            }
+            if (x->tipus == 4 && e.so.buit())
+                for (auto& pr : atmos::presetsFabrica())
+                    if (pr.categoria == "Warm Pads")
+                    { e.so = { atmos::idInstrument, pr.estat + ";pnom=" + pr.nom, {}, "ATMOS \xC2\xB7 " + pr.nom }; break; }
+            r.extres.push_back (e);
+        }
     }
 
     namespace

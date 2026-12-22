@@ -127,6 +127,7 @@ namespace mibase::creador
         std::vector<std::string> parts;   // on toca (buit = a totes)
         bool greu = false;        // el pad, una octava avall
         bool perFrase = true;     // l'ha posat la frase (una frase nova el treu)
+        bool autom = false;       // 1.129: l'ha triat el Creador sol (el dau dels músics el torna a triar)
     };
 
     struct Proposta
@@ -258,6 +259,12 @@ namespace mibase::creador
     bool calla (const Proposta& r, int paper);
     /** 1.79: el que diu la frase per a tota la cançó, aplicat a la proposta: qui no toca, els pads, el músic d'acords. */
     void aplicaInstruments (Proposta& r, const Peticio& p);
+    /** 1.129: el Creador tria sol els instruments que hi escauen (guitarres rítmica, arpegiada o de power chords, piano,
+        pads), sense un nombre fix, i on toca cadascun amb lògica: el mateix a les parts del mateix nom, i cap instrument
+        que només surti en una part. El que demana la frase mana (no es repeteix ni es posa on s'ha dit «sense»). */
+    void triaInstrumentsLliures (Proposta& r, const Peticio& p, std::mt19937& atzar);
+    /** 1.129: el paper d'una guitarra: 0 rítmica, 1 arpegiada, 2 power chords (-1 si no és una guitarra de Mibase). */
+    int tipusGuitarra (const Proposta& r, int paper);
     /** 1.80: el que diu la frase per a cada part (qui no hi toca, pad, músic d'acords). També després de canviar l'estructura. */
     void aplicaPerParts (Proposta& r, const Peticio& p);
     /** 1.80: el músic d'una llista (els d'una banda) que s'assembla a un instrument demanat («guitarra arpegiada» →
