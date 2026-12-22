@@ -38,3 +38,6 @@ private:
     Contingut* contingut = nullptr;
     std::function<void()> tancar;
 };
+
+/** 1.119: llegeix la biblioteca de cançons (en un fil) i posa els patrons apresos als menús. */
+void carregaPatronsApresos();

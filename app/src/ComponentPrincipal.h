@@ -21,6 +21,7 @@ public:
     ComponentPrincipal (ServeiAudio& s, Historial& h)
         : servei (s), historial (h), recents (s.getAjustos()), capcalera (s), inici (s.getAjustos(), recents, h)
     {
+        carregaPatronsApresos();   // 1.119
         // 1.42: mida de la interfície (Fitxer > Mida de la interfície): tot més petit per aprofitar l'espai, o més gran
         juce::Desktop::getInstance().setGlobalScaleFactor ((float) juce::jlimit (70, 130, s.getAjustos().getIntValue ("interficie.mida", 100)) / 100.0f);
         addAndMakeVisible (capcalera);
