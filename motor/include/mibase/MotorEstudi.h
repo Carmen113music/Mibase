@@ -150,8 +150,13 @@ namespace mibase
     constexpr int maxSidechain = 32;    // 0.56: efectes amb sidechain que poden sonar alhora
     constexpr int maxSortidesDirectes = 64;   // 1.17: canals de la targeta per a les sortides directes
 
-    /** Canal de la taula de cada pista (a partir del seu identificador, que no canvia). */
+    /** Canal de la taula de cada pista (a partir del seu identificador, que no canvia). 1.125: dues pistes del mateix
+        projecte mai no comparteixen canal (abans, «t41» i «t169» queien al mateix i el so d'una es trencava a cada bloc):
+        assignaSlots el reparteix i slotDePista el torna. Fil de la interfície. */
     int slotDePista (const Pista& t) noexcept;
+    /** Reparteix els canals de les pistes d'un projecte: cada pista conserva el que ja tenia; una de nova agafa el que
+        li toca pel seu identificador o, si és d'una altra, el següent lliure. Es crida a construeixPla (i a les proves). */
+    void assignaSlots (const Projecte& p);
 
     /** Qui dona l'instrument de cada pista MIDI (fil de la interfície). Ha de tornar sempre el mateix objecte per a la mateixa
         pista mentre no canviï el so, perquè les notes que sonen no es tallin. nullptr: la pista no sona. */

@@ -32,6 +32,9 @@ namespace mibase::apres
                 if (c.forca[(size_t) i] >= 0.3) c.on.push_back (i);
             }
             if (c.on.size() < 2) return std::nullopt;
+            // 1.127: el patró sempre comença a l'u (si el cop més fort cau una mica després, el de l'u fa d'ancoratge):
+            // si no, en posar-lo a la pista sembla que comenci tard i el primer temps queda en silenci
+            if (c.on.front() != 0) { c.on.insert (c.on.begin(), 0); c.forca[0] = std::max (c.forca[0], 0.6); }
             c.corxeres = std::all_of (c.on.begin(), c.on.end(), [] (int i) { return i % 2 == 0; });
             return c;
         }

@@ -3,6 +3,7 @@
 #include "EditorRasgueig.h"
 #include "EditorBaix.h"
 #include "FinestraPatronsInstrument.h"
+#include "PatronsAmagats.h"
 #include "Guitarres.h"
 #include <mibase/Piano.h>
 #include <mibase/Bateria.h>
@@ -1266,6 +1267,14 @@ void PianoRoll::mouseDown (const juce::MouseEvent& e)
         blocTriat = i;
         repaint();
         if (i < 0) return;
+        // 1.127: el patró del bloc passa a ser el triat (la biblioteca i l'editor s'obren amb ell: per exemple, el que hi
+        // ha posat el Song Creator, sigui de sèrie o après)
+        if (const auto& bl = c->blocs[(size_t) i]; ! bl.patro.empty())
+            if (const auto* q = guitarra::patro (bl.patro); q != nullptr && tipusPatro (q) == tipusEina() && rasgueigPads != bl.patro)
+            {
+                rasgueigPads = bl.patro;
+                actualitzaControlsPads();
+            }
         if (e.mods.isPopupMenu()) menuBloc (i);
         else if (e.getNumberOfClicks() >= 2) variaBloc (i);
         else info = "Patró: doble clic = tocat d'una altra manera · botó dret = canviar-lo, bloquejar-lo o treure'l"_ca;
@@ -2638,18 +2647,18 @@ std::vector<const guitarra::Patro*> PianoRoll::patronsLlista() const
     if (modeBaix())   // 1.121
     {
         const std::string gp = triat != nullptr && triat->baix ? triat->grup : guitarra::patronsBaix().back().grup;
-        for (auto& p : guitarra::patronsBaix()) if (p.grup == gp) v.push_back (&p);
+        for (auto& p : guitarra::patronsBaix()) if (p.grup == gp && (! amagats::es (p.id) || p.id == rasgueigPads)) v.push_back (&p);
         return v;
     }
     if (modePiano())   // 0.47
     {
         const std::string gp = triat != nullptr && triat->piano ? triat->grup : guitarra::patronsPiano().front().grup;
-        for (auto& p : guitarra::patronsPiano()) if (p.grup == gp) v.push_back (&p);
+        for (auto& p : guitarra::patronsPiano()) if (p.grup == gp && (! amagats::es (p.id) || p.id == rasgueigPads)) v.push_back (&p);
         return v;
     }
     const std::string grup = triat != nullptr ? triat->grup : guitarra::patrons().front().grup;
     for (auto& p : guitarra::propis()) if (p.grup == grup && p.de.empty()) v.push_back (&p);
-    for (auto& p : guitarra::patrons()) if (p.grup == grup) v.push_back (&p);
+    for (auto& p : guitarra::patrons()) if (p.grup == grup && (! amagats::es (p.id) || p.id == rasgueigPads)) v.push_back (&p);   // 1.127
     return v;
 }
 
@@ -3415,6 +3424,7 @@ void PianoRoll::obreEditorRasgueig()
         jo->escoltaRasgueig (guitarra::rasgueja (jo->cordesDeProva(), p, (long long) p.passos.size() * p.pasTicks, o));
     };
     ed->onAtura = [jo] { if (jo != nullptr) jo->aturaEscolta(); };
+    ed->onAplica = [jo] (const guitarra::Patro& p, const std::string& arrel) { if (jo != nullptr) jo->canviaPatroALaPista (p.id, arrel); };   // 1.127
     ed->msPerTick = 60000.0 / (juce::jmax (20.0, edicio::tramA (estat.projecte, estat.capcal).tempo) * (double) ticksPerNegra);
     ed->onDesa = [jo] (const guitarra::Patro& p)
     {
@@ -3441,6 +3451,33 @@ void PianoRoll::obreEditorRasgueig()
     juce::CallOutBox::launchAsynchronously (std::move (ed), localAreaToGlobal (btEditaRasgueig.getBounds()), nullptr);
 }
 
+void PianoRoll::canviaPatroALaPista (const std::string& nou, const std::string& arrel)
+{
+    auto* t = pista();
+    if (t == nullptr || nou.empty() || arrel.empty()) return;
+    estat.desfes.abans (estat.projecte);
+    int quants = 0;
+    for (auto& k : t->clips)
+        for (auto& b : k.blocs)
+        {
+            if (b.patro.empty() || b.fix || guitarra::arrelDe (b.patro) != arrel) continue;
+            const auto part = guitarra::partDe (b.patro);
+            const auto id = part == PartCanco::Original ? nou : guitarra::idPart (nou, part);
+            const auto* q = guitarra::patro (id);
+            if (q == nullptr) continue;
+            auto nb = guitarra::blocDe (q, b.ini, b.dur, b.variacio, b.llavor, b.vel);
+            nb.forma = b.forma; nb.octava = b.octava; nb.silenciat = b.silenciat;
+            b = nb;
+            ++quants;
+        }
+    rasgueigPads = nou;
+    info = quants > 0 ? "Patró canviat a "_ca + juce::String (quants) + (quants == 1 ? " bloc de la pista"_ca : " blocs de la pista"_ca)
+                      : "A la pista no hi havia cap bloc amb aquest patró (els bloquejats no es toquen)"_ca;
+    estat.canviat ("Patró canviat a la pista"_ca);
+    actualitzaControlsPads();
+    repaint();
+}
+
 void PianoRoll::obreEditorBaix()
 {
     // 1.121: l'editor de patrons de baix (amb el patró triat o el del bloc)
@@ -3460,6 +3497,7 @@ void PianoRoll::obreEditorBaix()
         jo->escoltaRasgueig (baix::toca (ac, {}, -1, p, (long long) p.passos.size() * p.pasTicks, o));
     };
     ed->onAtura = [jo] { if (jo != nullptr) jo->aturaEscolta(); };
+    ed->onAplica = [jo] (const baix::Patro& p, const std::string& arrel) { if (jo != nullptr) jo->canviaPatroALaPista (p.id, arrel); };   // 1.127
     ed->msPerTick = 60000.0 / (juce::jmax (20.0, edicio::tramA (estat.projecte, estat.capcal).tempo) * (double) ticksPerNegra);
     ed->onDesa = [jo] (const baix::Patro& p)
     {
@@ -3685,6 +3723,7 @@ void PianoRoll::menuRasgueig()
     v.insert (v.end(), guitarra::patrons().begin(), guitarra::patrons().end());
     if (modePiano()) v = guitarra::patronsPiano();   // 0.47
     if (modeBaix()) v = guitarra::patronsBaix();     // 1.121
+    std::erase_if (v, [this] (const guitarra::Patro& x) { return amagats::es (x.id) && x.id != rasgueigPads; });   // 1.127
     std::vector<std::string> ids;
     for (auto& p : v) ids.push_back (p.id);
     std::vector<std::string> grups;

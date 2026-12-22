@@ -10,6 +10,7 @@
 #include "Vintage.h"
 #include <mibase/Guitarra.h>
 #include <mibase/PartCanco.h>
+#include "PatronsAmagats.h"
 
 class FinestraPatronsInstrument : public juce::Component, private juce::ListBoxModel, private juce::Timer
 {
@@ -251,6 +252,7 @@ private:
         for (auto* p : totsElsPatrons())
         {
             if (! m.grup.empty() && p->grup != m.grup) continue;
+            if (amagats::es (p->id) && p->id != m.id) continue;   // 1.127: els amagats no surten (el triat sí)
             if (text.isNotEmpty() && ! juce::String::fromUTF8 (p->nom.c_str()).containsIgnoreCase (text)) continue;
             visibles.push_back (p);
         }
@@ -429,6 +431,51 @@ private:
     {
         if (fila < 0 || fila >= (int) visibles.size() || visibles[(size_t) fila]->id == memoria().id) return;
         tria (fila, false);   // 1.125: un clic només el mira aquí (l'editor no canvia)
+    }
+    // 1.127: botó dret: amagar-lo de la llista (o esborrar-lo, si és teu)
+    void listBoxItemClicked (int fila, const juce::MouseEvent& e) override
+    {
+        if (! e.mods.isPopupMenu() || fila < 0 || fila >= (int) visibles.size()) return;
+        const auto id = visibles[(size_t) fila]->id;
+        const auto nom = juce::String::fromUTF8 (visibles[(size_t) fila]->nom.c_str());
+        const bool meu = id.rfind ("propi:", 0) == 0 || id.rfind ("baix:propi:", 0) == 0;
+        juce::PopupMenu m;
+        m.addSectionHeader (nom);
+        m.addItem (1, "Amaga'l de la llista"_ca);
+        if (meu) m.addItem (2, "Esborra'l (és teu: no es pot recuperar)"_ca);
+        if (amagats::quants() > 0) { m.addSeparator(); m.addItem (3, "Torna a mostrar els amagats ("_ca + juce::String (amagats::quants()) + ")"); }
+        juce::Component::SafePointer<FinestraPatronsInstrument> jo (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [jo, id] (int r)
+        {
+            if (jo == nullptr || r <= 0) return;
+            if (r == 1) amagats::amaga (id);
+            else if (r == 3) amagats::mostraTots();
+            else if (r == 2)
+            {
+                if (id.rfind ("baix:propi:", 0) == 0)
+                {
+                    auto v = mibase::baix::propis();
+                    std::erase_if (v, [&] (const mibase::baix::Patro& x) { return x.id == id || x.de == id; });
+                    mibase::baix::posaPropis (v);
+                    baixos::desa();
+                }
+                else
+                {
+                    auto v = mibase::guitarra::propis();
+                    std::erase_if (v, [&] (const mibase::guitarra::Patro& x) { return x.id == id || x.de == id; });
+                    mibase::guitarra::posaPropis (v);
+                    rasgueigs::desa();
+                }
+            }
+            if (jo->memoria().id == id && r != 3) jo->memoria().id.clear();
+            if (jo->memoria().id.empty() || mibase::guitarra::patro (jo->memoria().id) == nullptr)
+            {
+                const auto tots = jo->totsElsPatrons();
+                for (auto* p : tots) if (! amagats::es (p->id)) { jo->memoria().id = p->id; break; }
+            }
+            jo->filtra();
+            jo->canviat();
+        });
     }
     void listBoxItemDoubleClicked (int fila, const juce::MouseEvent&) override
     {

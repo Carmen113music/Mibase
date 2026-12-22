@@ -87,6 +87,8 @@ public:
     static constexpr int maxPassos = 32, ampleNoms = 86, ampleCasella = 24, altFila = 26, numFiles = 9;
 
     std::function<void (const mibase::guitarra::Patro&)> onEscolta, onDesa;
+    /** 1.127: «Desa i canvia-ho a la pista»: el patró desat va a tots els blocs de la pista que feien servir «arrel». */
+    std::function<void (const mibase::guitarra::Patro&, const std::string& arrel)> onAplica;
     std::function<void (const std::string& id)> onEsborra;
     std::function<void()> onAtura;      // 0.49.1: talla l'escolta
     double msPerTick = 0.52;            // 0.49.1: per saber quant dura una volta del bucle (el posa qui obre l'editor)
@@ -183,6 +185,7 @@ public:
 
 private:
     std::string arrel, nomArrel, variacioDe;
+    bool aplicaDespres = false;   // 1.127
     std::unique_ptr<PanellNomRasgueig> panellNom;
 
     static juce::String u8 (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
@@ -207,6 +210,7 @@ private:
         if (propi != nullptr) m.addItem (4, juce::String::fromUTF8 ("Desa els canvis a «") + u8 (propi->nom) + juce::String::fromUTF8 ("»"));
         m.addItem (1, juce::String::fromUTF8 ("Desa com a patró nou (a «Els meus rasgueigs»)…"));
         if (! arrel.empty()) m.addItem (2, juce::String::fromUTF8 ("Desa com a variació de «") + u8 (nomArrel) + juce::String::fromUTF8 ("»…"));
+        if (! arrel.empty() && onAplica) m.addItem (5, juce::String::fromUTF8 ("Desa'l i canvia-ho a la pista (on hi ha «") + u8 (nomArrel) + juce::String::fromUTF8 ("»)…"));
         const auto* abans = variacioDe.empty() || variacioDe == arrel ? nullptr : gt::patro (variacioDe);
         if (abans != nullptr) m.addItem (3, juce::String::fromUTF8 ("Desa com a variació de «") + u8 (abans->nom) + juce::String::fromUTF8 ("»…"));
         // qualsevol altre patró, per grups
@@ -238,6 +242,7 @@ private:
             }
             else if (r == 1) jo->demanaNom ({}, {});
             else if (r == 2) jo->demanaNom (jo->arrel, jo->nomArrel);
+            else if (r == 5) { jo->aplicaDespres = true; jo->demanaNom (jo->arrel, jo->nomArrel); }   // 1.127
             else if (r == 3) { if (const auto* p = mibase::guitarra::patro (jo->variacioDe)) jo->demanaNom (p->id, p->nom); }
             else if (r >= 1000 && r - 1000 < (int) tots.size()) jo->demanaNom (tots[(size_t) (r - 1000)]->id, tots[(size_t) (r - 1000)]->nom);
         });
@@ -252,7 +257,7 @@ private:
         suggerit = nomLliure (suggerit);   // 0.84: mai el d'un patró que ja existeix (si no, el sobreescriuria)
         panellNom = std::make_unique<PanellNomRasgueig> (titol, suggerit);
         juce::Component::SafePointer<EditorRasgueig> jo (this);
-        panellNom->onCancella = [jo] { if (jo != nullptr) juce::MessageManager::callAsync ([jo] { if (jo != nullptr) jo->panellNom.reset(); }); };
+        panellNom->onCancella = [jo] { if (jo != nullptr) { jo->aplicaDespres = false; juce::MessageManager::callAsync ([jo] { if (jo != nullptr) jo->panellNom.reset(); }); } };
         panellNom->onDesa = [jo, de, nomDe] (const juce::String& t)
         {
             if (jo == nullptr) return;
@@ -270,6 +275,8 @@ private:
     {
         const auto p = patro();
         if (onDesa) onDesa (p);
+        if (aplicaDespres && onAplica) onAplica (p, arrel);   // 1.127
+        aplicaDespres = false;
         // 0.84: desar amb un altre nom fa un patró NOU i l'original es queda (abans s'esborrava: només quedava l'últim)
         idOriginal = p.id;
         btEsborra.setVisible (true);
