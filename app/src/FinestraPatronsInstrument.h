@@ -251,9 +251,9 @@ private:
         visibles.clear();
         for (auto* p : totsElsPatrons())
         {
-            if (! m.grup.empty() && p->grup != m.grup) continue;
+            if (! m.grup.empty() && text.isEmpty() && p->grup != m.grup) continue;   // 1.128: cercant, a totes les carpetes
             if (amagats::es (p->id) && p->id != m.id) continue;   // 1.127: els amagats no surten (el triat sí)
-            if (text.isNotEmpty() && ! juce::String::fromUTF8 (p->nom.c_str()).containsIgnoreCase (text)) continue;
+            if (text.isNotEmpty() && ! (juce::String::fromUTF8 (p->nom.c_str()) + " " + juce::String::fromUTF8 (p->grup.c_str())).containsIgnoreCase (text)) continue;   // 1.128: també la carpeta
             visibles.push_back (p);
         }
         llista.updateContent();

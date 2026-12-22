@@ -209,6 +209,112 @@ namespace mibase::creador
     }
 
     // =================================================================================================================
+    namespace
+    {
+        // 1.128: les cançons i els grups esmentats a la frase («a l'estil de Coldplay», «semblant a Clicks»)
+        void referenciesDeFrase (Peticio& p, const std::vector<std::string>& w, const cancons::Biblioteca& b)
+        {
+            static const std::set<std::string> forts { "estil", "estilo", "style", "semblant", "semblants", "semblante", "parecido",
+                "parecida", "similar", "like", "tipus", "tipo", "rotllo", "rollo", "inspirat", "inspirada", "inspirado", "referencia" };
+            static const std::set<std::string> fluixos { "com", "como", "aire", "sona", "soni", "suena" };
+            static const std::set<std::string> farciment { "a", "al", "als", "de", "del", "dels", "d", "l", "la", "el", "els", "les",
+                "en", "to", "los", "las", "lo", "cancons", "canco", "cancion", "grup", "grupo" };
+            static const std::set<std::string> atura { "i", "o", "y", "amb", "con", "pero", "que", "per", "para", "with", "but" };
+            auto davantTrigger = [&] (size_t i)
+            {
+                for (size_t k = 1; k <= 4 && k <= i; ++k) if (forts.count (w[i - k]) || fluixos.count (w[i - k])) return true;
+                return false;
+            };
+            std::vector<bool> cobert (w.size(), false);
+            std::map<std::string, std::vector<size_t>> perNom;   // nom ensenyat → cançons
+            std::vector<std::string> ordre;
+            auto esEstil = [&] (const std::vector<std::string>& nw)
+            {
+                for (auto& e : b.estils) if (paraules (normalitza (e)) == nw) return true;
+                return false;
+            };
+            for (int quin = 0; quin < 2; ++quin)   // 0 títols, 1 grups
+            {
+                std::map<std::string, std::vector<size_t>> noms;
+                for (size_t i = 0; i < b.cancons.size(); ++i)
+                {
+                    const auto& f = b.cancons[i];
+                    auto nom = quin == 0 ? f.meta.titol : f.meta.grup;
+                    if (nom.empty()) { const auto m = cancons::deCami (f.fitxer); nom = quin == 0 ? m.titol : m.grup; }
+                    if (! nom.empty()) noms[nom].push_back (i);
+                }
+                for (auto& [nom, cs] : noms)
+                {
+                    const auto nw = paraules (normalitza (nom));
+                    if (nw.empty() || esEstil (nw)) continue;
+                    size_t lletres = 0;
+                    for (auto& x : nw) lletres += x.size();
+                    for (size_t i = 0; i < w.size(); ++i)
+                    {
+                        if (cobert[i] || ! coincideix (w, i, nw)) continue;
+                        if (! davantTrigger (i) && ! (nw.size() >= 2 && lletres >= 10)) continue;
+                        for (size_t k = 0; k < nw.size(); ++k) cobert[i + k] = true;
+                        if (! perNom.count (nom)) ordre.push_back (nom);
+                        auto& v = perNom[nom];
+                        for (auto c : cs) if (std::find (v.begin(), v.end(), c) == v.end()) v.push_back (c);
+                        break;
+                    }
+                }
+            }
+            for (auto& nom : ordre)
+            {
+                int bones = 0;
+                for (auto i : perNom[nom])
+                {
+                    const auto& f = b.cancons[i];
+                    if (! f.analitzada || f.seccions.empty() || f.tempsPerCompas != 4 || f.ternari) continue;
+                    ++bones;
+                    if (! te (p.referencies, f.fitxer)) p.referencies.push_back (f.fitxer);
+                }
+                const auto n = perNom[nom].size();
+                if (bones == 0) p.noTrobades.push_back (nom + (n == 1 ? " (no es pot fer servir: no és de 4/4 o no està analitzada)" : " (cap cançó de 4/4 analitzada)"));
+                else p.nomsReferencia.push_back (n == 1 ? nom : nom + " (" + std::to_string (bones) + " cançons)");
+            }
+            // el que va després de «a l'estil de», «semblant a» i no és a la biblioteca
+            std::set<std::string> sinonims;
+            for (auto& g : grupsSinonims()) for (auto& x : g) sinonims.insert (x);
+            static const std::set<std::string> generes { "indie", "rock", "pop", "folk", "punk", "jazz", "blues", "funk", "soul",
+                "reggae", "rap", "trap", "electronica", "electronic", "balada", "rumba", "ska", "metal", "country", "latin", "latina",
+                "flamenco", "hiphop", "hip", "disco", "house", "techno", "lofi", "lo", "grunge", "emo", "gospel", "bossa", "cumbia", "salsa" };
+            static const std::set<std::string> articles { "un", "una", "uns", "unes", "algo", "alguna", "algun", "mes", "mas", "molt", "mucho" };
+            static const std::set<std::string> llista { "i", "o", "y", "ni", "or", "and" };
+            for (size_t t = 0; t < w.size(); ++t)
+            {
+                if (! forts.count (w[t])) continue;
+                size_t pos = t + 1;
+                for (int item = 0; item < 5 && pos < w.size(); ++item)   // «a l'estil de X, o Y i Z»
+                {
+                    while (pos < w.size() && farciment.count (w[pos])) ++pos;
+                    if (pos >= w.size()) break;
+                    if (cobert[pos]) { while (pos < w.size() && cobert[pos]) ++pos; }
+                    else
+                    {
+                        const size_t s = pos;
+                        std::string tros;
+                        bool valid = ! articles.count (w[s]);
+                        for (auto& np : nomsPart()) valid = valid && ! coincideix (w, s, np.e);
+                        for (; pos < w.size() && pos < s + 5; ++pos)
+                        {
+                            if (llista.count (w[pos]) || atura.count (w[pos]) || forts.count (w[pos]) || fluixos.count (w[pos])) break;
+                            if (cobert[pos] || sinonims.count (w[pos]) || generes.count (w[pos])) { valid = false; break; }
+                            for (auto& e : p.estils) for (auto& x : paraules (normalitza (e))) valid = valid && x != w[pos];
+                            tros += (tros.empty() ? "" : " ") + w[pos];
+                        }
+                        if (! valid) break;
+                        if (! tros.empty() && ! te (p.noTrobades, tros)) p.noTrobades.push_back (tros);
+                    }
+                    if (pos < w.size() && llista.count (w[pos])) { ++pos; continue; }
+                    break;
+                }
+            }
+        }
+    }
+
     Peticio interpreta (const std::string& frase, const cancons::Biblioteca& b)
     {
         Peticio p;
@@ -424,6 +530,7 @@ namespace mibase::creador
         }
         // 1.79: una cançó íntima o relaxada, sense dir el tempo: lenta
         if (! p.tempoDemanat && p.global.intensitat < -0.3) { p.tempo = 0.15; p.tempoDemanat = true; }
+        referenciesDeFrase (p, w, b);   // 1.128
         return p;
     }
 
@@ -447,6 +554,13 @@ namespace mibase::creador
             for (auto& e : p.estils) estil = estil || te (f.estils, e);
             algunEstil = algunEstil || (estil && ! p.estils.empty());
             double w = (f.revisada ? 1.0 : 0.5) * (f.referencia ? 2.0 : 1.0) * (estil ? 1.0 : 0.1);
+            // 1.128: les cançons esmentades a la frase manen (més com més fidel); les altres, menys
+            if (! p.referencies.empty())
+            {
+                const double fi = std::clamp (p.fidelitat, 0.0, 1.0);
+                if (te (p.referencies, f.fitxer)) w = (f.referencia ? 2.0 : 1.0) * (3.0 + 97.0 * fi * fi);
+                else w *= 1.0 - fi;
+            }
             for (auto& [t, v] : p.etiquetes)
             {
                 const bool hi = te (f.etiquetes, t);

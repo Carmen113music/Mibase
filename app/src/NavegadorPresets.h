@@ -185,7 +185,7 @@ public:
             if (f == 1 && ! e.fav) continue;
             if (f == 2 && e.usuari) continue;
             if (f == 3 && ! e.usuari) continue;
-            if (! totes && e.cat != catTriada) continue;
+            if (! totes && text.isEmpty() && e.cat != catTriada) continue;   // 1.128: cercant, a totes les categories
             if (text.isNotEmpty() && ! senseAccents (e.nom + " " + e.cat + " " + e.desc + " " + e.etiqueta).contains (text)) continue;
             files.push_back (e);
         }

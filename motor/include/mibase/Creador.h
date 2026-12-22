@@ -42,6 +42,11 @@ namespace mibase::creador
         PeticioPart global;                              // 1.79: el que es demana per a tota la cançó («sense bateria», «íntima»)
         bool nomes = false;                              // 1.79: «només amb pads»: la resta d'instruments no toca
         bool tempoDemanat = false;                       // 1.79: la frase diu lenta/ràpida (o relaxada...)
+        // 1.128: «a l'estil de Coldplay», «semblant a Clicks»: les cançons esmentades (per títol o pel grup) manen
+        std::vector<std::string> referencies;            // claus (Fitxa::fitxer) de les cançons de referència (de 4/4)
+        std::vector<std::string> nomsReferencia;         // per ensenyar: «Coldplay (8 cançons)», «Clicks»
+        std::vector<std::string> noTrobades;             // esmentades però que no hi són (o que no són de 4/4)
+        double fidelitat = 0.6;                          // 0 = més a l'atzar (només hi donen un toc) .. 1 = gairebé calcat
     };
 
     /** Treu de la frase els estils, les etiquetes (amb sinònims en català, castellà i anglès) i el que es demana per part. */
