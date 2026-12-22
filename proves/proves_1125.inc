@@ -38,3 +38,30 @@ namespace
         });
     }
 }
+namespace
+{
+    void proves1125b()
+    {
+        prova ("Cada pista, el seu canal: «t41» i «t169» ja no comparteixen (1.125)", []
+        {
+            mibase::Projecte p;
+            for (const char* id : { "t41", "t168", "t169", "t170", "t297" })
+            {
+                mibase::Pista t; t.id = id; t.nom = id; t.tipus = "midi";
+                p.pistes.push_back (t);
+            }
+            mibase::assignaSlots (p);
+            std::set<int> s;
+            for (auto& t : p.pistes) s.insert (mibase::slotDePista (t));
+            comprova (s.size() == p.pistes.size(), "cinc pistes, cinc canals diferents");
+            const int abans = mibase::slotDePista (p.pistes[2]);
+            // una pista nova que hi xocaria: la d'abans no canvia
+            mibase::Pista n; n.id = "t425"; n.tipus = "midi";   // 425 % 128 = 41
+            p.pistes.push_back (n);
+            mibase::assignaSlots (p);
+            std::set<int> s2;
+            for (auto& t : p.pistes) s2.insert (mibase::slotDePista (t));
+            comprova (s2.size() == p.pistes.size() && mibase::slotDePista (p.pistes[2]) == abans, "la nova en pren un de lliure; les altres no es mouen");
+        });
+    }
+}

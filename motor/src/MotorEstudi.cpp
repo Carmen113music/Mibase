@@ -13,18 +13,51 @@
 #include "mibase/Harmonia.h"
 
 #include <cmath>
+#include <map>
+#include <array>
 #include <cstdlib>
 
 namespace mibase
 {
     //==========================================================================
+    namespace
+    {
+        int slotDeId (const std::string& id) noexcept
+        {
+            int n = 0;
+            for (char c : id)
+                if (c >= '0' && c <= '9')
+                    n = (n * 10 + (c - '0')) % 100000;
+            return n % maxSlots;
+        }
+        std::map<std::string, int>& slotsAssignats() { static std::map<std::string, int> m; return m; }
+    }
+
+    void assignaSlots (const Projecte& p)
+    {
+        auto& m = slotsAssignats();
+        std::map<std::string, int> nou;
+        std::array<bool, maxSlots> usat {};
+        // primer, les que ja en tenien un (i no xoquen entre elles): no canvien, perquè res no es talli
+        for (const auto& t : p.pistes)
+            if (auto it = m.find (t.id); it != m.end() && ! usat[(size_t) it->second]) { nou[t.id] = it->second; usat[(size_t) it->second] = true; }
+        // després, les noves: el seu, o el següent lliure
+        for (const auto& t : p.pistes)
+        {
+            if (nou.count (t.id) > 0) continue;
+            int s = slotDeId (t.id);
+            for (int k = 0; k < maxSlots && usat[(size_t) s]; ++k) s = (s + 1) % maxSlots;
+            nou[t.id] = s;
+            usat[(size_t) s] = true;
+        }
+        m = std::move (nou);
+    }
+
     int slotDePista (const Pista& t) noexcept
     {
-        int n = 0;
-        for (char c : t.id)
-            if (c >= '0' && c <= '9')
-                n = (n * 10 + (c - '0')) % 100000;
-        return n % maxSlots;
+        const auto& m = slotsAssignats();
+        if (auto it = m.find (t.id); it != m.end()) return it->second;
+        return slotDeId (t.id);
     }
 
     float guanyDb (double db) noexcept
@@ -199,6 +232,7 @@ namespace mibase
     std::unique_ptr<Pla> construeixPla (const Projecte& p, const MapaAudios& audios, const ProveidorInstruments& instruments,
                                         const ProveidorEfectes& efectes, const MapaAudios* corregides)
     {
+        assignaSlots (p);   // 1.125: cada pista, el seu canal
         auto pla = std::make_unique<Pla>();
         pla->tempo = p.tempo > 1.0 ? p.tempo : 120.0;
         if (edicio::teCanvisTempo (p)) pla->mapaTempo = edicio::mapaTempo (p);
