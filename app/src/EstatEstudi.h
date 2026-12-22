@@ -727,6 +727,7 @@ public:
     {
         mibase::edicio::resAbansDelZero (projecte);   // 0.35: el compàs de compte enrere no és per a clips
         mibase::guitarra::actualitza (projecte);      // 0.41: els blocs de patró llegeixen els acords que hi hagi ara
+        mibase::segueix::actualitza (projecte);       // 1.118 (1.125: ara sí): les notes escrites de les pistes que els segueixen
         netejaSeleccio();
         avisa();
         if (onCanviat) onCanviat (evolucio);

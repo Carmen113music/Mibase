@@ -637,6 +637,13 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                             if (sg.contains ("acords") && sg["acords"].is_array())
                                 for (auto& a : sg["acords"])
                                     if (a.is_object()) c.segueix.acords.push_back ({ a.value ("ini", 0LL), a.value ("dur", 0LL), a.value ("acord", std::string()) });
+                            c.segueix.aplicats = c.segueix.acords;   // 1.125
+                            if (sg.contains ("aplicats") && sg["aplicats"].is_array())
+                            {
+                                c.segueix.aplicats.clear();
+                                for (auto& a : sg["aplicats"])
+                                    if (a.is_object()) c.segueix.aplicats.push_back ({ a.value ("ini", 0LL), a.value ("dur", 0LL), a.value ("acord", std::string()) });
+                            }
                         }
                         if (k.contains ("acordsClip") && k["acordsClip"].is_array())   // 0.41
                             for (auto& b : k["acordsClip"])
@@ -967,6 +974,12 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                     for (auto& n : c.segueix.original) o.push_back (json::array ({ n.ini, n.dur, n.to, n.vel, n.canal }));
                     for (auto& x : c.segueix.acords) al.push_back ({ { "ini", x.ini }, { "dur", x.dur }, { "acord", x.acord } });
                     k["segueix"] = { { "empremta", c.segueix.empremta }, { "original", o }, { "acords", al } };
+                    if (c.segueix.aplicats != c.segueix.acords)   // 1.125
+                    {
+                        json ap = json::array();
+                        for (auto& x : c.segueix.aplicats) ap.push_back ({ { "ini", x.ini }, { "dur", x.dur }, { "acord", x.acord } });
+                        k["segueix"]["aplicats"] = ap;
+                    }
                 }
                 if (! c.acords.empty())   // 0.41
                 {

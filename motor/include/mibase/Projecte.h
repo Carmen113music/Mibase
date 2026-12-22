@@ -167,6 +167,7 @@ namespace mibase
             bool actiu = false;
             std::vector<Nota> original;
             std::vector<AcordClip> acords;
+            std::vector<AcordClip> aplicats;   // 1.125: els acords de l'últim cop que es van escriure les notes
             std::uint64_t empremta = 0;
             bool operator== (const NotesQueSegueixen&) const = default;
         };

@@ -428,12 +428,12 @@ private:
     void selectedRowsChanged (int fila) override
     {
         if (fila < 0 || fila >= (int) visibles.size() || visibles[(size_t) fila]->id == memoria().id) return;
-        tria (fila);
+        tria (fila, false);   // 1.125: un clic només el mira aquí (l'editor no canvia)
     }
     void listBoxItemDoubleClicked (int fila, const juce::MouseEvent&) override
     {
         if (fila < 0 || fila >= (int) visibles.size()) return;
-        if (visibles[(size_t) fila]->id != memoria().id) tria (fila);
+        tria (fila, true);    // 1.125: doble clic: passa a ser el patró triat de l'editor (i se sent)
         sona();
     }
     juce::String getTooltipForRow (int fila) override
@@ -441,10 +441,10 @@ private:
         if (fila < 0 || fila >= (int) visibles.size()) return {};
         return nomGrup (visibles[(size_t) fila]->grup) + " · "_ca + juce::String::fromUTF8 (visibles[(size_t) fila]->dibuix.c_str());
     }
-    void tria (int fila)
+    void tria (int fila, bool aplica)
     {
         memoria().id = visibles[(size_t) fila]->id;
-        if (onTria) onTria (memoria().id);   // pot canviar la forma (els de rock porten powerchords)
+        if (aplica && onTria) onTria (memoria().id);   // pot canviar la forma (els de rock porten powerchords)
         canviat();
     }
 
