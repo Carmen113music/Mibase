@@ -103,6 +103,16 @@ public:
             if (! proposta.cadenatTempo && ! proposta.parts.empty()) { mibase::creador::tornaTempo (proposta, bib, peticio); repaint(); }
         };
         addAndMakeVisible (tempo);
+        // 1.128: com de fidel a les cançons o grups esmentats («semblant a Clicks»)
+        fidelitat.setSliderStyle (juce::Slider::LinearHorizontal);
+        fidelitat.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        fidelitat.setRange (0.0, 1.0, 0.05);
+        fidelitat.setValue (peticio.fidelitat, juce::dontSendNotification);
+        fidelitat.setColour (juce::Slider::thumbColourId, tema::accent);
+        fidelitat.setColour (juce::Slider::trackColourId, tema::accent.withAlpha (0.5f));
+        fidelitat.onValueChange = [this] { peticio.fidelitat = fidelitat.getValue(); repaint (zTitolFid.getUnion (zFidText)); };
+        fidelitat.onDragEnd = [this] { if (! peticio.referencies.empty() && ! proposta.parts.empty()) proposaTot(); };
+        addChildComponent (fidelitat);
         actualitzaCadenats();
         carregaMusics();   // 1.75
         vigilaSessio.startTimer (1500);   // 1.117
@@ -128,6 +138,7 @@ public:
         peticio = std::move (p);
         proposta = std::move (r);
         tempo.setValue (peticio.tempo, juce::dontSendNotification);
+        fidelitat.setValue (peticio.fidelitat, juce::dontSendNotification);   // 1.128
         ultimaSessio = sessio();
         refesEtiquetes();
         actualitzaBotoEstil();
@@ -166,6 +177,19 @@ public:
             g.drawText (juce::String (f.cancons) + (f.cancons == 1 ? " cançó"_ca : " cançons"_ca), f.zCompte, juce::Justification::centredLeft, true);
             g.setColour (tema::suau);
             g.drawText (textValor (f.valor), f.zValor, juce::Justification::centredRight, true);
+        }
+        if (fidelitat.isVisible())   // 1.128
+        {
+            juce::String noms;
+            for (auto& n : peticio.nomsReferencia) noms += (noms.isEmpty() ? "" : ", ") + S (n);
+            titol ("Semblant a: "_ca + noms, zTitolFid);
+            g.setColour (tema::suau);
+            g.setFont (dibuix::lletra (11.5f));
+            g.drawText ("més a l'atzar"_ca, zFidText, juce::Justification::centredLeft);
+            g.drawText ("més fidel"_ca, zFidText, juce::Justification::centredRight);
+            g.setColour (tema::text);
+            g.setFont (dibuix::lletra (12.5f, true));
+            g.drawText (juce::String (juce::roundToInt (peticio.fidelitat * 100.0)) + " %", zFidText, juce::Justification::centred);
         }
         titol ("Tempo"_ca, zTitolTempo);
         g.setColour (tema::suau);
@@ -400,6 +424,15 @@ public:
         tempo.setBounds (e.removeFromBottom (24));
         zTitolTempo = e.removeFromBottom (18);
         e.removeFromBottom (10);
+        fidelitat.setVisible (! peticio.referencies.empty());   // 1.128
+        zTitolFid = zFidText = {};
+        if (fidelitat.isVisible())
+        {
+            zFidText = e.removeFromBottom (18);
+            fidelitat.setBounds (e.removeFromBottom (24));
+            zTitolFid = e.removeFromBottom (18);
+            e.removeFromBottom (10);
+        }
         btAfegeixEtiqueta.setBounds (e.removeFromBottom (28).withWidth (btAfegeixEtiqueta.ampladaIdeal()));
         e.removeFromBottom (6);
         zEtiquetes = e;
@@ -620,7 +653,9 @@ private:
     void interpreta()
     {
         if (frase.getText().trim().isEmpty()) return;
+        const double fid = peticio.fidelitat;   // 1.128: el lliscador es queda com estava
         peticio = mibase::creador::interpreta (U (frase.getText()), bib);
+        peticio.fidelitat = fid;
         tempo.setValue (peticio.tempo, juce::dontSendNotification);
         refesEtiquetes();
         actualitzaBotoEstil();
@@ -630,6 +665,8 @@ private:
             juce::String t = "Entès: "_ca;
             t += peticio.estils.empty() ? "cap estil" : S (peticio.estils[0]) + (peticio.estils.size() > 1 ? " i més" : "");
             t += " \xc2\xb7 "_ca + juce::String ((int) peticio.etiquetes.size()) + (peticio.etiquetes.size() == 1 ? " etiqueta"_ca : " etiquetes"_ca);
+            for (auto& n : peticio.nomsReferencia) t += " \xc2\xb7 semblant a "_ca + S (n);   // 1.128
+            for (auto& n : peticio.noTrobades) t += " \xc2\xb7 no tinc a la biblioteca: "_ca + S (n);
             if (! peticio.parts.empty()) t += " \xc2\xb7 peticions per a "_ca + juce::String ((int) peticio.parts.size()) + (peticio.parts.size() == 1 ? " part" : " parts");
             onMissatge (t);
         }
@@ -1660,7 +1697,8 @@ public:
         onSessio (ultimaSessio);
     }
 private:
-    juce::Slider tempo;
+    juce::Slider tempo, fidelitat;
+    juce::Rectangle<int> zTitolFid, zFidText;   // 1.128
     std::vector<FilaEtiqueta> files;
     std::vector<FilaAcords> filesAcords;
     std::vector<juce::Rectangle<int>> blocs;

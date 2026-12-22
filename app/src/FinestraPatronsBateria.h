@@ -237,7 +237,7 @@ private:
         visibles.clear();
         for (auto& p : mibase::bateria::patronsBat())
         {
-            if (g.isNotEmpty() && ! juce::String::fromUTF8 (p.grup).contains (g)) continue;
+            if (g.isNotEmpty() && text.isEmpty() && ! juce::String::fromUTF8 (p.grup).contains (g)) continue;   // 1.128: cercant, a tots els grups
             if (text.isNotEmpty() && ! (juce::String::fromUTF8 (p.nom) + " " + juce::String::fromUTF8 (p.ref) + " " + juce::String (p.num).paddedLeft ('0', 3)).containsIgnoreCase (text)) continue;
             visibles.push_back (p.num);
         }

@@ -105,7 +105,9 @@ namespace mibase::creador
     std::string sessioAText (const std::string& frase, const Peticio& pt, const Proposta& r)
     {
         json pet = { { "estils", pt.estils }, { "etiquetes", pt.etiquetes }, { "tempo", pt.tempo }, { "global", aJson (pt.global) },
-                     { "nomes", pt.nomes }, { "tempoDemanat", pt.tempoDemanat } };
+                     { "nomes", pt.nomes }, { "tempoDemanat", pt.tempoDemanat },
+                     { "referencies", pt.referencies }, { "nomsReferencia", pt.nomsReferencia }, { "noTrobades", pt.noTrobades },
+                     { "fidelitat", pt.fidelitat } };   // 1.128
         pet["parts"] = json::object();
         for (auto& [k, x] : pt.parts) pet["parts"][k] = aJson (x);
 
@@ -154,6 +156,8 @@ namespace mibase::creador
             const auto& p = j["peticio"];
             llegeix (p, "estils", pt.estils); llegeix (p, "etiquetes", pt.etiquetes); llegeix (p, "tempo", pt.tempo);
             llegeix (p, "nomes", pt.nomes); llegeix (p, "tempoDemanat", pt.tempoDemanat);
+            llegeix (p, "referencies", pt.referencies); llegeix (p, "nomsReferencia", pt.nomsReferencia);   // 1.128
+            llegeix (p, "noTrobades", pt.noTrobades); llegeix (p, "fidelitat", pt.fidelitat);
             if (p.contains ("global")) deJson (p["global"], pt.global);
             if (p.contains ("parts") && p["parts"].is_object())
                 for (auto& [k, x] : p["parts"].items()) deJson (x, pt.parts[k]);
