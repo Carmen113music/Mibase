@@ -105,65 +105,118 @@ namespace mibase::apres
         return p;
     }
 
+    namespace
+    {
+        // La part del Lector a quin botó de variació va (Original = cap)
+        std::optional<PartCanco> partDe (const std::string& nom)
+        {
+            std::string n;
+            for (unsigned char ch : nom) if (ch != '-' && ch != ' ') n += (char) std::tolower (ch);
+            if (n.rfind ("estrofa", 0) == 0) return PartCanco::Estrofa;
+            if (n.rfind ("pretornada", 0) == 0 || n.rfind ("pretorn", 0) == 0) return PartCanco::PreTornada;
+            if (n.rfind ("tornada", 0) == 0) return PartCanco::Tornada;
+            if (n.rfind ("pont", 0) == 0) return PartCanco::Pont;
+            return std::nullopt;
+        }
+
+        std::string clauDe (const guitarra::Patro& g) { return guitarra::textPassos (g.passos) + "/" + std::to_string (g.pasTicks); }
+    }
+
     Patrons dela (const cancons::Biblioteca& b)
     {
-        struct Un { std::string titol, part; guitarra::Patro g; std::optional<piano::Patro> pi; };
-        std::vector<Un> tots;
+        struct Variacio { PartCanco part; guitarra::Patro g; std::optional<piano::Patro> pi; };
+        struct Una { std::string titol, carpeta; guitarra::Patro g; std::optional<piano::Patro> pi; std::vector<Variacio> vars; };
+        std::vector<Una> totes;
         for (const auto& f : b.cancons)
         {
             if (! f.analitzada || f.acomp.empty() || f.tempsPerCompas != 4) continue;
             const auto titol = titolDe (f);
-            std::vector<std::string> fets;   // els rasgueigs (text) que ja hi són d'aquesta cançó
+            // l'original: l'estrofa (o la tornada, o la primera part amb prou cops)
+            const lector::EstadistiquesAcomp* base = nullptr;
+            for (const char* pref : { "estrofa", "tornada", "" })
+            {
+                for (const auto& [part, e] : f.acomp)
+                {
+                    std::string n;
+                    for (unsigned char ch : part) n += (char) std::tolower (ch);
+                    if (n.rfind (pref, 0) == 0 && cops (e)) { base = &e; break; }
+                }
+                if (base != nullptr) break;
+            }
+            if (base == nullptr) continue;
+            const auto id = idDe (f.fitxer, "");
+            auto g = rasgueig (*base, id, titol);
+            if (! g) continue;
+            Una u { titol, {}, *g, basePiano (*base, id + "p", titol), {} };
+            u.carpeta = std::string (grup) + ": " + (g->pasTicks == 480 ? "corxeres" : "semicorxeres") + (base->sostingutMig() >= 0.35 ? ", obert" : ", tallat");
             for (const auto& [part, e] : f.acomp)
             {
-                const auto id = idDe (f.fitxer, part);
-                const auto nom = titol + " · " + part;
-                auto g = rasgueig (e, id, nom);
-                if (! g) continue;
-                const auto clau = guitarra::textPassos (g->passos) + "/" + std::to_string (g->pasTicks);
-                if (std::find (fets.begin(), fets.end(), clau) != fets.end()) continue;
-                fets.push_back (clau);
-                tots.push_back ({ titol, part, *g, basePiano (e, id + "p", nom) });
+                const auto pc = partDe (part);
+                if (! pc || std::any_of (u.vars.begin(), u.vars.end(), [&] (const Variacio& v) { return v.part == *pc; })) continue;
+                const std::string suf = std::string ("~") + sufixPart (*pc);
+                auto gv = rasgueig (e, id + suf, titol + " · " + nomPart (*pc));
+                if (! gv) continue;
+                u.vars.push_back ({ *pc, *gv, basePiano (e, id + "p" + suf, titol + " · " + nomPart (*pc)) });
             }
+            totes.push_back (std::move (u));
         }
         auto minuscula = [] (std::string s) { for (auto& ch : s) ch = (char) std::tolower ((unsigned char) ch); return s; };
-        std::stable_sort (tots.begin(), tots.end(), [&] (const Un& x, const Un& y)
+        std::stable_sort (totes.begin(), totes.end(), [&] (const Una& x, const Una& y) { return minuscula (x.titol) < minuscula (y.titol); });
+
+        // els repetits (el mateix rasgueig de base) només un cop: es queda el de la primera cançó per ordre de títol
+        std::vector<std::string> vistes;
+        std::vector<Una> unes;
+        for (auto& u : totes)
         {
-            const auto a = minuscula (x.titol), c = minuscula (y.titol);
-            return a != c ? a < c : x.part < y.part;
-        });
-        // carpetes de 40 com a molt (els menús llargs no es poden fer servir)
-        constexpr size_t perCarpeta = 40;
-        Patrons r;
-        for (size_t k = 0; k < tots.size(); k += perCarpeta)
-        {
-            const size_t fi = std::min (tots.size(), k + perCarpeta);
-            std::string g = grup;
-            if (tots.size() > perCarpeta)
-            {
-                auto inicial = [] (const std::string& t) -> std::string
-                {
-                    if (t.empty()) return "?";
-                    const auto c = (unsigned char) t[0];
-                    if (c < 0x80) return std::string (1, (char) std::toupper (c));
-                    size_t n = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;   // la primera lletra sencera (UTF-8)
-                    return t.substr (0, std::min (n, t.size()));
-                };
-                g += " (" + inicial (tots[k].titol) + "–" + inicial (tots[fi - 1].titol) + ")";
-            }
-            for (size_t i = k; i < fi; ++i)
-            {
-                tots[i].g.grup = g;
-                r.guitarra.push_back (tots[i].g);
-                if (tots[i].pi) { tots[i].pi->grup = g; r.piano.push_back (*tots[i].pi); }
-            }
+            const auto k = clauDe (u.g);
+            if (std::find (vistes.begin(), vistes.end(), k) != vistes.end()) continue;
+            vistes.push_back (k);
+            unes.push_back (std::move (u));
         }
-        return r;
+
+        // per carpetes de ritme («corxeres, obert»...) i, si en una n'hi ha més de 40, per lletres
+        std::stable_sort (unes.begin(), unes.end(), [] (const Una& x, const Una& y) { return x.carpeta < y.carpeta; });
+        constexpr size_t perCarpeta = 40;
+        auto inicial = [] (const std::string& t) -> std::string
+        {
+            if (t.empty()) return "?";
+            const auto c = (unsigned char) t[0];
+            if (c < 0x80) return std::string (1, (char) std::toupper (c));
+            size_t n = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;   // la primera lletra sencera (UTF-8)
+            return t.substr (0, std::min (n, t.size()));
+        };
+        Patrons res;
+        for (size_t a = 0; a < unes.size();)
+        {
+            size_t z = a;
+            while (z < unes.size() && unes[z].carpeta == unes[a].carpeta) ++z;
+            for (size_t k = a; k < z; k += perCarpeta)
+            {
+                const size_t fi = std::min (z, k + perCarpeta);
+                std::string g = unes[a].carpeta;
+                if (z - a > perCarpeta) g += " (" + inicial (unes[k].titol) + "–" + inicial (unes[fi - 1].titol) + ")";
+                for (size_t i = k; i < fi; ++i)
+                {
+                    auto& u = unes[i];
+                    u.g.grup = g;
+                    res.guitarra.push_back (u.g);
+                    if (u.pi) { u.pi->grup = g; res.piano.push_back (*u.pi); }
+                    for (auto& v : u.vars)
+                    {
+                        v.g.grup = g;
+                        res.variacionsGuitarra.push_back (v.g);
+                        if (v.pi && u.pi) { v.pi->grup = g; res.variacionsPiano.push_back (*v.pi); }
+                    }
+                }
+            }
+            a = z;
+        }
+        return res;
     }
 
     void posa (const Patrons& p)
     {
-        guitarra::posaApresos (p.guitarra);
         piano::posaApresos (p.piano);
+        guitarra::posaApresos (p.guitarra, p.variacionsGuitarra, p.variacionsPiano);
     }
 }

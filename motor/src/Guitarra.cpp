@@ -570,6 +570,10 @@ namespace mibase::guitarra
         std::unique_ptr<std::vector<Patro>>& laLlistaTots() { static auto v = std::make_unique<std::vector<Patro>>(); return v; }
         std::vector<Patro>& elsTots() { return *laLlistaTots(); }
         std::vector<Patro>& elsApresos() { static std::vector<Patro> v; return v; }
+        // 1.120: les variacions apreses (les parts de la cançó), pel seu id «x~tornada»
+        std::vector<std::unique_ptr<std::map<std::string, Patro>>>& mapesVells() { static std::vector<std::unique_ptr<std::map<std::string, Patro>>> v; return v; }
+        std::unique_ptr<std::map<std::string, Patro>>& elMapaVariacions() { static auto m = std::make_unique<std::map<std::string, Patro>>(); return m; }
+        std::map<std::string, piano::Patro>& variacionsPianoApreses() { static std::map<std::string, piano::Patro> m; return m; }
         std::map<std::string, Patro>& cauVariacions();
         const std::vector<Patro>& deSerie();
     }
@@ -582,11 +586,26 @@ namespace mibase::guitarra
     }
 
     const std::vector<Patro>& apresos() { return elsApresos(); }
-    void posaApresos (std::vector<Patro> v)
+    void posaApresos (std::vector<Patro> v, std::vector<Patro> variacions, std::vector<piano::Patro> variacionsPiano)
     {
-        if (v.size() == elsApresos().size() && std::equal (v.begin(), v.end(), elsApresos().begin(), [] (const Patro& a, const Patro& b)
-                { return a.id == b.id && a.nom == b.nom && a.grup == b.grup && a.passos == b.passos && a.pasTicks == b.pasTicks; }))
+        auto igual = [] (const Patro& a, const Patro& b) { return a.id == b.id && a.nom == b.nom && a.grup == b.grup && a.passos == b.passos && a.pasTicks == b.pasTicks; };
+        const auto& m = *elMapaVariacions();
+        bool igualsVar = variacions.size() + variacionsPiano.size() == m.size() && variacionsPiano.size() == variacionsPianoApreses().size();
+        for (size_t i = 0; igualsVar && i < variacions.size(); ++i)
+            igualsVar = m.count (variacions[i].id) > 0 && igual (m.at (variacions[i].id), variacions[i]);
+        for (size_t i = 0; igualsVar && i < variacionsPiano.size(); ++i)
+        {
+            auto it = variacionsPianoApreses().find (variacionsPiano[i].id);
+            igualsVar = it != variacionsPianoApreses().end() && it->second.dreta == variacionsPiano[i].dreta && it->second.grup == variacionsPiano[i].grup
+                        && it->second.gate == variacionsPiano[i].gate && it->second.nom == variacionsPiano[i].nom;
+        }
+        if (igualsVar && v.size() == elsApresos().size() && std::equal (v.begin(), v.end(), elsApresos().begin(), igual))
             return;   // no ha canviat res
+        mapesVells().push_back (std::move (elMapaVariacions()));
+        elMapaVariacions() = std::make_unique<std::map<std::string, Patro>>();
+        for (auto& x : variacions) (*elMapaVariacions())[x.id] = std::move (x);
+        variacionsPianoApreses().clear();
+        for (auto& x : variacionsPiano) variacionsPianoApreses()[x.id] = std::move (x);
         elsApresos() = std::move (v);
         llistesVelles().push_back (std::move (laLlistaTots()));
         laLlistaTots() = std::make_unique<std::vector<Patro>>();
@@ -1025,6 +1044,15 @@ namespace mibase::guitarra
         // 0.41: una variació («folk~ple») es fa a partir del seu patró
         if (const auto on = id.rfind ('~'); on != std::string::npos)
         {
+            // 1.120: les parts d'una cançó apresa (de piano, es fan el primer cop que es demanen)
+            auto& ap = *elMapaVariacions();
+            if (auto it = ap.find (id); it != ap.end()) return &it->second;
+            if (auto it = variacionsPianoApreses().find (id); it != variacionsPianoApreses().end())
+            {
+                auto q = dePiano (it->second);
+                q.id = id;
+                return &(ap[id] = std::move (q));
+            }
             auto& cau = cauVariacions();
             if (auto it = cau.find (id); it != cau.end()) return &it->second;
             if (const auto* base = patro (id.substr (0, on)))

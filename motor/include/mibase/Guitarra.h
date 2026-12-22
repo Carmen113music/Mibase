@@ -3,6 +3,7 @@
 // No és cap instrument: genera notes que després sonen amb el so que tingui la pista (sinte, samplejador o VST3).
 #include "Harmonia.h"
 #include "PartCanco.h"
+#include "Piano.h"
 #include "Projecte.h"
 #include <array>
 #include <string>
@@ -107,7 +108,7 @@ namespace mibase::guitarra
     /** 1.119: els rasgueigs apresos per Mibase de les cançons de la biblioteca (grup «Après per Mibase…»). patrons()
         els porta al final. posaApresos els canvia (els punters a patrons d'abans deixen de valer). */
     const std::vector<Patro>& apresos();
-    void posaApresos (std::vector<Patro> v);
+    void posaApresos (std::vector<Patro> v, std::vector<Patro> variacions = {}, std::vector<piano::Patro> variacionsPiano = {});
     /** El patró amb aquest id (nullptr si no n'hi ha cap). */
     const Patro* patro (const std::string& id);
 

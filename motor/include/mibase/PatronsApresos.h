@@ -6,6 +6,7 @@
 #include "mibase/BibliotecaCancons.h"
 #include "mibase/Guitarra.h"
 #include "mibase/LectorAcomp.h"
+#include "mibase/PartCanco.h"
 #include "mibase/Piano.h"
 
 #include <optional>
@@ -24,11 +25,15 @@ namespace mibase::apres
 
     struct Patrons
     {
-        std::vector<guitarra::Patro> guitarra;
+        std::vector<guitarra::Patro> guitarra;   // un per cançó (el ritme de l'estrofa; si no, de la tornada), amb el títol
         std::vector<piano::Patro> piano;
+        // 1.120: les parts de la cançó (estrofa, pre-tornada, tornada, pont) són les variacions d'aquell patró
+        std::vector<guitarra::Patro> variacionsGuitarra;   // id: «<id del patró>~tornada»...
+        std::vector<piano::Patro> variacionsPiano;
     };
-    /** De totes les cançons analitzades en 4/4 de la biblioteca, ordenades pel títol. Les parts amb el mateix
-        rasgueig dins una cançó només surten un cop. Si n'hi ha molts, van en carpetes de 40 («Après per Mibase (A–F)»). */
+    /** De totes les cançons analitzades en 4/4 de la biblioteca: un patró per cançó, amb les parts com a variacions.
+        Els rasgueigs repetits només surten un cop (el de la primera cançó per títol). Van en carpetes pel ritme
+        («Après per Mibase: corxeres, obert»...) i, si en una n'hi ha més de 40, per lletres. */
     Patrons dela (const cancons::Biblioteca& b);
     /** Els posa als menús (guitarra::posaApresos i piano::posaApresos). */
     void posa (const Patrons& p);
