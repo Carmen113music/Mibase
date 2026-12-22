@@ -59,7 +59,8 @@ namespace
             std::mt19937 at (2);
             const auto r = creador::proposa (b, p, at);
             comprova (r.banda == "Pop|Gran", "la banda");
-            comprova (creador::numMusics (r) == 10, "bateria, baix, acords, acords 2, cinc músics amb nom i la veu (" + std::to_string (creador::numMusics (r)) + ")");
+            const auto autoMusics = std::count_if (r.extres.begin(), r.extres.end(), [] (const creador::Extra& e) { return e.autom; });   // 1.129
+            comprova (creador::numMusics (r) - autoMusics == 10, "bateria, baix, acords, acords 2, cinc músics amb nom i la veu (" + std::to_string (creador::numMusics (r)) + ")");
             const auto notes = creador::notesPerPaper (r, -1);
             std::vector<std::pair<int64_t, int64_t>> llocs;
             int64_t t = 0;

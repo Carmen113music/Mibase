@@ -34,7 +34,7 @@ namespace mibase::creador
         {
             const std::string g = minuscules (grup);
             const bool arpegi = conte (w, "arpeg") || conte (w, "picking") || conte (w, "puntejad");
-            const bool rasgueig = conte (w, "rasgue") || conte (w, "acords oberts");
+            const bool rasgueig = conte (w, "rasgue") || conte (w, "acords oberts") || conte (w, "r\xc3\xadtmica");   // 1.129
             const bool apagat = conte (w, "apagad") || conte (w, "palm") || conte (w, "muted");
             const bool electrica = conte (w, "el\xc3\xa8" "ctric") || conte (w, "electric") || conte (w, "distors") || conte (w, "power");
             const bool rock = conte (w, "rock") || conte (w, "punk") || conte (w, "canyer") || conte (w, "estadi");
@@ -67,6 +67,8 @@ namespace mibase::creador
             if (arpegi && ! conte (g, "fingerpicking")) x *= 0.25;
             if (apagat && ! conte (g, "apagats") && ! conte (g, "funk")) x *= 0.5;
             if (electrica && ! (conte (g, "rock el") || conte (g, "powerchords") || conte (g, "octaves"))) x *= 0.6;
+            if (conte (w, "guitarra power") && ! (conte (g, "powerchords") || conte (g, "rock el") || conte (g, "apagats: pop rock"))) x *= 0.2;   // 1.129
+            if (conte (w, "r\xc3\xadtmica") && (conte (g, "fingerpicking") || conte (g, "powerchords"))) x *= 0.3;
             if (! electrica && ! rock && (conte (g, "powerchords") || conte (g, "octaves") || conte (g, "boogie") || conte (g, "galops"))) x *= 0.4;
             return x;
         }
@@ -273,6 +275,7 @@ namespace mibase::creador
         const int vel = std::clamp (70 + 10 * pt.intensitat, 60, 112);
         const unsigned llavor = (unsigned) std::hash<std::string> {} ("gtr|" + pt.nom);
         auto b = guitarra::blocDe (&var, 0, (long long) n * compas, 0.12, llavor, vel);
+        if (tipusGuitarra (r, paper) == 2) b.forma = guitarra::textForma (guitarra::Forma::Power);   // 1.129
         std::vector<guitarra::Tram> trams;
         for (int k = 0; k < n; ++k)
         {

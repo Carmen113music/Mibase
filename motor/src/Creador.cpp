@@ -943,6 +943,7 @@ namespace mibase::creador
         omplBaixosApresos (r, b, p);   // 1.86
         omplVeuApresa (r, b, p);       // 1.91
         omplAcompApres (r, b, p);      // 1.92
+        if (! r.groove.cadenat) triaInstrumentsLliures (r, p, atzar);   // 1.129
         aplicaInstruments (r, p);   // 1.79
         return r;
     }

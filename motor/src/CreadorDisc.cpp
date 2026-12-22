@@ -125,7 +125,7 @@ namespace mibase::creador
         pr["extres"] = json::array();
         for (auto& e : r.extres)
             pr["extres"].push_back ({ { "nom", e.nom }, { "demanat", e.demanat }, { "rol", e.rol }, { "font", e.font }, { "music", e.music },
-                                      { "so", aJson (e.so) }, { "parts", e.parts }, { "greu", e.greu }, { "perFrase", e.perFrase } });
+                                      { "so", aJson (e.so) }, { "parts", e.parts }, { "greu", e.greu }, { "perFrase", e.perFrase }, { "autom", e.autom } });
         pr["baixosApresos"] = json::array();
         for (auto& b : r.baixosApresos)
             pr["baixosApresos"].push_back ({ { "nota", b.nota }, { "atac", b.atac }, { "menor", b.menor }, { "pes", b.pes }, { "origen", b.origen } });
@@ -186,7 +186,7 @@ namespace mibase::creador
                 {
                     Extra e;
                     llegeix (x, "nom", e.nom); llegeix (x, "demanat", e.demanat); llegeix (x, "rol", e.rol); llegeix (x, "font", e.font);
-                    llegeix (x, "music", e.music); llegeix (x, "parts", e.parts); llegeix (x, "greu", e.greu); llegeix (x, "perFrase", e.perFrase);
+                    llegeix (x, "music", e.music); llegeix (x, "parts", e.parts); llegeix (x, "greu", e.greu); llegeix (x, "perFrase", e.perFrase); llegeix (x, "autom", e.autom);
                     if (x.contains ("so")) deJson (x["so"], e.so);
                     r.extres.push_back (std::move (e));
                 }
