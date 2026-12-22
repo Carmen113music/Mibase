@@ -1,4 +1,5 @@
 #include "mibase/Piano.h"
+#include <memory>
 #include <optional>
 #include "mibase/Midi.h"
 #include <algorithm>
@@ -147,7 +148,38 @@ int aInversio (const Acord& a, int n)
         return (long long) num * (4 * ticksPerNegra / den);
     }
 
+    namespace
+    {
+        std::vector<std::unique_ptr<std::vector<Patro>>>& llistesVelles() { static std::vector<std::unique_ptr<std::vector<Patro>>> v; return v; }
+        std::unique_ptr<std::vector<Patro>>& laLlistaTots() { static auto v = std::make_unique<std::vector<Patro>>(); return v; }
+        std::vector<Patro>& elsTots() { return *laLlistaTots(); }
+        std::vector<Patro>& elsApresos() { static std::vector<Patro> v; return v; }
+        int& laVersio() { static int v = 0; return v; }
+        const std::vector<Patro>& deSerie();
+    }
+
     const std::vector<Patro>& patrons()
+    {
+        auto& t = elsTots();
+        if (t.empty()) { t = deSerie(); t.insert (t.end(), elsApresos().begin(), elsApresos().end()); }
+        return t;
+    }
+    const std::vector<Patro>& apresos() { return elsApresos(); }
+    int versioApresos() { return laVersio(); }
+    void posaApresos (std::vector<Patro> v)
+    {
+        if (v.size() == elsApresos().size() && std::equal (v.begin(), v.end(), elsApresos().begin(), [] (const Patro& a, const Patro& b)
+                { return a.id == b.id && a.nom == b.nom && a.grup == b.grup && a.dreta == b.dreta && a.esquerra == b.esquerra && a.gate == b.gate; }))
+            return;
+        elsApresos() = std::move (v);
+        llistesVelles().push_back (std::move (laLlistaTots()));
+        laLlistaTots() = std::make_unique<std::vector<Patro>>();
+        cau().clear();
+        ++laVersio();
+    }
+
+    namespace {
+    const std::vector<Patro>& deSerie()
     {
         static const std::vector<Patro> llista = []
         {
@@ -167,6 +199,7 @@ int aInversio (const Acord& a, int n)
             return v;
         }();
         return llista;
+    }
     }
 
     std::vector<Patro> variacions (const Patro& p)

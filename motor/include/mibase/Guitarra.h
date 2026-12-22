@@ -104,6 +104,10 @@ namespace mibase::guitarra
         «[pl]» pluck de les tres agudes alhora, «[tap]» tapping (nota aguda), «[r]» rasgueado flamenc (4 dits). */
     std::vector<Pas> llegeixPassos (const std::string& text);
     const std::vector<Patro>& patrons();
+    /** 1.119: els rasgueigs apresos per Mibase de les cançons de la biblioteca (grup «Après per Mibase…»). patrons()
+        els porta al final. posaApresos els canvia (els punters a patrons d'abans deixen de valer). */
+    const std::vector<Patro>& apresos();
+    void posaApresos (std::vector<Patro> v);
     /** El patró amb aquest id (nullptr si no n'hi ha cap). */
     const Patro* patro (const std::string& id);
 

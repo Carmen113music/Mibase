@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <map>
 #include <algorithm>
+#include <memory>
 #include <cstdint>
 #include <cmath>
 
@@ -561,7 +562,39 @@ namespace mibase::guitarra
         std::erase_if (c.veus, [ini] (const VeuCompas& v) { return v.ini == ini; });
     }
 
+    namespace
+    {
+        // 1.119: els patrons de sèrie i, al darrere, els apresos per Mibase (es tornen a posar si canvia la biblioteca)
+        // Les llistes d'abans no s'esborren mai (n'hi ha poques): una finestra oberta pot tenir punters als seus patrons.
+        std::vector<std::unique_ptr<std::vector<Patro>>>& llistesVelles() { static std::vector<std::unique_ptr<std::vector<Patro>>> v; return v; }
+        std::unique_ptr<std::vector<Patro>>& laLlistaTots() { static auto v = std::make_unique<std::vector<Patro>>(); return v; }
+        std::vector<Patro>& elsTots() { return *laLlistaTots(); }
+        std::vector<Patro>& elsApresos() { static std::vector<Patro> v; return v; }
+        std::map<std::string, Patro>& cauVariacions();
+        const std::vector<Patro>& deSerie();
+    }
+
     const std::vector<Patro>& patrons()
+    {
+        auto& t = elsTots();
+        if (t.empty()) { t = deSerie(); t.insert (t.end(), elsApresos().begin(), elsApresos().end()); }
+        return t;
+    }
+
+    const std::vector<Patro>& apresos() { return elsApresos(); }
+    void posaApresos (std::vector<Patro> v)
+    {
+        if (v.size() == elsApresos().size() && std::equal (v.begin(), v.end(), elsApresos().begin(), [] (const Patro& a, const Patro& b)
+                { return a.id == b.id && a.nom == b.nom && a.grup == b.grup && a.passos == b.passos && a.pasTicks == b.pasTicks; }))
+            return;   // no ha canviat res
+        elsApresos() = std::move (v);
+        llistesVelles().push_back (std::move (laLlistaTots()));
+        laLlistaTots() = std::make_unique<std::vector<Patro>>();
+        cauVariacions().clear();
+    }
+
+    namespace {
+    const std::vector<Patro>& deSerie()
     {
         static const std::vector<Patro> llista = []
         {
@@ -953,6 +986,7 @@ namespace mibase::guitarra
         }();
         return llista;
     }
+    }
 
     namespace { std::vector<Patro>& elsPropis() { static std::vector<Patro> v; return v; } }
 
@@ -971,8 +1005,16 @@ namespace mibase::guitarra
 
     const std::vector<Patro>& patronsPiano()
     {
-        static const std::vector<Patro> v = [] { std::vector<Patro> r; for (auto& q : piano::patrons()) r.push_back (dePiano (q)); return r; }();
-        return v;
+        // 1.119: es refà si han canviat els patrons de piano apresos
+        static auto v = std::make_unique<std::vector<Patro>>();
+        static int feta = -1;
+        if (feta != piano::versioApresos())
+        {
+            if (feta >= 0) { llistesVelles().push_back (std::move (v)); v = std::make_unique<std::vector<Patro>>(); }
+            for (auto& q : piano::patrons()) v->push_back (dePiano (q));
+            feta = piano::versioApresos();
+        }
+        return *v;
     }
 
     const Patro* patro (const std::string& id)

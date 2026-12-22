@@ -45,6 +45,7 @@ namespace mibase::creador
             const bool funk = conte (w, "funk") || conte (w, "disco") || conte (w, "soul");
             const bool llati = conte (w, "llati") || conte (w, "rumba") || conte (w, "flamenc") || conte (w, "reggae");
             if (conte (g, "prog") || conte (g, "ternaris")) return 0.0;   // 5/4, 7/8 i ternaris: la cançó és de 4/4
+            if (g.rfind ("apr\xc3\xa8s per mibase", 0) == 0) return 0.0;   // 1.119: els apresos, de moment, només a mà
             double x = 0.3;
             if (conte (g, "fingerpicking")) x = 0.25 + (balada ? 0.6 : 0.0) + (folk ? 0.5 : 0.0) + (arpegi ? (conte (g, "arpegis") ? 2.5 : 2.0) : 0.0);
             else if (conte (g, "folk modern")) x = 0.35 + (folk ? 0.9 : 0.0) + (indie ? 0.6 : 0.0) + (pop ? 0.3 : 0.0);

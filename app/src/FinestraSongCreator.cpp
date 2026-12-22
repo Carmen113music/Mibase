@@ -19,12 +19,14 @@
 #include "BinaryData.h"
 #include <mibase/LectorCancons.h>
 #include <mibase/MixAssistant.h>
+#include <mibase/PatronsApresos.h>
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <atomic>
 #include <deque>
 #include <set>
+#include <thread>
 
 /* 1.33: Song Creator, primera peça: el Lector de cançons.
    - S'afegeix un disc (una carpeta amb mp3): es llegeixen les etiquetes (ID3) i el camí (Grup > Disc > «01 - Títol»),
@@ -2729,6 +2731,7 @@ private:
         }
         const auto tmp = f.getSiblingFile ("biblioteca.json.tmp");
         const auto text = mibase::cancons::desa (bib);
+        mibase::apres::posa (mibase::apres::dela (bib));   // 1.119: el que s'ha après va als menús de patrons
         bool be = false;
         {
             tmp.deleteFile();
@@ -4591,4 +4594,18 @@ bool FinestraSongCreator::keyPressed (const juce::KeyPress& k)
     // L'Esc no tanca el Song Creator (com el Mix Assistant); la resta de tecles van a l'estudi (Espai = play...).
     if (k == juce::KeyPress::escapeKey) return true;
     return cridaTeclaGlobal (k);
+}
+
+// 1.119: en obrir Mibase, els patrons apresos de la biblioteca (es llegeix en un fil a part; pot fer uns quants MB)
+void carregaPatronsApresos()
+{
+    const auto f = fitxerBiblioteca();
+    if (! f.existsAsFile()) return;
+    std::thread ([f]
+    {
+        auto b = mibase::cancons::llegeix (f.loadFileAsString().toStdString());
+        if (! b) return;
+        auto p = std::make_shared<mibase::apres::Patrons> (mibase::apres::dela (*b));
+        juce::MessageManager::callAsync ([p] { mibase::apres::posa (*p); });
+    }).detach();
 }

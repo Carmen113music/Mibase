@@ -28,6 +28,10 @@ namespace mibase::piano
     };
 
     const std::vector<Patro>& patrons();
+    /** 1.119: els patrons de piano apresos per Mibase (van al final de patrons()). La versió puja a cada canvi. */
+    const std::vector<Patro>& apresos();
+    void posaApresos (std::vector<Patro> v);
+    int versioApresos();
     /** Per id; també les variacions («pa01~8va», «~ple», «~suau»). */
     const Patro* patro (const std::string& id);
     std::vector<Patro> variacions (const Patro& p);
