@@ -94,7 +94,7 @@ namespace mibase::diagnosi
     }
     }
 
-    Analisi analitza (const float* L, const float* R, std::size_t n, double fs)
+    Analisi analitza (const float* L, const float* R, std::size_t n, double fs, const Avisa& avisa)
     {
         Analisi a;
         if (L == nullptr || R == nullptr || n < 4096 || fs < 8000.0) return a;
@@ -115,6 +115,7 @@ namespace mibase::diagnosi
         for (std::size_t o = 0; o + N <= n || (o == 0 && n >= (std::size_t) N); o += hop)
         {
             if (o + N > n) break;
+            if (avisa && (o / hop) % 32 == 0 && ! avisa ("Analitzant l'equalització", 0.6 * (double) o / (double) n)) return {};
             for (int i = 0; i < N; ++i)
             {
                 const float l = L[o + (size_t) i], r = R[o + (size_t) i];
@@ -132,7 +133,9 @@ namespace mibase::diagnosi
                 a.side[(size_t) b] += sr * sr + si * si;
             }
         }
+        if (avisa && ! avisa ("Mesurant el volum i els pics", 0.6)) return {};
         a.loud = loudness::analitza (L, R, n, fs);
+        if (avisa && ! avisa ("Mesurant l'amplada estèreo", 0.95)) return {};
         double ll = 0, rr = 0, lr = 0, mm = 0, ss = 0;
         for (std::size_t i = 0; i < n; ++i)
         {

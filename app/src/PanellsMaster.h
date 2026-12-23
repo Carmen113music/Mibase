@@ -23,11 +23,14 @@ juce::Component* creaPanellTransitoris (std::shared_ptr<mibase::EfecteIntern> t)
 juce::Component* creaPanellMultibanda (std::shared_ptr<mibase::EfecteIntern> m);
 juce::Component* creaPanellLowEnd (std::shared_ptr<mibase::EfecteIntern> g);
 
-/** 1.00: qui fa l'anàlisi (la PantallaEstudi, que sap renderitzar el projecte): torna l'informe, o nul si no pot. */
-using AnalitzadorMaster = std::function<std::shared_ptr<mibase::diagnosi::Informe> (bool ambPistes, const mibase::diagnosi::Context& ctx)>;
+/** 1.130: es crida al final: l'informe (nul si no s'ha pogut) i si s'ha aturat amb el botó. */
+using FiAnalisiMaster = std::function<void (std::shared_ptr<mibase::diagnosi::Informe>, bool aturada)>;
+/** 1.00: qui fa l'anàlisi (la PantallaEstudi, que sap renderitzar el projecte). 1.130: en segon pla, amb una finestra que
+    diu què fa. */
+using AnalitzadorMaster = std::function<void (bool ambPistes, const mibase::diagnosi::Context& ctx, FiAnalisiMaster fi)>;
 void posaAnalitzadorMaster (AnalitzadorMaster a);
-/** 1.01: fa l'anàlisi ara (nul si no hi ha cap projecte obert o res que soni) i el context del rack (perfil i referència). */
-std::shared_ptr<mibase::diagnosi::Informe> analitzaAra (bool ambPistes, const mibase::diagnosi::Context& ctx);
+/** 1.01: comença l'anàlisi (nul si no hi ha cap projecte obert o res que soni) i el context del rack (perfil i referència). */
+void analitzaAra (bool ambPistes, const mibase::diagnosi::Context& ctx, FiAnalisiMaster fi);
 mibase::diagnosi::Context contextDe (const mibase::rack::Rack& r);
 /** 1.12: el fader del màster va després del Mastering Studio: si no és a 0 dB, el que s'exporta no és el que mesura el rack.
     La PantallaEstudi diu quant val i el sap posar a 0 dB (amb desfer). */

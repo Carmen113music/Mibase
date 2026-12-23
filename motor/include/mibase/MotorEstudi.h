@@ -576,9 +576,10 @@ namespace mibase
     bool exportaPla (const Pla& pla, double fs, double desDe, double finsA, int bits, double cua, const std::filesystem::path& desti,
                      std::string& error, const std::function<void (double)>& progres = {}, bool retallaCua = true,
                      ComprovacioExport* comprovacio = nullptr);
-    /** 1.00: com exportaPla, però a memòria i sense cua: torna l'estèreo (L i R separats) per analitzar-lo. */
+    /** 1.00: com exportaPla, però a memòria i sense cua: torna l'estèreo (L i R separats) per analitzar-lo.
+        1.130: si «progres» torna false, es talla i L i R queden buits. */
     void renderitzaPla (const Pla& pla, double fs, double desDe, double finsA, std::vector<float>& L, std::vector<float>& R,
-                        const std::function<void (double)>& progres = {});
+                        const std::function<bool (double)>& progres = {});
     /** 0.83: opcions de la finestra d'exportar. */
     struct OpcionsExport
     {

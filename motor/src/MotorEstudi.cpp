@@ -2168,7 +2168,7 @@ namespace mibase
     }
 
     void renderitzaPla (const Pla& pla, double fs, double desDe, double finsA, std::vector<float>& L, std::vector<float>& R,
-                        const std::function<void (double)>& progres)
+                        const std::function<bool (double)>& progres)
     {
         L.clear(); R.clear();
         struct Tros { long long ini, fi; std::bitset<128> silenci; };
@@ -2202,7 +2202,7 @@ namespace mibase
                 m.processa (pla, p, n, bl.data(), br.data(), false, nullptr);
                 L.insert (L.end(), bl.begin(), bl.begin() + n);
                 R.insert (R.end(), br.begin(), br.begin() + n);
-                if (progres) progres ((double) L.size() / (double) total);
+                if (progres && ! progres ((double) L.size() / (double) total)) { L.clear(); R.clear(); return; }
             }
         }
     }

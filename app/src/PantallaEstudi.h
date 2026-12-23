@@ -14,6 +14,8 @@
 #include "PanellPool.h"
 #include "MixAssistantUI.h"   // 1.23
 #include "FinestraProgres.h"
+#include "FeinaAnalisi.h"   // 1.130
+#include "PanellsMaster.h"
 #include "CarregaPreses.h"
 #include "EstatEstudi.h"
 #include "Historial.h"
@@ -83,9 +85,15 @@ public:
     void exportaProjecte();
     void exportaMescla();
     /** 1.00: l'ANALYZE del Mastering Studio: renderitza el mix (sense màster), el màster i, si cal, cada pista sola. */
-    std::shared_ptr<mibase::diagnosi::Informe> analitzaMaster (bool ambPistes, const mibase::diagnosi::Context& ctx);
-    /** 1.23: renderitza (com en exportar, sense reproduir) només aquestes pistes (buit: tot) i torna on comença (segons). */
-    double renderitzaPerAnalitzar (const std::vector<int>& pistes, bool ambMaster, std::vector<float>& L, std::vector<float>& R, double fs);
+    void analitzaMaster (bool ambPistes, const mibase::diagnosi::Context& ctx, FiAnalisiMaster fi);
+    /** 1.23: el que cal per escoltar (com en exportar, sense reproduir) només aquestes pistes (buit: tot). 1.130: es prepara
+        al fil de la interfície (obre còpies dels plugins) i s'escolta en segon pla (escoltaPerAnalitzar). */
+    struct SoPerAnalitzar { std::shared_ptr<mibase::Pla> pla; double fs = 48000.0, ini = 0.0, fi = 0.0; juce::String nom, efectes; };
+    SoPerAnalitzar preparaPerAnalitzar (const std::vector<int>& pistes, bool ambMaster, double fs);
+    static void escoltaPerAnalitzar (FeinaAnalisi& f, const SoPerAnalitzar& so, std::vector<float>& L, std::vector<float>& R, double f0, double f1);
+    std::unique_ptr<FeinaAnalisi> feinaAnalisi;   // la finestra que diu què s'està fent
+    struct FeinaMaster;
+    void pasMaster (std::shared_ptr<FeinaMaster> f);
     void transport (int accio);   // 0 principi, 1 enrere un compàs, 2 endavant un compàs, 3 atura, 4 play, 5 grava
     /** 0 aturat, 1 sonant, 2 comptant, 3 gravant. */
     int estatTransport() const noexcept { return estat.transport; }
@@ -356,6 +364,18 @@ private:
     void tancaFinestraMix();
     void analitzaMix();
     void pasMix();
+    void aturaMix (const juce::String& motiu);
+    /** 1.130: els resultats d'abans, per si s'atura l'anàlisi. */
+    struct MixAnterior
+    {
+        std::vector<ModelMix::Fila> files;
+        std::vector<mibase::mix::Incidencia> globals;
+        std::vector<mibase::mix::CanviBalanc> balanc;
+        std::vector<mibase::mix::Evolucio> seguiment;
+        std::shared_ptr<mibase::mix::AnalisiPista> mescla;
+        juce::String quan;
+        bool fet = false;
+    } mixAnterior;
     void menuInstrumentMix (const std::string& idPista);
     void posaInstrumentMix (const std::string& idPista, mibase::mix::Instrument i, bool perDefecte = false);
     void rediagnosticaMix (const std::string& idPista);

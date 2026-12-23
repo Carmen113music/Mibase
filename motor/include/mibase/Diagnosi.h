@@ -2,6 +2,7 @@
 
 #include "mibase/Loudness.h"
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -36,7 +37,11 @@ namespace mibase::diagnosi
         double energia (int b0, int b1) const;
     };
 
-    Analisi analitza (const float* L, const float* R, std::size_t n, double fs);
+    /** 1.130: per dir què s'està fent mentre s'analitza: el pas (en català, per ensenyar-lo) i la part feta (0–1). Si torna
+        false, l'anàlisi es talla i el resultat no és vàlid. */
+    using Avisa = std::function<bool (const char* pas, double fet)>;
+
+    Analisi analitza (const float* L, const float* R, std::size_t n, double fs, const Avisa& avisa = {});
 
     /** La corba de referència (relativa a 500 Hz–2 kHz). */
     float referencia (int banda);
