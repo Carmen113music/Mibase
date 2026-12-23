@@ -37,6 +37,7 @@ public:
 private:
     Contingut* contingut = nullptr;
     std::function<void()> tancar;
+    juce::TooltipWindow tips { this, 600 };   // 1.132: els textos d'ajuda també surten en aquesta finestra
 };
 
 /** 1.119: llegeix la biblioteca de cançons (en un fil) i posa els patrons apresos als menús. */

@@ -50,7 +50,7 @@ namespace mibase::acordsAudio
         }
     }
 
-    std::vector<AcordTrobat> detecta (const Projecte& p, const Clip& c, const AudioPresa& a)
+    std::vector<AcordTrobat> detecta (const Projecte& p, const Clip& c, const AudioPresa& a, const std::function<bool (double)>& progres)
     {
         std::vector<AcordTrobat> r;
         if (a.longitud <= 0 || a.fs <= 0.0 || c.presa.empty()) return r;
@@ -82,6 +82,7 @@ namespace mibase::acordsAudio
         const long long l1 = std::min (a.longitud, (long long) std::ceil (c.fi * fs) + n / 2);
         for (long long s = l0; s + n <= std::max (l1, l0 + n) && s + n <= a.longitud; s += salt)
         {
+            if (progres && ! progres ((double) (s - l0) / (double) std::max (1LL, l1 - l0))) return {};
             double e = 0.0;
             for (int i = 0; i < n; ++i)
             {

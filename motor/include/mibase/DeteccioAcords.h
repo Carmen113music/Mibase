@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include "MotorEstudi.h"
 #include "Projecte.h"
 
@@ -23,5 +24,6 @@ namespace mibase::acordsAudio
 
     /** Els acords del clip «c» (tal com sona a la línia de temps) a partir del seu àudio «a» (si el clip té Elastic
         Audio, «a» ha de ser el so estirat i «c» sense punts). Només la part que es veu del clip. */
-    std::vector<AcordTrobat> detecta (const Projecte& p, const Clip& c, const AudioPresa& a);
+    std::vector<AcordTrobat> detecta (const Projecte& p, const Clip& c, const AudioPresa& a,
+                                      const std::function<bool (double)>& progres = {});   // 1.132: false = atura (torna buit)
 }

@@ -67,6 +67,17 @@ public:
             return;
         }
 
+        // 1.131: la còpia del dia: el projecte tal com es va deixar, la primera vegada que s'obre avui
+        const auto avui = juce::Time::getCurrentTime();
+        if (! acabatDeCrear && dibuix::utf8 (p->creat).substring (0, 10) != avui.formatted ("%Y-%m-%d"))
+        {
+            std::string errorCopia;
+            if (mibase::disc::copiaDelDia (dibuix::cami (f), avui.getDayOfMonth(), avui.getMonth() + 1, avui.getYear(), &errorCopia))
+                historial.afegeix ("Còpia del dia feta: "_ca + dibuix::utf8 (p->nom) + " " + avui.formatted ("%d-%m-%Y"));
+            else if (! errorCopia.empty())
+                historial.afegeix ("No s'ha pogut fer la còpia del dia: "_ca + dibuix::utf8 (errorCopia));
+        }
+
         // 0.89: el sinte bàsic ja no hi és: les pistes que el feien servir passen al LEAD o al SUB & BASS
         if (const int n = mibase::lead::migraSintesAntics (*p); n > 0)
         {
@@ -309,12 +320,60 @@ private:
         songCreator->posaOnSessio ([this] (const std::string& s) { if (estudi != nullptr) estudi->posaSessioCreador (s); });
     }
 
+    // 1.131: tornar a com estava el projecte un altre dia
+    static juce::String textCopia (const mibase::disc::CopiaDiaria& c)
+    {
+        static const char* dies[] = { "Diumenge", "Dilluns", "Dimarts", "Dimecres", "Dijous", "Divendres", "Dissabte" };
+        const juce::Time t (c.any, c.mes - 1, c.dia, 12, 0);
+        auto dos = [] (int n) { return juce::String (n).paddedLeft ('0', 2); };
+        return juce::String (dies[t.getDayOfWeek()]) + " " + dos (c.dia) + "/" + dos (c.mes) + "/" + juce::String (c.any)
+             + (c.hora < 0 ? " · en obrir-lo"_ca : " · a les "_ca + dos (c.hora) + ":" + dos (c.minut) + ", abans de tornar enrere"_ca);
+    }
+
+    void tornaAUnDia (const mibase::disc::CopiaDiaria& c)
+    {
+        if (estudi == nullptr) return;
+        const auto fitxer = estudi->getFitxer();
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Torna a un dia anterior",
+            "«"_ca + estudi->getNom() + "» tornarà a estar com aquest moment:\n\n"_ca + textCopia (c)
+                + "\n\nEl que tens ara no es perd: es guarda abans, i el trobaràs en aquest mateix menú amb l'hora."_ca,
+            "Torna-hi", "Cancel·la"_ca, this,
+            juce::ModalCallbackFunction::create ([sp = juce::Component::SafePointer<ComponentPrincipal> (this), c, fitxer] (int r)
+        {
+            if (r != 1 || sp == nullptr || sp->estudi == nullptr || sp->estudi->getFitxer() != fitxer) return;
+            if (! sp->estudi->desaAra())   // sense desar el d'ara no es torna enrere
+            {
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Torna a un dia anterior",
+                                                        "No s'ha pogut desar el projecte d'ara, i no s'ha tocat res."_ca);
+                return;
+            }
+            sp->tancaEstudi();
+            const auto ara = juce::Time::getCurrentTime();
+            const auto res = mibase::disc::tornaACopia (dibuix::cami (fitxer), c.fitxer, ara.getDayOfMonth(), ara.getMonth() + 1, ara.getYear(),
+                                                        ara.getHours(), ara.getMinutes());
+            if (res.correcte)
+            {
+                sp->historial.afegeix ("Projecte tornat a: "_ca + textCopia (c));
+                mibase::disc::afegeixEvolucio (dibuix::cami (fitxer.getParentDirectory()), dibuix::araText().toStdString(),
+                                               ("Tornat a: "_ca + textCopia (c)).toStdString());
+            }
+            else
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Torna a un dia anterior", dibuix::utf8 (res.error));
+            sp->obre (fitxer);
+        }));
+    }
+
     void menuFitxer (juce::Component& on)
     {
         const bool hiHaProjecte = estudi != nullptr;
         juce::PopupMenu m;
         m.addItem (1, "Desa   (Ctrl+Maj+S)"_ca, hiHaProjecte);
         m.addItem (2, "Nova versió a partir d'aquí…"_ca, hiHaProjecte);
+        std::vector<mibase::disc::CopiaDiaria> copies;   // 1.131
+        if (hiHaProjecte) copies = mibase::disc::copiesDiaries (dibuix::cami (estudi->getFitxer()));
+        juce::PopupMenu menuCopies;
+        for (int k = 0; k < (int) copies.size(); ++k) menuCopies.addItem (1000 + k, textCopia (copies[(size_t) k]));
+        m.addSubMenu ("Torna a un dia anterior"_ca, menuCopies, ! copies.empty());
         m.addSeparator();
         m.addItem (3, "Projecte nou…"_ca);
         m.addItem (4, "Obre un projecte…"_ca);
@@ -337,8 +396,9 @@ private:
         m.addSeparator();
         m.addItem (9, "Surt");
 
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&on), [this] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&on), [this, copies] (int r)
         {
+            if (r >= 1000 && r - 1000 < (int) copies.size()) { tornaAUnDia (copies[(size_t) (r - 1000)]); return; }
             switch (r)
             {
                 case 1: if (estudi) estudi->desaAra(); break;

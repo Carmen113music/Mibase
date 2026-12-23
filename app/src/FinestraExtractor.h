@@ -35,4 +35,5 @@ private:
     juce::Component::SafePointer<juce::Component> principal;
     std::function<void()> tancar;
     std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escoltaSo;
+    juce::TooltipWindow tips { this, 600 };   // 1.132: els textos d'ajuda també surten en aquesta finestra
 };

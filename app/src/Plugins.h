@@ -154,6 +154,9 @@ public:
     std::shared_ptr<mibase::Instrument> instrumentNou (const mibase::Pista& t, double fs, int bloc, double escalfa = 0.0);
     /** 0.83: segons d'espera recomanats abans d'exportar (si hi ha instruments VST3). */
     static constexpr double escalfamentVst3 = 4.0;
+    /** 1.132: l'espera de dalt, a part, per fer-la en segon pla (la finestra no es queda quieta i es pot aturar). «avisa» rep
+        la part feta; si torna false, es talla i torna false. */
+    static bool escalfaInstrument (mibase::Instrument& nou, int bloc, double segons, const std::function<bool (double)>& avisa);
 
     /** Copia els ajustos dels plugins vius al projecte. Torna cert si n'ha canviat algun. */
     bool desaEstats (mibase::Projecte& p);

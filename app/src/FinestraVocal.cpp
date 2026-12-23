@@ -219,7 +219,7 @@ namespace
             const bool canta = darreraSil.isNotEmpty();
             g.setFont (dibuix::lletra (canta ? 46.0f : 20.0f, true));
             g.setColour (canta ? col : sb::serigrafiaSuau.withAlpha (0.4f));
-            g.drawText (canta ? darreraSil : juce::String ("—"), z.withTrimmedTop (14.0f), juce::Justification::centred);
+            g.drawText (canta ? darreraSil : "—"_ca, z.withTrimmedTop (14.0f), juce::Justification::centred);
         }
 
         void detallsSeccio (juce::Graphics& g, const sinteui::Seccio& s) override
