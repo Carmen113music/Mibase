@@ -329,18 +329,27 @@ std::shared_ptr<mibase::Instrument> GestorPlugins::instrumentNou (const mibase::
     {
         // 0.83: el deixem treballar en silenci una estona perquè carregui les mostres (Kontakt i semblants)
         tancaments::pas ("esperant que carregui l'instrument de «" + juce::String::fromUTF8 (t.nom.c_str()) + "»");
-        std::vector<float> L ((size_t) bloc), R ((size_t) bloc);
-        const auto fi = juce::Time::getMillisecondCounterHiRes() + escalfa * 1000.0;
-        const int n = juce::jmin (bloc, 512);
-        while (juce::Time::getMillisecondCounterHiRes() < fi)
-        {
-            nou->processa ((const mibase::EventInstrument*) nullptr, 0, L.data(), R.data(), n);
-            juce::Thread::sleep (10);
-        }
-        nou->apagaTot();
-        nou->processa ((const mibase::EventInstrument*) nullptr, 0, L.data(), R.data(), n);
+        escalfaInstrument (*nou, bloc, escalfa, {});
     }
     return nou;
+}
+
+bool GestorPlugins::escalfaInstrument (mibase::Instrument& nou, int bloc, double segons, const std::function<bool (double)>& avisa)
+{
+    std::vector<float> L ((size_t) bloc), R ((size_t) bloc);
+    const auto inici = juce::Time::getMillisecondCounterHiRes();
+    const int n = juce::jmin (bloc, 512);
+    for (;;)
+    {
+        const double fet = (juce::Time::getMillisecondCounterHiRes() - inici) / (segons * 1000.0);
+        if (fet >= 1.0) break;
+        if (avisa && ! avisa (fet)) return false;
+        nou.processa ((const mibase::EventInstrument*) nullptr, 0, L.data(), R.data(), n);
+        juce::Thread::sleep (10);
+    }
+    nou.apagaTot();
+    nou.processa ((const mibase::EventInstrument*) nullptr, 0, L.data(), R.data(), n);
+    return true;
 }
 
 bool GestorPlugins::desaEstats (mibase::Projecte& p)

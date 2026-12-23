@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <fstream>
 #include <sstream>
+#include <tuple>
 
 namespace fs = std::filesystem;
 using json = nlohmann::ordered_json;   // conserva l'ordre dels camps (més fàcil de llegir)
@@ -1111,6 +1112,93 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
         }
 
         r.correcte = true;
+        return r;
+    }
+
+    // 1.131: la còpia de cada dia
+    namespace
+    {
+        fs::path carpetaPerDia (const fs::path& fitxer) { return fitxer.parent_path() / cami (carpetaCopies) / cami (carpetaDiaries); }
+
+        /** «23-12-2026» o «23-12-2026 22.15» (exactament: «Cançó 2 23-12-2026» no és una còpia de «Cançó»). */
+        bool llegeixData (const std::string& s, CopiaDiaria& c)
+        {
+            if (s.size() != 10 && s.size() != 16) return false;
+            const std::string forma = "00-00-0000 00.00";
+            for (std::size_t i = 0; i < s.size(); ++i)
+                if (forma[i] == '0' ? (s[i] < '0' || s[i] > '9') : s[i] != forma[i]) return false;
+            auto n = [&s] (std::size_t a, std::size_t q) { return std::stoi (s.substr (a, q)); };
+            c.dia = n (0, 2); c.mes = n (3, 2); c.any = n (6, 4);
+            if (s.size() == 16) { c.hora = n (11, 2); c.minut = n (14, 2); }
+            return c.dia >= 1 && c.dia <= 31 && c.mes >= 1 && c.mes <= 12;
+        }
+
+        std::string dosDigits (int n) { return (n < 10 ? "0" : "") + std::to_string (n); }
+
+        /** Copia a un temporal i canvia el nom: una còpia a mitges no es veu mai com a bona. */
+        bool copiaSencera (const fs::path& de, const fs::path& a, std::string* error)
+        {
+            std::string contingut;
+            if (! llegeixText (de, contingut) || contingut.empty())
+            {
+                if (error) *error = "No s'ha pogut llegir " + text (de.filename()) + ".";
+                return false;
+            }
+            return escriuText (a, contingut, error);
+        }
+    }
+
+    std::vector<CopiaDiaria> copiesDiaries (const fs::path& fitxer)
+    {
+        std::vector<CopiaDiaria> r;
+        const auto prefix = text (fitxer.stem()) + " ";
+        std::error_code ec;
+        for (fs::directory_iterator it (carpetaPerDia (fitxer), ec), fi; ! ec && it != fi; it.increment (ec))
+        {
+            const auto p = it->path();
+            const auto nom = text (p.stem());
+            CopiaDiaria c;
+            if (text (p.extension()) != extensio || nom.rfind (prefix, 0) != 0 || ! llegeixData (nom.substr (prefix.size()), c)) continue;
+            c.fitxer = p;
+            r.push_back (c);
+        }
+        std::sort (r.begin(), r.end(), [] (const CopiaDiaria& a, const CopiaDiaria& b)
+                   { return std::tie (a.any, a.mes, a.dia, a.hora, a.minut) > std::tie (b.any, b.mes, b.dia, b.hora, b.minut); });
+        return r;
+    }
+
+    bool copiaDelDia (const fs::path& fitxer, int dia, int mes, int any, std::string* error)
+    {
+        const auto carpeta = carpetaPerDia (fitxer);
+        const auto desti = carpeta / cami (text (fitxer.stem()) + " " + dosDigits (dia) + "-" + dosDigits (mes) + "-" + std::to_string (any) + extensio);
+        std::error_code ec;
+        if (fs::exists (desti, ec)) return false;
+        fs::create_directories (carpeta, ec);
+        if (! copiaSencera (fitxer, desti, error)) return false;
+        const auto totes = copiesDiaries (fitxer);
+        for (std::size_t i = (std::size_t) maxDiaries; i < totes.size(); ++i) fs::remove (totes[i].fitxer, ec);
+        return true;
+    }
+
+    Resultat tornaACopia (const fs::path& fitxer, const fs::path& copia, int dia, int mes, int any, int hora, int minut)
+    {
+        Resultat r;
+        std::string error;
+        if (! llegeix (copia, &error)) { r.error = "Aquella còpia no es pot llegir. " + error; return r; }
+        const auto carpeta = carpetaPerDia (fitxer);
+        std::error_code ec;
+        fs::create_directories (carpeta, ec);
+        const auto base = text (fitxer.stem()) + " " + dosDigits (dia) + "-" + dosDigits (mes) + "-" + std::to_string (any) + " ";
+        auto desti = carpeta / cami (base + dosDigits (hora) + "." + dosDigits (minut) + extensio);
+        while (fs::exists (desti, ec))   // dues vegades el mateix minut: el següent lliure
+        {
+            if (++minut > 59) { minut = 0; hora = (hora + 1) % 24; }
+            desti = carpeta / cami (base + dosDigits (hora) + "." + dosDigits (minut) + extensio);
+        }
+        if (! copiaSencera (fitxer, desti, &error)) { r.error = "No s'ha pogut guardar el projecte d'ara, i no s'ha tocat res. " + error; return r; }
+        if (! copiaSencera (copia, fitxer, &error)) { r.error = error; return r; }
+        r.correcte = true;
+        r.fitxer = fitxer;
         return r;
     }
 

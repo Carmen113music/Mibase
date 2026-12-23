@@ -832,7 +832,7 @@ namespace
                 finestraRef = creaFinestraReferencies (rk, [sp = juce::Component::SafePointer<PanellMaster> (this)] { if (sp != nullptr) { sp->finestraRef.reset(); sp->refresca(); } });
             };
             if (rk->referencia() == nullptr && rk->refActiva >= 0)
-                juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PanellMaster> (this)] { if (sp != nullptr && carregaReferenciaActiva (*sp->rk)) sp->refresca(); });
+                juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PanellMaster> (this)] { if (sp != nullptr) carregaReferenciaActiva (sp->feinaRef, *sp, sp->rk, [p = sp.getComponent()] { p->refresca(); }); });
             btOriginal.setTooltip ("Escolta el mix tal com entra (sense el Mastering Studio). Tecla ràpida: clica i torna."_ca);
             btProcessat.setTooltip ("Escolta el màster (amb tota la cadena)."_ca);
             btIgualat.setTooltip ("Iguala el volum entre l'original i el màster per comparar només el so: més fort no vol dir millor. Les mesures sempre són les del màster de debò."_ca);
@@ -1126,6 +1126,7 @@ namespace
         Boto btRef { "Ref.", std::nullopt, Boto::Estil::Tecla };   // 1.01
         Boto btReferencies { "Referències…"_ca, std::nullopt, Boto::Estil::Secundari };
         std::unique_ptr<juce::DocumentWindow> finestraRef;
+        std::unique_ptr<FeinaAnalisi> feinaRef;   // 1.132
         Boto btAmbPistes { "i les pistes", std::nullopt, Boto::Estil::Tecla };
         std::unique_ptr<juce::DocumentWindow> finestraInforme;
         Boto btSuggereix { "Suggereix…"_ca, std::nullopt, Boto::Estil::Secundari };   // 1.2

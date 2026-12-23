@@ -27,6 +27,8 @@ namespace mibase
         inline const char* carpetaCopies = "Còpies";
         inline const char* fitxerEvolucio = "Evolució.txt";
         constexpr int maxCopies = 10;
+        inline const char* carpetaDiaries = "Per dia";   // 1.131: dins de Còpies
+        constexpr int maxDiaries = 30;
 
         /** Camí a partir d'un text UTF-8 (a Windows, amb accents, cal fer-ho així). */
         std::filesystem::path cami (const std::string& utf8);
@@ -68,6 +70,23 @@ namespace mibase
             ferCopia: false per no fer còpia aquesta vegada (l'estudi en fa una de tant en tant, no a cada canvi). */
         Resultat desa (const std::filesystem::path& fitxer, Projecte projecte,
                        const std::string& araIso, const std::string& araPerNom, bool ferCopia = true);
+
+        /** 1.131: la còpia del dia: el projecte tal com estava la primera vegada que s'obre un dia, abans de tocar-hi res, a
+            Còpies/Per dia/«Nom 23-12-2026.mibase». Se'n guarden les 30 últimes de cada projecte (o versió). */
+        struct CopiaDiaria
+        {
+            std::filesystem::path fitxer;
+            int dia = 0, mes = 0, any = 0;
+            int hora = -1, minut = 0;   // hora >= 0: la que es fa sola just abans de tornar a un altre dia
+        };
+        /** La més recent primer. */
+        std::vector<CopiaDiaria> copiesDiaries (const std::filesystem::path& fitxer);
+        /** Fa la còpia d'avui si encara no hi és. Torna true si l'ha feta (error, només si no ha pogut). */
+        bool copiaDelDia (const std::filesystem::path& fitxer, int dia, int mes, int any, std::string* error = nullptr);
+        /** El projecte torna a ser el d'aquella còpia. El que hi havia es guarda abans com una còpia més, amb l'hora: si no es
+            pot guardar, no es toca res. */
+        Resultat tornaACopia (const std::filesystem::path& fitxer, const std::filesystem::path& copia,
+                              int dia, int mes, int any, int hora, int minut);
 
         /** Camí d'un fitxer relatiu al projecte («Àudios/x.wav»). */
         std::filesystem::path camiRelatiu (const std::filesystem::path& carpetaProjecte, const std::string& relatiu);

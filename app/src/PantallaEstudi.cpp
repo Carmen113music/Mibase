@@ -807,7 +807,7 @@ PantallaEstudi::~PantallaEstudi()
     ajustos.saveIfNeeded();
 }
 
-void PantallaEstudi::desaAra()
+bool PantallaEstudi::desaAra()
 {
     stopTimer();
     const auto ara = juce::Time::currentTimeMillis();
@@ -828,6 +828,7 @@ void PantallaEstudi::desaAra()
         historial.afegeix ("No s'ha pogut desar el projecte: "_ca + dibuix::utf8 (r.error));
         estat.avisa();
     }
+    return r.correcte;
 }
 
 namespace
@@ -1984,7 +1985,8 @@ void PantallaEstudi::exportaMescla()
                 auto desti = fc.getResult();
                 if (desti == juce::File()) return;
                 if (! desti.hasFileExtension ("wav")) desti = desti.withFileExtension ("wav");
-                fesExportacio (r, desti);
+                // 1.132: quan la finestra de triar ja és tancada (la de progrés es posa damunt de la que hi hagi al davant)
+                juce::MessageManager::callAsync ([jo = juce::Component::SafePointer<PantallaEstudi> (this), r, desti] { if (jo != nullptr) { jo->selector.reset(); jo->fesExportacio (r, desti); } });
             });
         }
         else
@@ -1995,12 +1997,27 @@ void PantallaEstudi::exportaMescla()
             {
                 const auto carpeta = fc.getResult();
                 if (carpeta == juce::File()) return;
-                fesExportacio (r, carpeta);
+                juce::MessageManager::callAsync ([jo = juce::Component::SafePointer<PantallaEstudi> (this), r, carpeta] { if (jo != nullptr) { jo->selector.reset(); jo->fesExportacio (r, carpeta); } });
             });
         }
     });
     DialegExporta::mostra (*this, dialegExporta);
 }
+
+/** 1.132: exportar per passos (un per fitxer), amb la finestra que diu què fa. */
+struct PantallaEstudi::FeinaExporta
+{
+    struct Feina { std::vector<int> pistes; juce::File fitxer; juce::String nom; };
+    std::vector<Feina> feines;
+    DialegExporta::Resultat r;
+    juce::File desti;
+    double fs = 48000.0;
+    std::pair<double, double> tros;
+    bool variosFitxers = false;
+    size_t k = 0;
+    juce::StringArray fets, errors;
+    std::vector<std::pair<juce::String, mibase::ComprovacioExport>> comprovacions;   // 1.3
+};
 
 void PantallaEstudi::fesExportacio (const DialegExporta::Resultat& r, const juce::File& desti)
 {
@@ -2011,15 +2028,15 @@ void PantallaEstudi::fesExportacio (const DialegExporta::Resultat& r, const juce
     auto netejaNom = [] (juce::String n) { return juce::File::createLegalFileName (n).trim(); };
 
     // Les feines: cada una, unes pistes (buit = tot) i un fitxer
-    struct Feina { std::vector<int> pistes; juce::File fitxer; juce::String nom; };
-    std::vector<Feina> feines;
+    auto fx = std::make_shared<FeinaExporta>();
+    auto& feines = fx->feines;
     if (r.que == DialegExporta::Tot) feines.push_back ({ {}, desti, "la mescla" });
     else if (r.que == DialegExporta::Triades) feines.push_back ({ r.pistes, desti, "les pistes triades" });
     else if (r.que == DialegExporta::UnPerPista)
         for (int i : r.pistes)
         {
             const auto nom = dibuix::utf8 (p.pistes[(size_t) i].nom);
-            feines.push_back ({ { i }, desti.getChildFile (netejaNom (nomProj + " - " + nom) + ".wav"), "«" + nom + "»" });
+            feines.push_back ({ { i }, desti.getChildFile (netejaNom (nomProj + " - " + nom) + ".wav"), "«"_ca + nom + "»"_ca });
         }
     else
         for (const auto& id : r.carpetes)
@@ -2029,7 +2046,7 @@ void PantallaEstudi::fesExportacio (const DialegExporta::Resultat& r, const juce
                 if (p.pistes[(size_t) i].carpeta == id && ! mibase::esBus (p.pistes[(size_t) i]) && ! mibase::esAcords (p.pistes[(size_t) i])) v.push_back (i);
             juce::String nom = id;
             for (const auto& c : p.carpetes) if (c.id == id) nom = dibuix::utf8 (c.nom);
-            if (! v.empty()) feines.push_back ({ v, desti.getChildFile (netejaNom (nomProj + " - " + nom) + ".wav"), "la carpeta «" + nom + "»" });
+            if (! v.empty()) feines.push_back ({ v, desti.getChildFile (netejaNom (nomProj + " - " + nom) + ".wav"), "la carpeta «"_ca + nom + "»"_ca });
         }
 
     // El tros: el mateix per a tots els fitxers (així els stems queden alineats i amb la mateixa llargada)
@@ -2042,48 +2059,119 @@ void PantallaEstudi::fesExportacio (const DialegExporta::Resultat& r, const juce
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Exporta", "No hi ha res que soni per exportar en aquest tros."_ca);
         return;
     }
-    const bool variosFitxers = feines.size() > 1 || r.que == DialegExporta::UnPerPista || r.que == DialegExporta::UnPerCarpeta;
-    const double cua = 4.0;   // reverbs, delays i notes que s'apaguen
-
-    juce::StringArray fets, errors;
-    std::vector<std::pair<juce::String, mibase::ComprovacioExport>> comprovacions;   // 1.3
-    juce::MouseCursor::showWaitCursor();
-    sincronitzaElastic (true);   // 0.86: els sons estirats, tots fets abans d'exportar
-    for (auto& f : feines)
+    if (! comencaFeina ("Exporta")) return;
+    fx->variosFitxers = feines.size() > 1 || r.que == DialegExporta::UnPerPista || r.que == DialegExporta::UnPerCarpeta;
+    fx->r = r;
+    fx->desti = desti;
+    fx->fs = fs;
+    fx->tros = tros;
+    feinaAnalisi->posa ("Preparant els àudios"_ca, {}, 0.0);
+    juce::Component::SafePointer<PantallaEstudi> jo (this);
+    juce::Timer::callAfterDelay (60, [jo, fx]
     {
-        tancaments::pas ("exportant " + f.nom + ": preparant");
+        if (jo == nullptr || jo->feinaAnalisi == nullptr) return;
+        jo->sincronitzaElastic (true);   // 0.86: els sons estirats, tots fets abans d'exportar
+        jo->pasExporta (fx);
+    });
+}
+
+void PantallaEstudi::pasExporta (std::shared_ptr<FeinaExporta> fx)
+{
+    if (feinaAnalisi == nullptr) return;
+    const bool aturada = feinaAnalisi->aturada();
+    if (aturada || fx->k >= fx->feines.size())
+    {
+        tancaments::pas (aturada ? "exportació aturada" : "exportació acabada");
+        feinaAnalisi.reset();
+        acabaExporta (*fx, aturada);
+        return;
+    }
+    const double n = (double) fx->feines.size(), f0 = (double) fx->k / n;
+    const auto& f = fx->feines[fx->k];
+    const juce::String quants = fx->feines.size() > 1 ? "Fitxer "_ca + juce::String ((int) fx->k + 1) + " de " + juce::String ((int) fx->feines.size()) : juce::String();
+    feinaAnalisi->posa ("Preparant "_ca + f.nom, "Obrint els instruments i els efectes"_ca + (quants.isEmpty() ? juce::String() : " · "_ca + quants), f0);
+    tancaments::pas ("exportant " + f.nom + ": preparant");
+    juce::Component::SafePointer<PantallaEstudi> jo (this);
+    juce::Timer::callAfterDelay (60, [jo, fx, f0, n, quants]
+    {
+        if (jo == nullptr || jo->feinaAnalisi == nullptr) return;
+        struct Estat { std::shared_ptr<mibase::Pla> pla; PerEscalfar escalfar; std::string error; mibase::ComprovacioExport comp; bool fet = false; };
+        auto e = std::make_shared<Estat>();
+        const auto& f = fx->feines[fx->k];
+        const double fs = fx->fs;
         std::pair<double, double> trosFeina;
-        auto q = mibase::projectePerExportar (p, r.opcions, f.pistes, trosFeina);
+        auto q = mibase::projectePerExportar (jo->estat.projecte, fx->r.opcions, f.pistes, trosFeina);
         const auto solo = ed::estatSolo (q);
         std::vector<std::string> sonen;   // només es creen els instruments de les pistes que sonen
         for (size_t i = 0; i < q.pistes.size(); ++i) if (solo[i] != 0) sonen.push_back (q.pistes[i].id);
-        auto interns = Instruments::perExportar (fs, 4096, estat.carpeta);
-        std::string error;
-        bool fet = false;
+        auto interns = Instruments::perExportar (fs, 4096, jo->estat.carpeta);
+        auto& plugins = jo->plugins;
+        e->pla = construeixPla (q, jo->audioPreses,
+            [&plugins, &e, fs, interns, sonen] (const mibase::Pista& t) -> std::shared_ptr<mibase::Instrument>
+            {
+                if (std::find (sonen.begin(), sonen.end(), t.id) == sonen.end()) return nullptr;
+                if (! GestorPlugins::esVst3 (t.instrument)) return interns (t);
+                auto x = plugins.instrumentNou (t, fs, 4096);
+                if (x != nullptr) e->escalfar.push_back ({ x, dibuix::utf8 (t.nom) });
+                return x;
+            },
+            [&plugins, fs] (const mibase::Insert& x) { return x.actiu ? plugins.efecteNou (x, fs, 4096) : nullptr; },
+            &jo->mapaSo);
+        tancaments::pas ("exportant " + f.nom + ": renderitzant");
+        const double cua = 4.0;   // reverbs, delays i notes que s'apaguen
+        auto* fe = jo->feinaAnalisi.get();
+        fe->llanca ([fe, s = e.get(), fx = fx.get(), f0, n, quants, cua]
         {
-            auto pla = construeixPla (q, audioPreses,
-                [this, fs, interns, sonen] (const mibase::Pista& t) -> std::shared_ptr<mibase::Instrument>
-                {
-                    if (std::find (sonen.begin(), sonen.end(), t.id) == sonen.end()) return nullptr;
-                    return GestorPlugins::esVst3 (t.instrument) ? plugins.instrumentNou (t, fs, 4096, GestorPlugins::escalfamentVst3) : interns (t);
-                },
-                [this, fs] (const mibase::Insert& x) { return x.actiu ? plugins.efecteNou (x, fs, 4096) : nullptr; },
-                &mapaSo);
-            tancaments::pas ("exportant " + f.nom + ": renderitzant");
-            mibase::ComprovacioExport comp;
-            fet = mibase::exportaPla (*pla, fs, tros.first, tros.second, r.bits, cua, dibuix::cami (f.fitxer), error, {}, ! variosFitxers, &comp);
-            if (fet) comprovacions.push_back ({ f.fitxer.getFileName(), comp });
+            const auto& f = fx->feines[fx->k];
+            const double f1 = f0 + 0.1 / n;
+            if (! escalfaTots (*fe, s->escalfar, GestorPlugins::escalfamentVst3, f0, f1)) return;
+            const auto nom = "«"_ca + f.fitxer.getFileName() + "»"_ca;
+            s->fet = mibase::exportaPla (*s->pla, fx->fs, fx->tros.first, fx->tros.second, fx->r.bits, cua, dibuix::cami (f.fitxer), s->error, [&] (double x)
+            {
+                // al final hi ha la feina de tancar el fitxer (treure el silenci, mesurar-lo i escriure'l)
+                return x < 0.995 ? fe->posa ("Exportant "_ca + f.nom, quants.isEmpty() ? nom : quants + " · "_ca + nom, f1 + 0.85 * x / n)
+                                 : fe->posa ("Comprovant i escrivint el fitxer"_ca, nom, f1 + 0.85 / n);
+            }, ! fx->variosFitxers, &s->comp);
+        },
+        [jo, fx, e]() mutable
+        {
+            const auto& f = fx->feines[fx->k];
             tancaments::pas ("exportant " + f.nom + ": tancant les còpies dels plugins");
-        }
-        tancaments::pas ("exportació acabada");
-        if (fet) fets.add (f.fitxer.getFileName());
-        else errors.add (f.nom + ": " + dibuix::utf8 (error));
+            e->escalfar.clear();
+            e->pla.reset();
+            if (e->fet)
+            {
+                fx->comprovacions.push_back ({ f.fitxer.getFileName(), e->comp });
+                fx->fets.add (f.fitxer.getFileName());
+            }
+            else if (jo != nullptr && jo->feinaAnalisi != nullptr && ! jo->feinaAnalisi->aturada())
+                fx->errors.add (f.nom + ": " + (e->error.empty() ? "ha fallat a mitges (potser falta memòria)"_ca : dibuix::utf8 (e->error)));
+            ++fx->k;
+            if (jo != nullptr) jo->pasExporta (fx);
+        });
+    });
+}
+
+void PantallaEstudi::acabaExporta (const FeinaExporta& fx, bool aturada)
+{
+    const auto& r = fx.r;
+    const auto& desti = fx.desti;
+    const double fs = fx.fs;
+    const bool variosFitxers = fx.variosFitxers;
+    const auto& fets = fx.fets;
+    const auto& errors = fx.errors;
+    const auto& comprovacions = fx.comprovacions;
+    if (aturada && fets.isEmpty())
+    {
+        estat.info = "Exportació aturada: no s'ha escrit cap fitxer"_ca;
+        historial.afegeix (estat.info);
+        estat.avisa();
+        return;
     }
-    juce::MouseCursor::hideWaitCursor();
 
     const juce::String que = r.opcions.tros == mibase::OpcionsExport::Bucle ? "el bucle"
                            : r.opcions.tros == mibase::OpcionsExport::Part ? "una part"
-                           : r.opcions.estructura.empty() ? "tota la cançó (lineal)" : "tota la cançó (estructura)";
+                           : r.opcions.estructura.empty() ? "tota la cançó (lineal)"_ca : "tota la cançó (estructura)"_ca;
     const juce::String com = juce::String (r.bits) + " bits" + (r.opcions.efectes ? ", amb efectes" : ", sense efectes")
                            + (r.opcions.master ? ", amb màster" : ", sense màster");
     for (auto& f : fets)
@@ -2092,6 +2180,7 @@ void PantallaEstudi::fesExportacio (const DialegExporta::Resultat& r, const juce
         historial.afegeix ("Exportat "_ca + f + " (" + que + ", " + com + ")");
     }
     juce::String text;
+    if (aturada) text << "Aturat a mitges. El que ja estava fet es queda.\n\n"_ca;   // 1.132
     if (! fets.isEmpty())
         text << "S'ha exportat " << que << " (" << com << ")"
              << (fets.size() == 1 ? juce::String (":\n") + (variosFitxers ? desti.getChildFile (fets[0]) : desti).getFullPathName()
@@ -2150,21 +2239,46 @@ PantallaEstudi::SoPerAnalitzar PantallaEstudi::preparaPerAnalitzar (const std::v
     for (size_t i = 0; i < q.pistes.size(); ++i) if (solo[i] != 0) sonen.push_back (q.pistes[i].id);
     auto interns = Instruments::perExportar (fs, 4096, estat.carpeta);
     so.pla = construeixPla (q, audioPreses,
-        [this, fs, interns, sonen] (const mibase::Pista& t) -> std::shared_ptr<mibase::Instrument>
+        [this, fs, interns, sonen, &so] (const mibase::Pista& t) -> std::shared_ptr<mibase::Instrument>
         {
             if (std::find (sonen.begin(), sonen.end(), t.id) == sonen.end()) return nullptr;
-            return GestorPlugins::esVst3 (t.instrument) ? plugins.instrumentNou (t, fs, 4096, GestorPlugins::escalfamentVst3) : interns (t);
+            if (! GestorPlugins::esVst3 (t.instrument)) return interns (t);
+            auto x = plugins.instrumentNou (t, fs, 4096);   // 1.132: l'espera, en segon pla
+            if (x != nullptr) so.escalfar.push_back ({ x, dibuix::utf8 (t.nom) });
+            return x;
         },
         [this, fs] (const mibase::Insert& x) { return x.actiu ? plugins.efecteNou (x, fs, 4096) : nullptr; },
         &mapaSo);
     return so;
 }
 
+bool PantallaEstudi::escalfaTots (FeinaAnalisi& f, const PerEscalfar& v, double segons, double f0, double f1)
+{
+    for (size_t i = 0; i < v.size(); ++i)
+        if (! GestorPlugins::escalfaInstrument (*v[i].first, 4096, segons, [&] (double x)
+            { return f.posa ("Esperant que carregui l'instrument"_ca, "«"_ca + v[i].second + "»"_ca, f0 + (f1 - f0) * ((double) i + x) / (double) v.size()); }))
+            return false;
+    return ! f.aturada();
+}
+
+bool PantallaEstudi::comencaFeina (const juce::String& titol)
+{
+    if (feinaAnalisi != nullptr) return false;
+    if (estat.transport >= 2)
+    {
+        estat.info = titol + ": atura primer la gravació"_ca;
+        estat.avisa();
+        return false;
+    }
+    feinaAnalisi = std::make_unique<FeinaAnalisi> (titol, *this);
+    return true;
+}
+
 void PantallaEstudi::escoltaPerAnalitzar (FeinaAnalisi& f, const SoPerAnalitzar& so, std::vector<float>& L, std::vector<float>& R, double f0, double f1)
 {
     // 1.130: en segon pla, dient per on va
     L.clear(); R.clear();
-    if (so.pla == nullptr) return;
+    if (so.pla == nullptr || ! escalfaTots (f, so.escalfar, GestorPlugins::escalfamentVst3, f0, f0 + (f1 - f0) * 0.1)) return;
     double total = so.fi - so.ini;
     if (! so.pla->ruta.empty()) { total = 0.0; for (const auto& t : so.pla->ruta) total += t.fi - t.ini; }
     auto minuts = [] (double s) { const int n = (int) s; return juce::String (n / 60) + ":" + juce::String (n % 60).paddedLeft ('0', 2); };
@@ -2718,8 +2832,8 @@ void PantallaEstudi::importa (const juce::StringArray& fitxers, int pista, doubl
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Algun fitxer no s'ha pogut importar", errors.joinIntoString ("\n"));
 }
 
-bool PantallaEstudi::renderitzaPista (const mibase::Pista& t, bool ambEfectes, double ini, double fi, int canals, const juce::File& desti,
-                                      double minFi, long long& frames, std::string& error, double escalfa, float* pic)
+void PantallaEstudi::renderitzaPista (const mibase::Pista& t, bool ambEfectes, double ini, double fi, int canals, const juce::File& desti,
+                                      double minFi, double escalfa, std::function<void (const RenderPista&, bool)> despres)
 {
     tancaments::pas ("renderitzant la pista «" + dibuix::utf8 (t.nom) + "»");
     desti.deleteFile();   // (si es torna a provar: juce afegiria al final del fitxer vell)
@@ -2747,31 +2861,74 @@ bool PantallaEstudi::renderitzaPista (const mibase::Pista& t, bool ambEfectes, d
     q.estructuraActiva.clear();
     q.bucle.actiu = false;
 
-    const auto temporal = desti.getSiblingFile (desti.getFileName() + ".tmp.wav");
-    sincronitzaElastic (true);   // 0.86
-    auto interns = Instruments::perExportar (fs, 4096, estat.carpeta);
-    bool fet = mibase::exportaMescla (*construeixPla (q, audioPreses,
-                                          [this, fs, interns, escalfa] (const mibase::Pista& x) { return GestorPlugins::esVst3 (x.instrument) ? plugins.instrumentNou (x, fs, 4096, escalfa) : interns (x); },
-                                          [this, fs, ambEfectes] (const mibase::Insert& x) { return ambEfectes && x.actiu ? plugins.efecteNou (x, fs, 4096) : nullptr; },
-                                          &mapaSo),
-                                      fs, ini, fi, dibuix::cami (temporal), error);
-    frames = 0;
-    if (fet)
+    auto r = std::make_shared<RenderPista>();
+    r->desti = desti;
+    r->temporal = desti.getSiblingFile (desti.getFileName() + ".tmp.wav");
+    r->nom = dibuix::utf8 (t.nom);
+    r->efectes = ambEfectes ? textEfectes (t.inserts) : juce::String();
+    r->fs = fs; r->ini = ini; r->fi = fi; r->minFi = minFi; r->canals = canals; r->escalfa = escalfa;
+    feinaAnalisi->posa ("Preparant «"_ca + r->nom + "»"_ca, "Obrint l'instrument i els efectes"_ca, 0.0);
+    juce::Component::SafePointer<PantallaEstudi> jo (this);
+    juce::Timer::callAfterDelay (60, [jo, r, q, ambEfectes, despres]   // un instant perquè el text es pinti
+    {
+        if (jo == nullptr || jo->feinaAnalisi == nullptr) return;
+        jo->sincronitzaElastic (true);   // 0.86
+        const double fs = r->fs;
+        auto& plugins = jo->plugins;
+        auto interns = Instruments::perExportar (fs, 4096, jo->estat.carpeta);
+        r->pla = construeixPla (q, jo->audioPreses,
+            [&plugins, r, fs, interns] (const mibase::Pista& x) -> std::shared_ptr<mibase::Instrument>
+            {
+                if (! GestorPlugins::esVst3 (x.instrument)) return interns (x);
+                auto i = plugins.instrumentNou (x, fs, 4096);
+                if (i != nullptr) r->escalfar.push_back ({ i, r->nom });
+                return i;
+            },
+            [&plugins, fs, ambEfectes] (const mibase::Insert& x) { return ambEfectes && x.actiu ? plugins.efecteNou (x, fs, 4096) : nullptr; },
+            &jo->mapaSo);
+        auto* fe = jo->feinaAnalisi.get();
+        fe->llanca ([fe, s = r.get()] { feRender (*fe, *s); }, [jo, r, despres]
+        {
+            r->escalfar.clear();   // les còpies dels plugins es tanquen aquí, al fil de la interfície
+            r->pla.reset();
+            r->temporal.deleteFile();
+            const bool aturada = jo == nullptr || jo->feinaAnalisi == nullptr || jo->feinaAnalisi->aturada();
+            if (! r->fet || aturada) r->desti.deleteFile();   // res a mitges
+            tancaments::pas ("render de la pista acabat");
+            if (jo != nullptr) despres (*r, aturada);
+        });
+    });
+}
+
+void PantallaEstudi::feRender (FeinaAnalisi& f, RenderPista& r)
+{
+    const double espera = r.escalfar.empty() ? 0.0 : 0.15;
+    if (! escalfaTots (f, r.escalfar, r.escalfa, 0.0, espera)) return;
+    auto minuts = [] (double s) { const int n = (int) s; return juce::String (n / 60) + ":" + juce::String (n % 60).paddedLeft ('0', 2); };
+    const double total = r.fi - r.ini;
+    r.fet = mibase::exportaMescla (*r.pla, r.fs, r.ini, r.fi, dibuix::cami (r.temporal), r.error, [&] (double x)
+    {
+        return f.posa ("Passant «"_ca + r.nom + "» a àudio"_ca, minuts (x * total) + " de " + minuts (total)
+                       + (r.efectes.isEmpty() ? juce::String() : " · "_ca + r.efectes), espera + (0.95 - espera) * x);
+    });
+    if (! r.fet) return;
+    f.posa ("Escrivint l'àudio nou"_ca, "«"_ca + r.desti.getFileName() + "»"_ca, 0.95);
+    r.fet = false;   // (si falta memòria a partir d'aquí, no s'ha fet)
     {
         juce::AudioFormatManager fm;
         fm.registerBasicFormats();
-        std::unique_ptr<juce::AudioFormatReader> lector (fm.createReaderFor (temporal));
-        fet = lector != nullptr && lector->lengthInSamples > 0;
-        if (fet)
+        std::unique_ptr<juce::AudioFormatReader> lector (fm.createReaderFor (r.temporal));
+        r.fet = lector != nullptr && lector->lengthInSamples > 0;
+        if (r.fet)
         {
-            frames = lector->lengthInSamples;
-            juce::AudioBuffer<float> b ((int) lector->numChannels, (int) frames);
-            lector->read (&b, 0, (int) frames, 0, true, true);
+            r.frames = lector->lengthInSamples;
+            juce::AudioBuffer<float> b ((int) lector->numChannels, (int) r.frames);
+            lector->read (&b, 0, (int) r.frames, 0, true, true);
             lector.reset();
-            if (pic != nullptr) *pic = b.getMagnitude (0, (int) frames);
-            // la cua dels efectes (reverb, delay): es talla on ja no se sent, però mai abans de «minFi»
-            const auto minim = (long long) std::ceil ((minFi - ini) * fs);
-            long long ultim = frames;
+            r.pic = b.getMagnitude (0, (int) r.frames);
+            // la cua dels efectes (reverb, delay): es talla on ja no se sent, però mai abans de «r.minFi»
+            const auto minim = (long long) std::ceil ((r.minFi - r.ini) * r.fs);
+            long long ultim = r.frames;
             while (ultim > minim && ultim > 1)
             {
                 bool silenci = true;
@@ -2779,21 +2936,17 @@ bool PantallaEstudi::renderitzaPista (const mibase::Pista& t, bool ambEfectes, d
                 if (! silenci) break;
                 --ultim;
             }
-            frames = juce::jmin (frames, ultim + (long long) (0.05 * fs));
-            std::unique_ptr<juce::OutputStream> sortida = desti.createOutputStream();
+            r.frames = juce::jmin (r.frames, ultim + (long long) (0.05 * r.fs));
+            std::unique_ptr<juce::OutputStream> sortida = r.desti.createOutputStream();
             juce::WavAudioFormat wav;
             auto escriptor = sortida != nullptr ? wav.createWriterFor (sortida, juce::AudioFormatWriterOptions{}
-                                                                                .withSampleRate (fs).withNumChannels (canals).withBitsPerSample (24))
+                                                                                .withSampleRate (r.fs).withNumChannels (r.canals).withBitsPerSample (24))
                                                 : nullptr;
-            fet = escriptor != nullptr && escriptor->writeFromAudioSampleBuffer (b, 0, (int) frames);
-            if (! fet) error = "No s'ha pogut escriure el fitxer nou.";
+            r.fet = escriptor != nullptr && escriptor->writeFromAudioSampleBuffer (b, 0, (int) r.frames);
+            if (! r.fet) r.error = "No s'ha pogut escriure el fitxer nou.";
         }
-        else error = "No s'ha pogut llegir el que s'havia renderitzat.";
+        else r.error = "No s'ha pogut llegir el que s'havia renderitzat.";
     }
-    temporal.deleteFile();
-    if (! fet) desti.deleteFile();   // res a mitges
-    tancaments::pas ("render de la pista acabat");
-    return fet;
 }
 
 void PantallaEstudi::consolidaComp (int pista)
@@ -2808,19 +2961,23 @@ void PantallaEstudi::consolidaComp (int pista)
         estat.avisa();
         return;
     }
-    const double fs = servei.estudi().getFs() > 0.0 ? servei.estudi().getFs() : 48000.0;
     const double marge = juce::jmin (0.25, rg.first);   // una mica de silenci al davant (el clip comença on toca)
     const double ini = rg.first - marge, fi = rg.second + 0.02;
     auto carpetaAudios = audios();
     carpetaAudios.createDirectory();
     const auto nomDesti = dibuix::utf8 (disc::nomPresa (dibuix::cami (carpetaAudios), "Comp - " + t->nom));
     const auto desti = carpetaAudios.getChildFile (nomDesti);
-    long long frames = 0;
-    std::string error;
-    juce::MouseCursor::showWaitCursor();
-    const bool fet = renderitzaPista (*t, false, ini, fi, t->canals == 2 ? 2 : 1, desti, fi, frames, error, 0.0, nullptr);
-    juce::MouseCursor::hideWaitCursor();
-    if (! fet)
+    if (! comencaFeina ("Consolida el comp")) return;
+    renderitzaPista (*t, false, ini, fi, t->canals == 2 ? 2 : 1, desti, fi, 0.0,
+                     [this, pista, ini, fi, marge, nomDesti, desti] (const RenderPista& r, bool aturada)   // 1.132: en segon pla
+    {
+    feinaAnalisi.reset();
+    const auto* t = estat.pista (pista);
+    if (aturada || t == nullptr) { estat.info = "Consolida el comp: aturat, no s'ha creat res"_ca; estat.avisa(); return; }
+    const auto& error = r.error;
+    const auto frames = r.frames;
+    const double fs = r.fs;
+    if (! r.fet)
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Consolida el comp", "No s'ha pogut fer:\n"_ca + dibuix::utf8 (error));
         return;
@@ -2838,6 +2995,7 @@ void PantallaEstudi::consolidaComp (int pista)
     estat.info = "Comp consolidat: «Comp - "_ca + dibuix::utf8 (nomPista) + "» (l'original queda silenciada; desfés amb Ctrl+Z)"_ca;
     historial.afegeix ("Comp consolidat de «"_ca + dibuix::utf8 (nomPista) + "»: "_ca + nomDesti);
     estat.canviat ("Comp consolidat de «"_ca + dibuix::utf8 (nomPista) + "» → «Comp - "_ca + dibuix::utf8 (nomPista) + "»"_ca);
+    });
 }
 
 void PantallaEstudi::printPista (int pista)
@@ -2853,7 +3011,6 @@ void PantallaEstudi::printPista (int pista)
         estat.avisa();
         return;
     }
-    const double fs = servei.estudi().getFs() > 0.0 ? servei.estudi().getFs() : 48000.0;
     const double marge = juce::jmin (0.25, rg.first);
     const double ini = rg.first - marge;
     const double fi = rg.second + (mibase::esMidi (*t) ? 1.0 : 0.02);   // les notes MIDI s'apaguen amb una mica de cua
@@ -2862,22 +3019,45 @@ void PantallaEstudi::printPista (int pista)
     carpetaAudios.createDirectory();
     const auto nomDesti = dibuix::utf8 (disc::nomPresa (dibuix::cami (carpetaAudios), "Print - " + t->nom));
     const auto desti = carpetaAudios.getChildFile (nomDesti);
-    long long frames = 0;
-    std::string error;
     desaAra();
-    juce::MouseCursor::showWaitCursor();
+    if (! comencaFeina ("Print")) return;
     // 0.83: un instrument VST3 (Kontakt…) es deixa carregar uns segons; si tot i així surt en silenci, es torna a provar
-    // esperant més (les llibreries grans triguen)
+    // esperant més (les llibreries grans triguen). 1.132: en segon pla
     const bool vst3 = GestorPlugins::esVst3 (t->instrument);
-    float pic = 0.0f;
-    bool fet = renderitzaPista (*t, true, ini, fi + cua, 2, desti, fi, frames, error, vst3 ? GestorPlugins::escalfamentVst3 : 0.0, &pic);
-    if (fet && vst3 && pic < 1.0e-4f)
+    renderitzaPista (*t, true, ini, fi + cua, 2, desti, fi, GestorPlugins::escalfamentVst3,
+                     [this, pista, ini, fi, cua, desti, vst3] (const RenderPista& r, bool aturada)
     {
-        historial.afegeix ("Print: l'instrument ha sortit en silenci; es torna a provar esperant que carregui més estona"_ca);
-        fet = renderitzaPista (*t, true, ini, fi + cua, 2, desti, fi, frames, error, 20.0, &pic);
-    }
-    juce::MouseCursor::hideWaitCursor();
-    if (fet && vst3 && pic < 1.0e-4f)
+        const auto* p = estat.pista (pista);
+        if (! aturada && p != nullptr && r.fet && vst3 && r.pic < 1.0e-4f)
+        {
+            historial.afegeix ("Print: l'instrument ha sortit en silenci; es torna a provar esperant que carregui més estona"_ca);
+            feinaAnalisi.reset();
+            if (! comencaFeina ("Print · Segon intent"_ca)) return;
+            renderitzaPista (*p, true, ini, fi + cua, 2, desti, fi, 20.0, [this, pista] (const RenderPista& r2, bool aturada2)
+            {
+                feinaAnalisi.reset();
+                if (aturada2) { estat.info = "Print: aturat, no s'ha creat res"_ca; estat.avisa(); }
+                else acabaPrint (pista, r2);
+            });
+            return;
+        }
+        feinaAnalisi.reset();
+        if (aturada) { estat.info = "Print: aturat, no s'ha creat res"_ca; estat.avisa(); }
+        else acabaPrint (pista, r);
+    });
+}
+
+void PantallaEstudi::acabaPrint (int pista, const RenderPista& r)
+{
+    const auto* t = estat.pista (pista);
+    if (t == nullptr) return;
+    const auto& error = r.error;
+    const auto& desti = r.desti;
+    const auto nomDesti = desti.getFileName();
+    const auto frames = r.frames;
+    const double fs = r.fs, ini = r.ini, marge = juce::jmin (0.25, ed::rangClips (*t).first);
+    const bool fet = r.fet, vst3 = GestorPlugins::esVst3 (t->instrument);
+    if (fet && vst3 && r.pic < 1.0e-4f)
     {
         desti.deleteFile();
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Print",
@@ -2903,7 +3083,7 @@ void PantallaEstudi::printPista (int pista)
     estat.pistaTriada = nova;
     estat.capTriat();
     estat.info = "Print: «Print - "_ca + dibuix::utf8 (nomPista) + "» amb els efectes aplicats (l'original queda silenciada; desfés amb Ctrl+Z)"_ca
-               + (ambSidechain ? juce::String (" · Compte: el sidechain d'altres pistes no s'aplica al Print") : juce::String());
+               + (ambSidechain ? " · Compte: el sidechain d'altres pistes no s'aplica al Print"_ca : juce::String());
     historial.afegeix ("Print de «"_ca + dibuix::utf8 (nomPista) + "»: "_ca + nomDesti);
     estat.canviat ("Print de «"_ca + dibuix::utf8 (nomPista) + "» → «Print - "_ca + dibuix::utf8 (nomPista) + "» (amb efectes)"_ca);
 }
@@ -4670,16 +4850,41 @@ void PantallaEstudi::treuAcords (const mibase::Clip& c0, const juce::String& nom
         estat.avisa();
         return;
     }
-    juce::MouseCursor::showWaitCursor();
-    std::shared_ptr<const mibase::AudioPresa> so = ia->second;
-    if (mibase::elastic::actiu (c))
+    if (! comencaFeina ("Acords d'un àudio"_ca)) return;
+    feinaAnalisi->posa ("Escoltant «"_ca + nom + "»"_ca, {}, 0.0);
+    // 1.132: en segon pla, sobre una còpia del projecte
+    struct Estat { mibase::Projecte p; mibase::Clip c; std::shared_ptr<const mibase::AudioPresa> so; std::vector<mibase::acordsAudio::AcordTrobat> trobats; };
+    auto e = std::make_shared<Estat>();
+    e->p = estat.projecte;
+    e->c = c;
+    e->so = ia->second;
+    auto* fe = feinaAnalisi.get();
+    fe->llanca ([fe, s = e.get(), nom]
     {
-        // Amb Elastic Audio s'escolta el so estirat (tal com sona a la línia de temps).
-        so = mibase::elastic::renderitza (*so, c.warp, c.elastic);
-        c.warp.clear();
-    }
-    const auto trobats = mibase::acordsAudio::detecta (estat.projecte, c, *so);
-    juce::MouseCursor::hideWaitCursor();
+        auto& c = s->c;
+        const bool estirat = mibase::elastic::actiu (c);
+        if (estirat)
+        {
+            // Amb Elastic Audio s'escolta el so estirat (tal com sona a la línia de temps).
+            fe->posa ("Estirant l'àudio"_ca, "«"_ca + nom + "» té Elastic Audio"_ca, 0.0);
+            s->so = mibase::elastic::renderitza (*s->so, c.warp, c.elastic);
+            c.warp.clear();
+        }
+        const double f0 = estirat ? 0.5 : 0.0;
+        s->trobats = mibase::acordsAudio::detecta (s->p, c, *s->so, [&] (double x)
+            { return fe->posa ("Buscant els acords"_ca, "«"_ca + nom + "»"_ca, f0 + (0.95 - f0) * x); });
+    },
+    [this, e, nom]
+    {
+        const bool aturada = feinaAnalisi->aturada();
+        feinaAnalisi.reset();
+        if (aturada) { estat.info = "Acords: aturat, no s'ha tocat res"_ca; estat.avisa(); }
+        else posaAcordsTrobats (e->trobats, nom);
+    });
+}
+
+void PantallaEstudi::posaAcordsTrobats (const std::vector<mibase::acordsAudio::AcordTrobat>& trobats, const juce::String& nom)
+{
     if (trobats.empty())
     {
         estat.info = "No s'hi ha trobat cap acord (silenci o massa poc clar)"_ca;
@@ -4978,6 +5183,7 @@ namespace
         void closeButtonPressed() override { if (tanca) tanca(); }
         bool keyPressed (const juce::KeyPress& k) override { return cridaTeclaGlobal (k); }   // Espai, F9, F1–F4… (l'Esc tanca la resta, no aquesta)
     private:
+        juce::TooltipWindow tips { this, 600 };   // 1.132
         std::function<void()> tanca;
     };
 }
@@ -5082,6 +5288,7 @@ namespace
         void closeButtonPressed() override { if (tanca) tanca(); }
         bool keyPressed (const juce::KeyPress& k) override { return cridaTeclaGlobal (k); }   // Espai, F7, F9, F1–F4…
     private:
+        juce::TooltipWindow tips { this, 600 };   // 1.132
         std::function<void()> tanca;
     };
 }

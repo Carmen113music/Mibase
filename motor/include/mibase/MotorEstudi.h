@@ -554,9 +554,10 @@ namespace mibase
     /** Del primer clip que sona al darrer (sense banderoles ni bucle). */
     std::pair<double, double> limitsClips (const Projecte& p);
 
-    /** Exporta la mescla de [desDe, finsA) a un WAV estèreo de 24 bits (sense la claqueta). */
+    /** Exporta la mescla de [desDe, finsA) a un WAV estèreo de 24 bits (sense la claqueta).
+        1.132: a les dues d'exportar, si «progres» torna false s'atura i torna false (error = «Aturat.»). */
     bool exportaMescla (const Pla& pla, double fs, double desDe, double finsA, const std::filesystem::path& desti, std::string& error,
-                        const std::function<void (double)>& progres = {});
+                        const std::function<bool (double)>& progres = {});
     /** 0.83: com exportaMescla, amb opcions. Si el pla té estructura (pla.ruta), en segueix els trams per ordre (desDe i
         finsA no compten); si no, de desDe a finsA. «cua»: segons de més al final perquè s'apaguin reverbs i notes (el
         silenci del final es treu, però mai abans de finsA o del final de l'estructura). bits: 16 (amb dither) o 24. */
@@ -574,7 +575,7 @@ namespace mibase
     ComprovacioExport comprovaExport (const float* intercalat, long long frames, double fs, int bits);
 
     bool exportaPla (const Pla& pla, double fs, double desDe, double finsA, int bits, double cua, const std::filesystem::path& desti,
-                     std::string& error, const std::function<void (double)>& progres = {}, bool retallaCua = true,
+                     std::string& error, const std::function<bool (double)>& progres = {}, bool retallaCua = true,
                      ComprovacioExport* comprovacio = nullptr);
     /** 1.00: com exportaPla, però a memòria i sense cua: torna l'estèreo (L i R separats) per analitzar-lo.
         1.130: si «progres» torna false, es talla i L i R queden buits. */

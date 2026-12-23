@@ -662,7 +662,7 @@ namespace
             // nom
             g.setColour (k.acord.empty() ? tema::suau : tema::text);
             g.setFont (dibuix::lletra (r.getWidth() < 60.0f ? 17.0f : 26.0f, true));
-            g.drawFittedText (k.acord.empty() ? juce::String ("—") : txt (k.acord), r.withTrimmedBottom (26.0f).toNearestInt(), juce::Justification::centred, 1);
+            g.drawFittedText (k.acord.empty() ? "—"_ca : txt (k.acord), r.withTrimmedBottom (26.0f).toNearestInt(), juce::Justification::centred, 1);
             // durada
             const double comp = k.temps / tc;
             auto enter = [] (double x) { return std::abs (x - std::round (x)) < 1e-6; };
@@ -764,6 +764,7 @@ namespace
         bool keyPressed (const juce::KeyPress& k) override { return cridaTeclaGlobal (k); }
     private:
         std::function<void()> tancar;
+        juce::TooltipWindow tips { this, 600 };   // 1.132: els textos d'ajuda també surten en aquesta finestra
     };
 }
 

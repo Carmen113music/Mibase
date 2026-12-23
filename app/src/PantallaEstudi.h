@@ -16,6 +16,7 @@
 #include "FinestraProgres.h"
 #include "FeinaAnalisi.h"   // 1.130
 #include "PanellsMaster.h"
+#include <mibase/DeteccioAcords.h>
 #include "CarregaPreses.h"
 #include "EstatEstudi.h"
 #include "Historial.h"
@@ -69,7 +70,7 @@ public:
     std::function<void (const juce::File&)> onObre;
 
     /** Desa ara mateix. */
-    void desaAra();
+    bool desaAra();   // 1.131: torna si ha anat bé
     /** 1.117: la sessió del Song Creator d'aquest projecte (es desa dins el projecte). */
     std::string sessioCreador() const { return estat.projecte.songCreator; }
     void posaSessioCreador (const std::string& s)
@@ -88,7 +89,10 @@ public:
     void analitzaMaster (bool ambPistes, const mibase::diagnosi::Context& ctx, FiAnalisiMaster fi);
     /** 1.23: el que cal per escoltar (com en exportar, sense reproduir) només aquestes pistes (buit: tot). 1.130: es prepara
         al fil de la interfície (obre còpies dels plugins) i s'escolta en segon pla (escoltaPerAnalitzar). */
-    struct SoPerAnalitzar { std::shared_ptr<mibase::Pla> pla; double fs = 48000.0, ini = 0.0, fi = 0.0; juce::String nom, efectes; };
+    /** 1.132: les pistes amb instrument VST3 s'han d'esperar que carreguin; es fa en segon pla. */
+    using PerEscalfar = std::vector<std::pair<std::shared_ptr<mibase::Instrument>, juce::String>>;
+    static bool escalfaTots (FeinaAnalisi& f, const PerEscalfar& v, double segons, double f0, double f1);
+    struct SoPerAnalitzar { std::shared_ptr<mibase::Pla> pla; double fs = 48000.0, ini = 0.0, fi = 0.0; juce::String nom, efectes; PerEscalfar escalfar; };
     SoPerAnalitzar preparaPerAnalitzar (const std::vector<int>& pistes, bool ambMaster, double fs);
     static void escoltaPerAnalitzar (FeinaAnalisi& f, const SoPerAnalitzar& so, std::vector<float>& L, std::vector<float>& R, double f0, double f1);
     std::unique_ptr<FeinaAnalisi> feinaAnalisi;   // la finestra que diu què s'està fent
@@ -228,8 +232,30 @@ private:
     void printPista (int pista);      // 0.82: amb els efectes aplicats
     void fesExportacio (const DialegExporta::Resultat& r, const juce::File& desti);   // 0.83
     std::unique_ptr<DialegExporta> dialegExporta;                                     // 0.83
-    bool renderitzaPista (const mibase::Pista& t, bool ambEfectes, double ini, double fi, int canals, const juce::File& desti,
-                          double minFi, long long& frames, std::string& error, double escalfa = 0.0, float* pic = nullptr);
+    /** 1.132: obre la finestra de progrés (nul si ja n'hi ha una o s'està gravant). */
+    bool comencaFeina (const juce::String& titol);
+    struct RenderPista
+    {
+        std::shared_ptr<mibase::Pla> pla;
+        PerEscalfar escalfar;
+        juce::String nom, efectes;
+        juce::File desti, temporal;
+        double fs = 48000.0, ini = 0.0, fi = 0.0, minFi = 0.0, escalfa = 0.0;
+        int canals = 2;
+        long long frames = 0;
+        std::string error;
+        float pic = 0.0f;
+        bool fet = false;
+    };
+    /** En segon pla, amb la finestra de progrés ja oberta; «despres» rep el resultat (i si s'ha aturat). */
+    void renderitzaPista (const mibase::Pista& t, bool ambEfectes, double ini, double fi, int canals, const juce::File& desti,
+                          double minFi, double escalfa, std::function<void (const RenderPista&, bool aturada)> despres);
+    static void feRender (FeinaAnalisi& f, RenderPista& r);
+    void acabaPrint (int pista, const RenderPista& r);
+    struct FeinaExporta;
+    void pasExporta (std::shared_ptr<FeinaExporta> f);
+    void acabaExporta (const FeinaExporta& f, bool aturada);
+    void posaAcordsTrobats (const std::vector<mibase::acordsAudio::AcordTrobat>& trobats, const juce::String& nom);
     void carregaOna (const mibase::Presa& s);
     std::function<void (double)> progresOna;   // 0.28: mentre es llegeix un àudio (0..1)
     juce::File fitxerPresa (const mibase::Presa& s) const;

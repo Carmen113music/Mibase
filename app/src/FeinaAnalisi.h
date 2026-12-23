@@ -2,6 +2,7 @@
 
 #include "Controls.h"
 #include <mutex>
+#include <juce_audio_basics/juce_audio_basics.h>
 
 /** 1.130: una anàlisi llarga (Mix Assistant, Mastering Studio) amb una finestra que diu què s'està fent a cada moment.
 

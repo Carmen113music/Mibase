@@ -1998,7 +1998,7 @@ namespace mibase
     }
 
     bool exportaMescla (const Pla& pla, double fs, double desDe, double finsA, const std::filesystem::path& desti, std::string& error,
-                        const std::function<void (double)>& progres)
+                        const std::function<bool (double)>& progres)
     {
         if (finsA <= desDe)
         {
@@ -2033,7 +2033,12 @@ namespace mibase
                 wav.tanca();
                 return false;
             }
-            if (progres) progres ((double) (p - ini) / (double) (fi - ini));
+            if (progres && ! progres ((double) (p - ini) / (double) (fi - ini)))
+            {
+                error = "Aturat.";
+                wav.tanca();
+                return false;
+            }
         }
         if (! wav.tanca())
         {
@@ -2095,7 +2100,7 @@ namespace mibase
     }
 
     bool exportaPla (const Pla& pla, double fs, double desDe, double finsA, int bits, double cua, const std::filesystem::path& desti,
-                     std::string& error, const std::function<void (double)>& progres, bool retallaCua, ComprovacioExport* comprovacio)
+                     std::string& error, const std::function<bool (double)>& progres, bool retallaCua, ComprovacioExport* comprovacio)
     {
         struct Tros { long long ini, fi; std::bitset<128> silenci; };
         std::vector<Tros> trossos;
@@ -2137,7 +2142,7 @@ namespace mibase
                 std::fill (R.begin(), R.end(), 0.0f);
                 m.processa (pla, p, n, L.data(), R.data(), false, nullptr);
                 for (int i = 0; i < n; ++i) { tot.push_back (L[(size_t) i]); tot.push_back (R[(size_t) i]); }
-                if (progres) progres ((double) (tot.size() / 2) / (double) total);
+                if (progres && ! progres ((double) (tot.size() / 2) / (double) total)) { error = "Aturat."; return false; }   // encara no hi ha fitxer
             }
         }
         // La cua: fins on encara se sent (-90 dB), més 50 ms

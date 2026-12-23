@@ -76,7 +76,7 @@ namespace
                 rk->referencies.erase (rk->referencies.begin() + k);
                 rk->refActiva = rk->referencies.empty() ? -1 : juce::jmin (k, (int) rk->referencies.size() - 1);
                 rk->posaReferencia (nullptr);
-                if (rk->refActiva >= 0) carregaReferenciaActiva (*rk);
+                carregaActiva();
                 rk->marcaModificat();
                 masterAn.reset();
                 refresca();
@@ -127,7 +127,8 @@ namespace
             pomQuantitat->onReinicia = [this] { quantitat = 50; };
             addAndMakeVisible (*pomQuantitat);
 
-            if (rk->referencia() == nullptr && rk->refActiva >= 0) carregaReferenciaActiva (*rk);
+            if (rk->referencia() == nullptr && rk->refActiva >= 0)   // 1.132: quan la finestra ja es veu
+                juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PanellReferencies> (this)] { if (sp != nullptr) sp->carregaActiva(); });
             refresca();
             setSize (920, 800);
             startTimerHz (8);
@@ -253,7 +254,7 @@ namespace
                     if (k == rk->refActiva) return;
                     rk->refActiva = k;
                     rk->posaReferencia (nullptr);
-                    carregaReferenciaActiva (*rk);
+                    carregaActiva();
                     rk->marcaModificat();
                     masterAn.reset();
                     refresca();
@@ -290,16 +291,16 @@ namespace
                                   [sp = juce::Component::SafePointer<PanellReferencies> (this)] (const juce::FileChooser& fc)
             {
                 if (sp == nullptr || fc.getResult() == juce::File()) return;
-                sp->afegeixFitxer (fc.getResult());
+                juce::MessageManager::callAsync ([sp, f = fc.getResult()] { if (sp != nullptr) { sp->chooser.reset(); sp->afegeixFitxer (f); } });   // 1.132
             });
         }
         void afegeixFitxer (const juce::File& f)
         {
             const auto cami = f.getFullPathName().toStdString();
             for (int k = 0; k < (int) rk->referencies.size(); ++k)
-                if (rk->referencies[(size_t) k].cami == cami) { rk->refActiva = k; rk->posaReferencia (nullptr); carregaReferenciaActiva (*rk); refresca(); return; }
-            juce::String error;
-            auto ref = carregaReferencia (f, error, rk->frequencia());
+                if (rk->referencies[(size_t) k].cami == cami) { rk->refActiva = k; rk->posaReferencia (nullptr); carregaActiva(); refresca(); return; }
+            carregaReferencia (feina, *this, f, rk->frequencia(), [this, cami] (std::shared_ptr<const rack::Referencia> ref, const juce::String& error)
+            {
             if (ref == nullptr) { avis = error; repaint(); return; }
             rk->referencies.push_back ({ ref->nom, cami });
             rk->refActiva = (int) rk->referencies.size() - 1;
@@ -309,6 +310,11 @@ namespace
             masterAn.reset();
             avis = "Carregada. Prem «Referència» per escoltar-la, o «Compara amb el màster»."_ca;
             refresca();
+            });
+        }
+        void carregaActiva()
+        {
+            carregaReferenciaActiva (feina, *this, rk, [this] { refresca(); });
         }
         void menuHabituals()
         {
@@ -443,6 +449,7 @@ namespace
         std::shared_ptr<rack::Rack> rk;
         std::shared_ptr<dg::Analisi> masterAn;
         std::unique_ptr<juce::FileChooser> chooser;
+        std::unique_ptr<FeinaAnalisi> feina;   // 1.132
         std::unique_ptr<Pom> pomQuantitat;
         int quantitat = 50;
         juce::String avis;
@@ -479,60 +486,98 @@ namespace
     };
 }
 
-std::shared_ptr<const rack::Referencia> carregaReferencia (const juce::File& f, juce::String& error, double fsDesti)
+namespace
 {
-    const auto cami = f.getFullPathName().toStdString();
-    const auto clau = cami + "@" + std::to_string ((int) std::lround (fsDesti));   // 1.12: una per freqüència
-    if (auto r = memoria()[clau].lock()) return r;
-    juce::AudioFormatManager fm;
-    fm.registerBasicFormats();
-    std::unique_ptr<juce::AudioFormatReader> lector (fm.createReaderFor (f));
-    if (lector == nullptr) { error = "No s'ha pogut llegir «"_ca + f.getFileName() + "» (format no reconegut)."_ca; return nullptr; }
-    const double fs = lector->sampleRate > 0 ? lector->sampleRate : 44100.0;
-    const auto n = (int) juce::jmin<juce::int64> (lector->lengthInSamples, (juce::int64) (fs * 20.0 * 60.0));
-    if (n < (int) fs) { error = "La cançó és massa curta."_ca; return nullptr; }
-    juce::MouseCursor::showWaitCursor();
-    juce::AudioBuffer<float> buf ((int) juce::jmax (2u, lector->numChannels), n);
-    lector->read (&buf, 0, n, 0, true, true);
-    auto ref = std::make_shared<rack::Referencia>();
-    ref->nom = f.getFileNameWithoutExtension().toStdString();
-    ref->cami = cami;
-    ref->fs = fs;
-    const float* fontR = lector->numChannels >= 2 ? buf.getReadPointer (1) : buf.getReadPointer (0);
-    if (fsDesti > 1000.0 && std::abs (fsDesti - fs) > 0.5)
+    std::string clauReferencia (const juce::File& f, double fsDesti)
     {
-        // 1.12: a la freqüència del projecte, amb un interpolador sinc amb finestra (sense perdre aguts)
-        const double rati = fs / fsDesti;
-        const int m = (int) std::floor ((double) n / rati) - 64;
-        ref->L.assign ((size_t) juce::jmax (0, m), 0.0f);
-        ref->R.assign ((size_t) juce::jmax (0, m), 0.0f);
-        juce::WindowedSincInterpolator iL, iR;
-        if (m > 0)
+        return f.getFullPathName().toStdString() + "@" + std::to_string ((int) std::lround (fsDesti));   // 1.12: una per freqüència
+    }
+
+    /** En segon pla (1.132): no toca res de la interfície ni la memòria de referències. */
+    std::shared_ptr<const rack::Referencia> llegeixReferencia (FeinaAnalisi& fe, const juce::File& f, double fsDesti, juce::String& error)
+    {
+        const auto nom = "«"_ca + f.getFileNameWithoutExtension() + "»"_ca;
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> lector (fm.createReaderFor (f));
+        if (lector == nullptr) { error = "No s'ha pogut llegir «"_ca + f.getFileName() + "» (format no reconegut)."_ca; return nullptr; }
+        const double fs = lector->sampleRate > 0 ? lector->sampleRate : 44100.0;
+        const auto n = (int) juce::jmin<juce::int64> (lector->lengthInSamples, (juce::int64) (fs * 20.0 * 60.0));
+        if (n < (int) fs) { error = "La cançó és massa curta."_ca; return nullptr; }
+        juce::AudioBuffer<float> buf ((int) juce::jmax (2u, lector->numChannels), n);
+        for (int p = 0; p < n;)
         {
-            iL.process (rati, buf.getReadPointer (0), ref->L.data(), m);
-            iR.process (rati, fontR, ref->R.data(), m);
+            const int q = juce::jmin (1 << 18, n - p);
+            if (! fe.posa ("Llegint la cançó"_ca, nom, 0.3 * p / n)) return nullptr;
+            lector->read (&buf, p, q, p, true, true);
+            p += q;
         }
-        ref->fs = fsDesti;
+        auto ref = std::make_shared<rack::Referencia>();
+        ref->nom = f.getFileNameWithoutExtension().toStdString();
+        ref->cami = f.getFullPathName().toStdString();
+        ref->fs = fs;
+        const float* fontR = lector->numChannels >= 2 ? buf.getReadPointer (1) : buf.getReadPointer (0);
+        if (fsDesti > 1000.0 && std::abs (fsDesti - fs) > 0.5)
+        {
+            // 1.12: a la freqüència del projecte, amb un interpolador sinc amb finestra (sense perdre aguts)
+            if (! fe.posa ("Convertint-la a la freqüència del projecte"_ca, nom, 0.3)) return nullptr;
+            const double rati = fs / fsDesti;
+            const int m = (int) std::floor ((double) n / rati) - 64;
+            ref->L.assign ((size_t) juce::jmax (0, m), 0.0f);
+            ref->R.assign ((size_t) juce::jmax (0, m), 0.0f);
+            juce::WindowedSincInterpolator iL, iR;
+            if (m > 0)
+            {
+                iL.process (rati, buf.getReadPointer (0), ref->L.data(), m);
+                iR.process (rati, fontR, ref->R.data(), m);
+            }
+            ref->fs = fsDesti;
+        }
+        else
+        {
+            ref->L.assign (buf.getReadPointer (0), buf.getReadPointer (0) + n);
+            ref->R.assign (fontR, fontR + n);
+        }
+        ref->analisi = dg::analitza (ref->L.data(), ref->R.data(), ref->L.size(), ref->fs, [&] (const char* pas, double x)
+            { return fe.posa (juce::String::fromUTF8 (pas), nom, 0.5 + 0.5 * x); });
+        if (fe.aturada()) return nullptr;
+        return ref;
     }
-    else
-    {
-        ref->L.assign (buf.getReadPointer (0), buf.getReadPointer (0) + n);
-        ref->R.assign (fontR, fontR + n);
-    }
-    ref->analisi = dg::analitza (ref->L.data(), ref->R.data(), ref->L.size(), ref->fs);
-    juce::MouseCursor::hideWaitCursor();
-    memoria()[clau] = ref;
-    return ref;
 }
 
-bool carregaReferenciaActiva (rack::Rack& r)
+void carregaReferencia (std::unique_ptr<FeinaAnalisi>& feina, juce::Component& sobre, const juce::File& f, double fsDesti, FiReferencia fi)
 {
-    if (r.refActiva < 0 || r.refActiva >= (int) r.referencies.size()) return false;
-    juce::String error;
-    auto ref = carregaReferencia (juce::File (u8 (r.referencies[(size_t) r.refActiva].cami)), error, r.frequencia());
-    if (ref == nullptr) return false;
-    r.posaReferencia (ref);
-    return true;
+    const auto clau = clauReferencia (f, fsDesti);
+    if (auto r = memoria()[clau].lock()) { fi (r, {}); return; }
+    if (feina != nullptr) return;
+    struct Estat { std::shared_ptr<const rack::Referencia> ref; juce::String error; };
+    auto e = std::make_shared<Estat>();
+    feina = std::make_unique<FeinaAnalisi> ("Mastering Studio · Cançó de referència"_ca, sobre);
+    feina->posa ("Llegint la cançó"_ca, "«"_ca + f.getFileNameWithoutExtension() + "»"_ca, 0.0);
+    auto* fe = feina.get();
+    fe->llanca ([fe, s = e.get(), f, fsDesti] { s->ref = llegeixReferencia (*fe, f, fsDesti, s->error); }, [&feina, e, clau, fi]
+    {
+        const bool aturada = feina->aturada();
+        feina.reset();
+        if (e->ref != nullptr) memoria()[clau] = e->ref;
+        else if (aturada) e->error = "Aturat: la referència no s'ha carregat."_ca;
+        else if (e->error.isEmpty()) e->error = "No s'ha pogut carregar la cançó."_ca;
+        fi (e->ref, e->error);
+    });
+}
+
+void carregaReferenciaActiva (std::unique_ptr<FeinaAnalisi>& feina, juce::Component& sobre, std::shared_ptr<rack::Rack> r, std::function<void()> fi)
+{
+    if (r == nullptr || r->refActiva < 0 || r->refActiva >= (int) r->referencies.size()) return;
+    const auto cami = r->referencies[(size_t) r->refActiva].cami;
+    const juce::File f (u8 (cami));
+    if (! f.existsAsFile()) return;   // la llista ja diu que no es troba
+    carregaReferencia (feina, sobre, f, r->frequencia(), [r, cami, fi] (std::shared_ptr<const rack::Referencia> ref, const juce::String&)
+    {
+        if (ref == nullptr || r->refActiva < 0 || r->refActiva >= (int) r->referencies.size() || r->referencies[(size_t) r->refActiva].cami != cami) return;
+        r->posaReferencia (ref);
+        if (fi) fi();
+    });
 }
 
 std::unique_ptr<juce::DocumentWindow> creaFinestraReferencies (std::shared_ptr<rack::Rack> rk, std::function<void()> enTancar)
