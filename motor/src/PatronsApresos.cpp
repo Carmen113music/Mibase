@@ -118,7 +118,8 @@ namespace mibase::apres
             if (n.rfind ("estrofa", 0) == 0) return PartCanco::Estrofa;
             if (n.rfind ("pretornada", 0) == 0 || n.rfind ("pretorn", 0) == 0) return PartCanco::PreTornada;
             if (n.rfind ("tornada", 0) == 0) return PartCanco::Tornada;
-            if (n.rfind ("pont", 0) == 0) return PartCanco::Pont;
+            if (n.rfind ("pont", 0) == 0) return PartCanco::PreTornada;   // 1.133: el «Pont» del Lector és la d'abans de la tornada (anava a la C)
+            if (n.size() == 1 && n[0] >= 'c' && n[0] <= 'f') return PartCanco::Pont;
             return std::nullopt;
         }
 

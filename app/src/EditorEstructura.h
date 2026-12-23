@@ -52,7 +52,7 @@ public:
     std::function<void (const Resultat&)> onDesa;
     std::function<void()> onTanca;
     std::function<juce::Colour (const mibase::lector::Seccio&)> colorPart;
-    std::vector<juce::String> noms { "Intro", "Estrofa", "Pont", "Tornada", "C", "Solo", "Interludi", "Final" };
+    std::vector<juce::String> noms { "Intro", "Estrofa", "Pont", "Tornada", "C", "Solo", "Interludi", "Final", "D", "E", "F" };   // 1.133: D, E, F
 
     explicit EditorEstructura (Dades d) : dades (std::move (d))
     {

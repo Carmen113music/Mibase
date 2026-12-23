@@ -249,7 +249,7 @@ namespace mibase::creador
         if (nom == "Estrofa") return (int) PartCanco::Estrofa;
         if (nom == "Pont") return (int) PartCanco::PreTornada;   // el «pont» d'en Roger és la pre-tornada
         if (nom == "Tornada") return (int) PartCanco::Tornada;
-        if (nom == "C") return (int) PartCanco::Pont;
+        if (nom.size() == 1 && nom[0] >= 'C' && nom[0] <= 'F') return (int) PartCanco::Pont;
         if (intensitat <= 1) return (int) PartCanco::Estrofa;   // intro, interludi, final suaus: la variació més buida
         if (intensitat >= 3) return (int) PartCanco::Tornada;
         return (int) PartCanco::Original;

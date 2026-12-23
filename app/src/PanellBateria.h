@@ -102,7 +102,7 @@ public:
             ordre ([] (mibase::Clip& k, std::vector<int>& sel, long long, long long, long long) { mibase::bateria::flam (k, sel, mibase::ticksPerNegra / 24, 0.5); },
                    "Flam"_ca);
         };
-        btRitme.setTooltip ("La biblioteca de patrons (150 ritmes de 4 compassos): s'escolten amb doble clic, tenen variacions per a estrofa, pre-tornada, tornada i pont, i pots posar-ne només les capes que vulguis (bombo, caixa, hihat, plats, toms)"_ca);
+        btRitme.setTooltip ("La biblioteca de patrons (170 ritmes de 4 compassos): s'escolten amb doble clic, tenen variacions per a estrofa, pont, tornada i C, i pots posar-ne només les capes que vulguis (bombo, caixa, hihat, plats, toms)"_ca);
         btRitme.onClick = [this] { obrePatrons(); };
         cadaFill.setTriat (1);
         estilFill.setTriat (2);

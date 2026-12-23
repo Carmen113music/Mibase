@@ -695,7 +695,7 @@ Encara no: moure notes en el temps, dividir i unir notes, crear un clip nou corr
 ### Patrons de bateria (0.50)
 Al panell de l'esquerra del Drumpad, botó **Patrons de bateria…**: s'obre una finestra a sobre de l'estudi amb **170 ritmes de 4 compassos** (rock, indie, pop i ritmes amb toms; 1.108: i el grup **«Ternaris (12/8, 6/8, 3/4)»**, amb 20 ritmes en tresets: shuffle de blues, shuffle mig temps, balada soul i rock 12/8, doo-wop, gospel, boogie, blues lent, galop de metall, mig temps pesat, bembé, balada, rock, folk i jig en 6/8, i valsos en 3/4). Els ternaris es dibuixen amb 12 o 6 caselles per compàs i diuen el compàs al costat del número; posa'ls en un projecte del mateix compàs (els de 12/8 també van bé en un projecte de 4/4: cada temps es parteix en tres).
 - **Llista** a l'esquerra, amb cercador (pel nom o per la cançó de referència) i filtre per estil. **Un clic** tria el patró; **doble clic** l'escolta.
-- **Variació**, per a cada part de la cançó: **Original** (tres compassos de ritme i el quart amb el tall), **Estrofa** (més suau: hihat tancat, sense crash ni tall), **Pre-tornada** (creix: caixa a totes les negres i redoble que puja), **Tornada** (oberta: el hihat passa al ride amb la campana, crash a l'entrada), **Pont** (mig temps: caixa al tercer temps, bombo i plats més espaiats) i **Sense tall** (el ritme pelat, per repetir-lo).
+- **Variació**, per a cada part de la cançó: **Original** (tres compassos de ritme i el quart amb el tall), **Estrofa** (més suau: hihat tancat, sense crash ni tall), **Pont** (abans de la tornada) (creix: caixa a totes les negres i redoble que puja), **Tornada** (oberta: el hihat passa al ride amb la campana, crash a l'entrada), **C** (mig temps: caixa al tercer temps, bombo i plats més espaiats) i **Sense tall** (el ritme pelat, per repetir-lo).
 - **Capes**: Bombo, Caixa, Hihat, Plats (ride i crash) i Toms. Només es posen (i se senten) les enceses. El que la pista ja tenia de les capes apagades **no es toca**: pots posar el bombo i la caixa d'un patró i després el hihat d'un altre.
 - **Dibuix** dels quatre compassos: com més alt i viu el cop, més fort. El hihat obert es veu buit per dins.
 - **On es posa**: a tot el clip (repetit cada 4 compassos) o 4 / 8 compassos a partir del compàs on hi ha el capçal.
@@ -720,10 +720,10 @@ Tot es fa a la **taula de mescles**. Cada pista té **una sortida** (on va tot e
 ### Patrons de guitarra i de piano: la finestra (0.51)
 A les pestanyes **Patrons de guitarra** i **Patrons de piano**, el botó amb el **nom del patró** (a dalt de les columnes) obre una finestra a sobre de l'estudi, com la de la bateria, per triar el patró.
 - **Dins l'editor (0.53)**, al costat dels pads, hi ha dues columnes que s'arrosseguen a qualsevol compàs (clic = tria, doble clic = escolta):
-  - **Parts de la cançó** del patró triat: Original, Estrofa, Pre-tornada, Tornada, Pont.
+  - **Parts de la cançó** del patró triat: Original, Estrofa, Pont, Tornada, C.
   - **Variacions** de la part triada: *Tal com és*, *Més ple*, *Més buit*, *Apagats* (guitarra) o *Arpegi*, *Doble*, *Ple*, *Espaiat*, *8va*… (piano), i a sota **les teves variacions** d'aquest patró (en lila).
 - **Llista** a l'esquerra amb cercador i botó **Grup** (tots o un de sol). **Un clic** tria el patró; **doble clic** l'escolta.
-- **Variació per a la part de la cançó**: **Original**, **Estrofa** (guitarra: més buida i suau; piano: suau, amb el baix espaiat), **Pre-tornada** (guitarra: corxeres avall que empenyen i pugen; piano: el baix a cada temps), **Tornada** (plena i oberta, amb el 2 i el 4 marcats; piano: acords a tots els temps i baix en octaves) i **Pont** (un cop a cada mig compàs deixant sonar; piano: de balada).
+- **Variació per a la part de la cançó**: **Original**, **Estrofa** (guitarra: més buida i suau; piano: suau, amb el baix espaiat), **Pont** (guitarra: corxeres avall que empenyen i pugen; piano: el baix a cada temps), **Tornada** (plena i oberta, amb el 2 i el 4 marcats; piano: acords a tots els temps i baix en octaves) i **C** (un cop a cada mig compàs deixant sonar; piano: de balada).
 - **Guitarra**: com es toquen els acords (**Oberts**, **Powerchords**, **Octaves greus**, **Octaves agudes**). **Piano**: quines mans es posen (**Mà dreta**, **Mà esquerra**).
 - **Dibuix**: a la guitarra, el **rasgueig pas a pas** (0.52): fletxes avall i amunt (llargues i gruixudes amb accent, curtes i apagades si són fluixes, amb una creu si és un cop apagat), punt = deixa sonar, ratlla = silenci, i a sota «>» accent, «PM» palm mute, «S» slap; als arpegis, la lletra del dit. Al piano, un petit piano roll del que sonarà en quatre compassos.
 - **Acords de prova** per escoltar: els del clip a partir del capçal o, si no n'hi ha, I–V–vi–IV de la tonalitat (en Do: C, G, Am, F).
@@ -757,6 +757,16 @@ A les pestanyes **Patrons de guitarra** i **Patrons de piano**, el botó amb el 
 - La **primera vegada que obres un projecte un dia**, Mibase en guarda una còpia tal com estava, abans que hi toquis res: `Còpies\Per dia\Nom 23-12-2026.mibase` (Windows no deixa posar barres als noms de fitxer). Se'n guarden les **30 últimes** de cada projecte. Les còpies de sempre (les 10 últimes, una cada 10 minuts com a molt) continuen igual.
 - **Fitxer → Torna a un dia anterior**: tria el dia i el projecte torna a estar com quan el vas obrir aquell dia. **El que tenies no es perd**: es guarda abans, amb l'hora, i surt al mateix menú.
 - Els àudios no es dupliquen: si n'has tret algun des del Pool, una còpia antiga que el feia servir dirà que falta (és a la paperera).
+
+### Biblioteca de patrons: preferits, arrossegar i per parts (1.133)
+
+A l'editor, amb **Patrons de guitarra**, **de piano** o **de baix**, clica el nom del patró (a dalt de la columna de la dreta). La finestra **es queda oberta** fins que la tanques amb la X o amb Esc; la pots moure i segueix l'editor si obres un altre clip o canvies d'instrument.
+
+- **Trobar-lo**: cada fila ensenya el **ritme en petit** (guitarra: penja de dalt = avall, puja de baix = amunt, gris = apagat). L'**estrella** el fa preferit. Botons **Tots · Preferits · Recents · Meus · Apresos**. «**Només 4/4**» amaga els que no van amb el compàs de la cançó; apaga'l per veure'ls tots.
+- **Escoltar**: un clic el mira i doble clic l'escolta, com sempre. Amb «**Escolta en triar**» encès, ja sona amb un clic.
+- **Posar-lo en un compàs**: **arrossega'l** de la llista al compàs que vulguis de l'editor. Hi va amb la variació triada.
+- **Posa'l per parts…**: surten les parts de la regla i quina variació anirà a cadascuna. Canvia la que vulguis o destria-la, i **Posa'l**. Els patrons amb cadenat no es toquen, el clip s'allarga si cal (sense trepitjar el següent) i un sol **Ctrl+Z** ho desfà tot.
+- **Noms de les parts**: **Estrofa · Pont · Tornada · C**. El Pont és la part d'abans de la tornada (abans «Pre-tornada») i la C és la part diferent (abans «Pont»). El so i els projectes antics no canvien. En crear o canviar una part a la regla hi ha els noms fets: Intro, Estrofa, Pont, Tornada, C, Solo, Interludi, Final, D, E i F.
 
 ### Progrés a tot arreu (1.132)
 - **Exporta**, **Print**, **Consolida el comp**, **Acords d'un àudio** i carregar una **cançó de referència** obren la finestra que diu què s'està fent, amb el percentatge i **Atura** (o Esc). Si atures, no queda res a mitges; si exportaves diversos fitxers, els que ja estaven fets es queden.
@@ -871,6 +881,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.133.0** — **Biblioteca de patrons nova (guitarra, piano i baix)**: finestra que es queda oberta, el ritme en petit a cada fila, preferits, recents, meus i apresos, només els del compàs de la cançó, «Escolta en triar», **arrossegar un patró a un compàs** i **«Posa'l per parts»**. Les parts es diuen Estrofa, Pont, Tornada i C a tot arreu (també a la bateria i a la regla). Els patrons apresos de les cançons posaven el Pont a la C: arreglat. Posar un patró al mig d'un de llarg ja no deixa la resta sense patró. **E/S al costat de Rec** a totes les pistes. Els textos dels botons ja no es tallen pels dos costats.
 - **1.132.0** — **Progrés a tot arreu.** Exporta, Print, Consolida el comp, Acords d'un àudio i carregar una cançó de referència diuen què fan a cada moment, amb percentatge i «Atura», i es fan en segon pla (Mibase ja no sembla penjat). L'espera dels instruments VST3 també. Mentre es grava, no comencen. Els textos d'ajuda en passar el ratolí també surten al Song Creator, a la Font d'inspiració, al Drumkit Extractor, a la taula de mescles i al Mix Assistant.
 - **1.131.0** — **Una còpia de cada dia.** La primera vegada que obres un projecte un dia, se'n guarda una còpia tal com estava. **Fitxer → Torna a un dia anterior** hi torna, i el que tenies es guarda abans amb l'hora. Se'n guarden 30.
 - **1.130.0** — **Mix Assistant i Mastering Studio: es veu què fan mentre analitzen.** Una finestra diu cada pas de debò («Escoltant «Veu»», amb els seus efectes; «Analitzant l'equalització»; «Buscant ressonàncies»; «Comparant les pistes entre elles»…), amb el percentatge i un botó per aturar-ho. L'anàlisi es fa en segon pla: Mibase ja no es queda amb el punter d'espera com si estigués penjat. Arreglat: un «·» mal escrit a l'informe del màster i al mode guiat.

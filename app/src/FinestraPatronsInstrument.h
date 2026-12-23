@@ -3,6 +3,8 @@
 // A l'esquerra la llista (clic = tria, doble clic = escolta); a la dreta, la variació per a la part de la cançó,
 // com es toquen els acords (guitarra) o quines mans (piano), un dibuix del que sonarà amb els acords de prova,
 // Escolta / Bucle / Para i «Posa'l a la pista».
+// 1.133: és una finestra que es queda oberta (la crea FinestraPatronsFlotant, al final), cada fila ensenya el ritme en petit,
+// hi ha preferits i recents, un patró es pot arrossegar a un compàs de l'editor i «Posa'l per parts».
 #include "Controls.h"
 #include "Dibuix.h"
 #include "Tema.h"
@@ -11,8 +13,14 @@
 #include <mibase/Guitarra.h>
 #include <mibase/PartCanco.h>
 #include "PatronsAmagats.h"
+#include "PatronsPreferits.h"
+#include "LlistaPerParts.h"
+#include "FinestraFlotant.h"
+#include "EscGlobal.h"
+#include <mibase/Baix.h>
+#include <mibase/Piano.h>
 
-class FinestraPatronsInstrument : public juce::Component, private juce::ListBoxModel, private juce::Timer
+class FinestraPatronsInstrument : public juce::Component, public juce::DragAndDropContainer, private juce::ListBoxModel, private juce::Timer
 {
 public:
     /** El que sonarà en escoltar: les notes (ticks des de 0), els acords de prova i quants ticks dura. */
@@ -27,15 +35,21 @@ public:
     std::function<juce::String (const std::string& id, unsigned mans, int on)> onPosa;
     std::function<int()> forma;               // guitarra: la forma dels acords (mibase::guitarra::Forma)
     std::function<void (int)> onForma;
-    double msPerTick = 0.52;
+    std::function<double()> msPerTick;
+    std::function<std::string()> compasCanco;   // «4/4»
+    /** 1.133: les parts de la cançó que toquen el clip, i posar-hi el patró (id sense variació). Torna el text per mostrar. */
+    std::function<std::vector<mibase::guitarra::TrosPart>()> parts;
+    std::function<juce::String (const std::string& id, unsigned mans, const std::vector<mibase::guitarra::TrosPart>&)> onPosaParts;
 
-    static constexpr int ampleLlista = 330, ampleDreta = 470, altDibuix = 150;
+    static constexpr int ampleLlista = 380, ampleDreta = 490, altDibuix = 160;
+    /** El que s'arrossega cap a l'editor: «mibase-patro:<tipus>:<mans>:<id amb la variació>». */
+    static constexpr const char* prefixArrossega = "mibase-patro:";
 
     /** tipus: 0 guitarra, 1 piano, 2 baix (1.121). */
     FinestraPatronsInstrument (int tipus, const std::string& triat) : piano (tipus == 1), baix (tipus == 2)
     {
         for (auto* c : std::initializer_list<juce::Component*> { &cerca, &btGrup, &llista, &selVariacio, &selForma, &btDreta, &btEsquerra,
-                                                                 &selOn, &btEscolta, &btBucle, &btAtura, &btPosa })
+                                                                 &selOn, &btEscolta, &btBucle, &btAtura, &btPosa, &selQuins, &btCompas, &btTriar, &btParts })
             addAndMakeVisible (c);
         auto& m = memoria();
         // el patró que l'editor ja tenia triat (sense la variació)
@@ -94,17 +108,92 @@ public:
         btPosa.onClick = [this]
         {
             if (! onPosa) return;
+            preferits::usat (memoria().id);
             avis = onPosa (idVariacio(), mans(), selOn.getTriat());
             repaint();
         };
-        setSize (10 + ampleLlista + 12 + ampleDreta + 10, 540);
+        // 1.133: quins es veuen, el compàs, escoltar en triar i per parts
+        selQuins.setLlum (vintage::ledGroc);
+        selQuins.setTriat (m.quins);
+        selQuins.setTooltip ("Preferits: els que tenen l'estrella encesa. Recents: els últims que has fet servir. Meus: els que has fet tu. Apresos: els que Mibase ha après de les teves cançons"_ca);
+        selQuins.onCanvi = [this] (int q) { memoria().quins = q; if (q != 0) memoria().grup.clear(); filtra(); };
+        btCompas.setLlum (vintage::ledGroc);
+        btCompas.setTooltip ("Encès: només els patrons que van bé amb el compàs de la cançó. Apagat: tots"_ca);
+        btCompas.onClick = [this] { auto& d = preferits::dades(); d.totsCompassos = ! d.totsCompassos; preferits::desa(); filtra(); };
+        btTriar.setLlum (vintage::ledVerd);
+        btTriar.setTooltip ("Encès: amb un sol clic a la llista ja sona. Apagat: un clic només el mira i el doble clic l'escolta"_ca);
+        btTriar.setToggleState (preferits::dades().escoltaEnTriar, juce::dontSendNotification);
+        btTriar.onClick = [this]
+        {
+            auto& d = preferits::dades();
+            d.escoltaEnTriar = ! d.escoltaEnTriar;
+            preferits::desa();
+            btTriar.setToggleState (d.escoltaEnTriar, juce::dontSendNotification);
+        };
+        btParts.setTooltip ("Posa aquest patró a tota la cançó, amb la variació de cada part de la regla (estrofa, pont, tornada…). Abans et deixa triar"_ca);
+        btParts.onClick = [this] { obreParts(); };
+        addChildComponent (perParts);
+        perParts.onTanca = [this] { perParts.setVisible (false); };
+        perParts.onPosa = [this] (const std::vector<mibase::guitarra::TrosPart>& v)
+        {
+            perParts.setVisible (false);
+            if (! onPosaParts) return;
+            preferits::usat (memoria().id);
+            avis = onPosaParts (memoria().id, mans(), v);
+            repaint();
+        };
+        setWantsKeyboardFocus (true);   // que l'Espai no vagi a parar a la cerca
+        setMouseClickGrabsKeyboardFocus (true);
+        for (auto* b : std::initializer_list<juce::Button*> { &btEscolta, &btBucle, &btAtura, &btPosa, &btParts }) b->onStateChange = [this, b] { if (b->isDown() && ! hasKeyboardFocus (false)) grabKeyboardFocus(); };
+        setSize (10 + ampleLlista + 12 + ampleDreta + 10, 580);
         filtra();
     }
 
     ~FinestraPatronsInstrument() override { stopTimer(); if (onAtura) onAtura(); }
 
     /** Cal cridar-la un cop posats els ganxos (dibuix i forma). */
-    void comenca() { canviat(); }
+    void comenca() { filtra(); canviat(); }
+    int tipus() const { return baix ? 2 : piano ? 1 : 0; }
+    /** 1.133: ha canviat el clip, els acords o el patró triat a l'editor: es torna a mirar tot sense tocar el que hi ha triat. */
+    void refresca()
+    {
+        const auto a = avis;
+        perParts.setVisible (false);   // les parts són les del clip d'abans
+        filtra();
+        canviat();
+        avis = a;
+    }
+    /** El patró triat a l'editor passa a ser el d'aquí. */
+    void mostra (const std::string& triat)
+    {
+        if (mibase::guitarra::patro (triat) == nullptr) return;
+        auto& m = memoria();
+        m.id = mibase::guitarra::arrelDe (triat);
+        if (m.id == triat.substr (0, triat.find ('~'))) m.part = (int) mibase::guitarra::partDe (triat);
+        selVariacio.setTriat (m.part);
+        filtra();
+        canviat();
+    }
+    std::function<void (bool refer)> onDesfes;
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        if (k == juce::KeyPress::escapeKey)   // Esc: només aquesta finestra (o la llista de parts)
+        {
+            if (perParts.isVisible()) perParts.setVisible (false);
+            else if (auto* f = findParentComponentOfClass<juce::DocumentWindow>()) f->closeButtonPressed();
+            return true;
+        }
+        const auto m = k.getModifiers();
+        const auto codi = juce::CharacterFunctions::toUpperCase ((juce::juce_wchar) k.getKeyCode());
+        if (m.isCommandDown() && ! m.isAltDown() && (codi == 'Z' || codi == 'Y'))
+        {
+            avis = juce::String();
+            repaint();
+            if (onDesfes) onDesfes (codi == 'Y' || m.isShiftDown());
+            return true;
+        }
+        return cridaTeclaGlobal (k);   // l'Espai i companyia, com a l'estudi
+    }
 
     void resized() override
     {
@@ -113,8 +202,16 @@ public:
         tot.removeFromLeft (12);
         esq.removeFromTop (22);
         cerca.setBounds (esq.removeFromTop (28)); esq.removeFromTop (6);
-        btGrup.setBounds (esq.removeFromTop (28)); esq.removeFromTop (6);
+        selQuins.setBounds (esq.removeFromTop (28)); esq.removeFromTop (6);
+        {
+            auto f = esq.removeFromTop (28);
+            btCompas.setBounds (f.removeFromRight (104)); f.removeFromRight (6);
+            btGrup.setBounds (f);
+        }
+        esq.removeFromTop (6);
+        btTriar.setBounds (esq.removeFromBottom (28).removeFromLeft (150)); esq.removeFromBottom (6);
         llista.setBounds (esq);
+        perParts.setBounds (tot);
 
         auto d = tot;
         d.removeFromTop (22 + 40 + 4);          // nom, grup i dibuix (pintats)
@@ -131,10 +228,11 @@ public:
         d.removeFromTop (10);
         zonaDibuix = d.removeFromTop (altDibuix);
         auto baix = d.removeFromBottom (30);
-        btEscolta.setBounds (baix.removeFromLeft (74)); baix.removeFromLeft (5);
-        btBucle.setBounds (baix.removeFromLeft (64)); baix.removeFromLeft (5);
-        btAtura.setBounds (baix.removeFromLeft (58));
-        btPosa.setBounds (baix.removeFromRight (150));
+        btEscolta.setBounds (baix.removeFromLeft (72)); baix.removeFromLeft (4);
+        btBucle.setBounds (baix.removeFromLeft (64)); baix.removeFromLeft (4);
+        btAtura.setBounds (baix.removeFromLeft (54));
+        btPosa.setBounds (baix.removeFromRight (142)); baix.removeFromRight (6);
+        btParts.setBounds (baix.removeFromRight (132));
         d.removeFromBottom (8);
         selOn.setBounds (d.removeFromBottom (28));
         d.removeFromBottom (18);                // títol «On es posa»
@@ -182,9 +280,49 @@ public:
         }
     }
 
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        auto z = llista.getBounds();
+        if (visibles.empty())
+        {
+            const char* t = "No n'hi ha cap amb aquest nom";
+            if (cerca.getText().trim().isEmpty())
+                switch (memoria().quins)
+                {
+                    case 1: t = "Encara no tens preferits.\nClica l'estrella d'un patró i el trobaràs aquí."; break;
+                    case 2: t = "Encara no n'has fet servir cap."; break;
+                    case 3: t = piano ? "Encara no tens patrons teus de piano." : "Encara no tens patrons teus.\nFes-los amb el botó «Edita» de l'editor."; break;
+                    case 4: t = "Aquí surten els que Mibase aprèn de les teves cançons (al Song Creator)."; break;
+                    default: t = "Cap patró amb aquest compàs."; break;
+                }
+            g.setColour (tema::suau);
+            g.setFont (dibuix::lletra (12.5f));
+            g.drawFittedText (juce::String::fromUTF8 (t), z.reduced (20), juce::Justification::centred, 4, 1.0f);
+        }
+        g.setColour (tema::suau);
+        g.setFont (dibuix::lletra (11.0f));
+        g.drawFittedText ("Arrossega un patró a un compàs de l'editor per posar-l'hi"_ca, z.getX() + 158, btTriar.getY(), z.getWidth() - 158, btTriar.getHeight(), juce::Justification::centredRight, 2, 0.85f);
+    }
+
 private:
+    void obreParts()
+    {
+        const auto v = parts ? parts() : std::vector<mibase::guitarra::TrosPart>();
+        if (v.empty())
+        {
+            avis = "Aquest clip no té cap part de la cançó a sobre. Marca-les a la regla: selecciona uns compassos i, amb el botó dret, crea la part (Intro, Estrofa, Pont, Tornada…)"_ca;
+            repaint();
+            return;
+        }
+        const auto* p = mibase::guitarra::patro (memoria().id);
+        if (p == nullptr) return;
+        perParts.obre (juce::String::fromUTF8 (p->nom.c_str()), v);
+        perParts.setVisible (true);
+        perParts.toFront (false);
+    }
+
     /** El que es recorda mentre el programa és obert (una per a la guitarra i una per al piano). */
-    struct Memoria { std::string id, grup; int part = 0, on = 0; unsigned mans = 3u; };
+    struct Memoria { std::string id, grup; int part = 0, on = 0, quins = 0; unsigned mans = 3u; };
     Memoria& memoria() const { static Memoria g, p, b; return baix ? b : piano ? p : g; }
     static juce::String ajudaBaix (mibase::PartCanco v)   // 1.121
     {
@@ -246,22 +384,52 @@ private:
     void filtra()
     {
         const auto& m = memoria();
+        const auto cc = compasCanco ? compasCanco() : std::string();
+        const bool nomes = ! preferits::dades().totsCompassos && ! cc.empty();
+        btCompas.setButtonText (cc.empty() ? "Compàs"_ca : "Només "_ca + juce::String (cc));
+        btCompas.setToggleState (nomes, juce::dontSendNotification);
+        compasAra = cc;
+        const auto tots = totsElsPatrons();
+        // si no n'hi ha cap del compàs de la cançó (5/4…), es veuen tots
+        const bool nHiHa = std::any_of (tots.begin(), tots.end(), [&] (auto* p) { return p->compas == cc; });
         btGrup.setButtonText (m.grup.empty() ? "Grup: tots"_ca : "Grup: "_ca + nomGrup (m.grup));
         const auto text = cerca.getText().trim();
         visibles.clear();
-        for (auto* p : totsElsPatrons())
+        for (auto* p : tots)
         {
+            if (text.isEmpty() && ! hiVa (*p)) continue;
+            if (text.isEmpty() && m.quins == 0 && nomes && nHiHa && ! p->compas.empty() && p->compas != cc) continue;
             if (! m.grup.empty() && text.isEmpty() && p->grup != m.grup) continue;   // 1.128: cercant, a totes les carpetes
-            if (amagats::es (p->id) && p->id != m.id) continue;   // 1.127: els amagats no surten (el triat sí)
+            if (amagats::es (p->id) && p->id != m.id && ! preferits::es (p->id)) continue;   // 1.127: els amagats no surten (el triat sí)
             if (text.isNotEmpty() && ! (juce::String::fromUTF8 (p->nom.c_str()) + " " + juce::String::fromUTF8 (p->grup.c_str())).containsIgnoreCase (text)) continue;   // 1.128: també la carpeta
             visibles.push_back (p);
         }
+        if (m.quins == 2 && text.isEmpty())   // els recents, per ordre
+        {
+            const auto& r = preferits::dades().recents;
+            auto lloc = [&r] (const mibase::guitarra::Patro* p) { return std::find (r.begin(), r.end(), p->id) - r.begin(); };
+            std::stable_sort (visibles.begin(), visibles.end(), [&] (auto* a, auto* b) { return lloc (a) < lloc (b); });
+        }
+        btGrup.setEnabled (m.quins == 0 && text.isEmpty());
         llista.updateContent();
         const auto it = std::find_if (visibles.begin(), visibles.end(), [&] (auto* p) { return p->id == m.id; });
         if (it != visibles.end()) { llista.selectRow ((int) (it - visibles.begin()), true); llista.scrollToEnsureRowIsOnscreen ((int) (it - visibles.begin())); }
         else llista.deselectAllRows();
         llista.repaint();
         repaint();
+    }
+
+    static bool esMeu (const std::string& id) { return id.rfind ("propi:", 0) == 0 || id.rfind ("baix:propi:", 0) == 0; }
+    bool hiVa (const mibase::guitarra::Patro& p) const
+    {
+        switch (memoria().quins)
+        {
+            case 1: return preferits::es (p.id);
+            case 2: { const auto& r = preferits::dades().recents; return std::find (r.begin(), r.end(), p.id) != r.end(); }
+            case 3: return esMeu (p.id);
+            case 4: return p.grup.rfind ("Après per Mibase", 0) == 0;
+            default: return true;
+        }
     }
 
     /** Ha canviat el patró, la variació, la forma o les mans: es refà el dibuix. */
@@ -425,20 +593,114 @@ private:
         if (triada) { g.setColour (tema::triat); g.fillRect (0, 0, w, h); g.setColour (tema::accent); g.fillRect (0, 0, 3, h); }
         g.setColour (triada ? tema::text : tema::textMig);
         g.setFont (dibuix::lletra (13.0f));
-        g.drawText (juce::String::fromUTF8 (p->nom.c_str()), 10, 0, w - 16, h, juce::Justification::centredLeft, true);
+        const bool altre = ! p->compas.empty() && ! compasAra.empty() && p->compas != compasAra;
+        const int xr = w - ampleRitme - 8;
+        g.drawText (juce::String::fromUTF8 (p->nom.c_str()), ampleEstrella, 0, xr - ampleEstrella - (altre ? 38 : 8), h, juce::Justification::centredLeft, true);
+        if (altre)
+        {
+            g.setColour (tema::suau);
+            g.setFont (dibuix::lletra (10.5f));
+            g.drawText (juce::String (p->compas), xr - 34, 0, 30, h, juce::Justification::centred);
+        }
+        // l'estrella
+        juce::Path e;
+        e.addStar ({ (float) ampleEstrella * 0.5f + 1.0f, (float) h * 0.5f }, 5, 2.8f, 6.4f);
+        const bool pref = preferits::es (p->id);
+        g.setColour (pref ? vintage::ledGroc : tema::suau.withAlpha (0.55f));
+        if (pref) g.fillPath (e); else g.strokePath (e, juce::PathStrokeType (1.0f));
+        pintaRitme (g, *p, juce::Rectangle<float> ((float) xr, 3.0f, (float) ampleRitme, (float) h - 6.0f), triada);
+    }
+
+    /** 1.133: el ritme del primer compàs, en petit. Guitarra: avall penja de dalt i amunt puja de baix; gris, apagat. */
+    void pintaRitme (juce::Graphics& g, const mibase::guitarra::Patro& p, juce::Rectangle<float> r, bool triada) const
+    {
+        namespace gt = mibase::guitarra;
+        const long long compas = std::max (960LL, mibase::piano::ticksCompas (p.compas.empty() ? std::string ("4/4") : p.compas));
+        const int temps = (int) (compas / 960);
+        for (int k = 0; k < temps; ++k)
+        {
+            g.setColour (juce::Colours::white.withAlpha (k == 0 ? 0.16f : 0.08f));
+            g.fillRect (r.getX() + r.getWidth() * (float) k / (float) temps, r.getY(), 1.0f, r.getHeight());
+        }
+        const auto col = baix ? tema::accent : piano ? tema::midi : tema::guitarra;
+        auto cop = [&] (long long t, long long pas, float forca, int sentit, bool apagat)   // sentit: 1 avall, -1 amunt, 0 des de baix
+        {
+            if (t >= compas) return;
+            const float x = r.getX() + r.getWidth() * (float) t / (float) compas + 1.5f;
+            const float w = juce::jlimit (2.0f, 4.0f, r.getWidth() * (float) pas / (float) compas - 2.0f), h = r.getHeight() * forca;
+            g.setColour ((apagat ? tema::textMig : col).withAlpha (triada ? 1.0f : 0.8f));
+            g.fillRect (x, sentit > 0 ? r.getY() : r.getBottom() - h, w, h);
+        };
+        if (baix)
+        {
+            const auto* q = mibase::baix::patro (p.id);
+            if (q == nullptr) return;
+            using G = mibase::baix::Grau;
+            for (size_t i = 0; i < q->passos.size(); ++i)
+            {
+                const auto& x = q->passos[i];
+                if (x.grau == G::Res || x.grau == G::Silenci) continue;
+                cop ((long long) i * q->pasTicks, q->pasTicks, x.accent ? 1.0f : x.fluix ? 0.4f : 0.7f, 0, x.grau == G::Morta);
+            }
+            return;
+        }
+        if (piano)
+        {
+            const auto* q = mibase::piano::patro (p.id);
+            if (q == nullptr) return;
+            auto ma = [&] (const std::string& text, long long pas, float forca, int sentit)
+            {
+                long long t = 0;
+                for (auto& s : juce::StringArray::fromTokens (juce::String::fromUTF8 (text.c_str()), true))
+                {
+                    if (s != "." && s != "_" && s != "-") cop (t, pas, forca, sentit, false);
+                    t += pas;
+                }
+            };
+            ma (q->dreta, q->pasDreta, 0.52f, 1);       // a dalt la mà dreta, a baix l'esquerra
+            ma (q->esquerra, q->pasEsquerra, 0.36f, 0);
+            return;
+        }
+        if (p.pasTicks <= 0 || p.passos.empty()) { cop (0, 960, 1.0f, 1, false); return; }
+        for (size_t i = 0; i < p.passos.size(); ++i)
+        {
+            const auto& x = p.passos[i];
+            const float f = x.accent ? 1.0f : x.suau ? 0.4f : 0.68f;
+            const long long t = (long long) i * p.pasTicks;
+            if (x.dit != gt::Dit::Cap) cop (t, p.pasTicks, f, 0, false);
+            else if (x.cop == gt::Cop::Avall || x.cop == gt::Cop::MutAvall) cop (t, p.pasTicks, f, 1, x.cop == gt::Cop::MutAvall);
+            else if (x.cop == gt::Cop::Amunt || x.cop == gt::Cop::MutAmunt) cop (t, p.pasTicks, f, -1, x.cop == gt::Cop::MutAmunt);
+        }
+    }
+    juce::var getDragSourceDescription (const juce::SparseSet<int>& files) override
+    {
+        if (files.isEmpty() || files[0] < 0 || files[0] >= (int) visibles.size()) return {};
+        const auto& id = visibles[(size_t) files[0]]->id;
+        const std::string suf = mibase::sufixPart (part());
+        return juce::String (prefixArrossega) + juce::String (tipus()) + ":" + juce::String (mans()) + ":" + juce::String::fromUTF8 ((suf.empty() ? id : id + "~" + suf).c_str());
     }
     void selectedRowsChanged (int fila) override
     {
         if (fila < 0 || fila >= (int) visibles.size() || visibles[(size_t) fila]->id == memoria().id) return;
         tria (fila, false);   // 1.125: un clic només el mira aquí (l'editor no canvia)
+        if (preferits::dades().escoltaEnTriar) sona();   // 1.133
     }
     // 1.127: botó dret: amagar-lo de la llista (o esborrar-lo, si és teu)
     void listBoxItemClicked (int fila, const juce::MouseEvent& e) override
     {
-        if (! e.mods.isPopupMenu() || fila < 0 || fila >= (int) visibles.size()) return;
+        if (fila < 0 || fila >= (int) visibles.size()) return;
+        if (! e.mods.isPopupMenu())
+        {
+            if (e.x < ampleEstrella)   // 1.133: l'estrella
+            {
+                preferits::commuta (visibles[(size_t) fila]->id);
+                if (memoria().quins == 1) filtra(); else llista.repaintRow (fila);
+            }
+            return;
+        }
         const auto id = visibles[(size_t) fila]->id;
         const auto nom = juce::String::fromUTF8 (visibles[(size_t) fila]->nom.c_str());
-        const bool meu = id.rfind ("propi:", 0) == 0 || id.rfind ("baix:propi:", 0) == 0;
+        const bool meu = esMeu (id);
         juce::PopupMenu m;
         m.addSectionHeader (nom);
         m.addItem (1, "Amaga'l de la llista"_ca);
@@ -477,9 +739,10 @@ private:
             jo->canviat();
         });
     }
-    void listBoxItemDoubleClicked (int fila, const juce::MouseEvent&) override
+    void listBoxItemDoubleClicked (int fila, const juce::MouseEvent& e) override
     {
-        if (fila < 0 || fila >= (int) visibles.size()) return;
+        if (fila < 0 || fila >= (int) visibles.size() || e.x < ampleEstrella) return;
+        preferits::usat (visibles[(size_t) fila]->id);
         tria (fila, true);    // 1.125: doble clic: passa a ser el patró triat de l'editor (i se sent)
         sona();
     }
@@ -491,6 +754,7 @@ private:
     void tria (int fila, bool aplica)
     {
         memoria().id = visibles[(size_t) fila]->id;
+        perParts.setVisible (false);
         if (aplica && onTria) onTria (memoria().id);   // pot canviar la forma (els de rock porten powerchords)
         canviat();
     }
@@ -499,9 +763,10 @@ private:
     void sona()
     {
         if (! onEscolta) return;
+        if (prova) dibuixProva = prova (idVariacio(), mans());   // 1.133: la finestra es queda oberta: els acords poden haver canviat
         if (dibuixProva.notes.empty()) { avis = "Aquest patró no fa cap nota amb aquests acords"_ca; repaint(); return; }
         onEscolta (dibuixProva.notes);
-        if (bucle) startTimer (juce::jmax (200, juce::roundToInt ((double) dibuixProva.durada * msPerTick)));
+        if (bucle) startTimer (juce::jmax (200, juce::roundToInt ((double) dibuixProva.durada * (msPerTick ? msPerTick() : 0.52))));
     }
     void posaBucle (bool b)
     {
@@ -515,7 +780,7 @@ private:
     juce::TextEditor cerca;
     Boto btGrup { "Grup: tots", std::nullopt, Boto::Estil::Secundari };
     juce::ListBox llista;
-    Segmentat selVariacio { { "Original", "Estrofa", "Pre-torn.", "Tornada", "Pont" } };
+    Segmentat selVariacio { { "Original", "Estrofa", "Pont", "Tornada", "C" } };
     Segmentat selForma { { "Oberts", "Powerchords", "Oct. greus", "Oct. agudes" } };
     Boto btDreta { juce::String::fromUTF8 ("Mà dreta"), std::nullopt, Boto::Estil::Tecla };
     Boto btEsquerra { juce::String::fromUTF8 ("Mà esquerra"), std::nullopt, Boto::Estil::Tecla };
@@ -524,9 +789,56 @@ private:
     Boto btBucle { "Bucle", std::nullopt, Boto::Estil::Tecla };
     Boto btAtura { "Para", std::nullopt, Boto::Estil::Secundari };
     Boto btPosa { "Posa'l a la pista", std::nullopt, Boto::Estil::Primari };
+    // 1.133
+    static constexpr int ampleEstrella = 26, ampleRitme = 116;
+    Segmentat selQuins { { "Tots", "Preferits", "Recents", "Meus", "Apresos" } };
+    Boto btCompas { juce::String::fromUTF8 ("Compàs"), std::nullopt, Boto::Estil::Tecla };
+    Boto btTriar { "Escolta en triar", std::nullopt, Boto::Estil::Tecla };
+    Boto btParts { juce::String::fromUTF8 ("Posa'l per parts…"), std::nullopt, Boto::Estil::Secundari };
+    LlistaPerParts perParts;
+    std::string compasAra;
     std::vector<const mibase::guitarra::Patro*> visibles;
     Prova dibuixProva;
     juce::Rectangle<int> zonaDibuix, zonaAvis;
     juce::String avis;
     bool bucle = false;
+};
+
+/** 1.133: la finestra de la biblioteca de patrons. Es queda oberta i a sobre de Mibase fins que es tanca amb la X. */
+class FinestraPatronsFlotant : public juce::DocumentWindow
+{
+public:
+    FinestraPatronsFlotant (std::unique_ptr<FinestraPatronsInstrument> p, std::function<void()> enTancar)
+        : juce::DocumentWindow ("Biblioteca de patrons", juce::Colour (0xff121316), juce::DocumentWindow::closeButton), panell (p.get()), tancar (std::move (enTancar))
+    {
+        setUsingNativeTitleBar (true);
+        setContentOwned (p.release(), true);
+        setResizable (false, false);
+        const auto& d = preferits::dades();
+        const auto lloc = juce::Rectangle<int> (d.x, d.y, getWidth(), getHeight());
+        // on era l'última vegada, si encara es veu (podria ser d'una pantalla que ja no hi és)
+        bool esVeu = false;
+        for (auto& m : juce::Desktop::getInstance().getDisplays().displays)
+            if (m.userArea.contains (lloc.getPosition()) && m.userArea.getIntersection (lloc).getWidth() > 200) esVeu = true;
+        centreWithSize (getWidth(), getHeight());
+        if (d.x >= 0 && esVeu) setTopLeftPosition (d.x, d.y);
+        else if (auto* f = finestraMibase().getComponent())   // el primer cop, a dalt: que es vegi la línia de patrons de l'editor
+            setTopLeftPosition (f->getScreenBounds().getCentreX() - getWidth() / 2, f->getScreenY() + 40);
+        setVisible (true);
+        panell->grabKeyboardFocus();
+        quedaSobreMibase (*this);
+        posat = true;
+    }
+    ~FinestraPatronsFlotant() override
+    {
+        auto& d = preferits::dades();
+        if (posat && (d.x != getX() || d.y != getY())) { d.x = getX(); d.y = getY(); preferits::desa(); }
+    }
+    void closeButtonPressed() override { juce::MessageManager::callAsync ([t = tancar] { if (t) t(); }); }
+    bool keyPressed (const juce::KeyPress& k) override { return panell->keyPressed (k); }
+    FinestraPatronsInstrument* const panell;
+private:
+    std::function<void()> tancar;
+    bool posat = false;
+    juce::TooltipWindow tips { this, 600 };
 };

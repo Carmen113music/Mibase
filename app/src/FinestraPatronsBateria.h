@@ -319,7 +319,7 @@ private:
     juce::TextEditor cerca;
     Segmentat selGrup { { "Tots", "Rock", "Indie", "Pop", "Toms" } };
     juce::ListBox llista;
-    Segmentat selVariacio { { "Original", "Estrofa", "Pre-torn.", "Tornada", "Pont", "Sense tall" } };
+    Segmentat selVariacio { { "Original", "Estrofa", "Pont", "Tornada", "C", "Sense tall" } };
     juce::OwnedArray<Boto> capes;
     Boto btTot { "Tot", std::nullopt, Boto::Estil::Secundari };
     Segmentat selOn { { "Tot el clip", juce::String::fromUTF8 ("4 compassos al capçal"), juce::String::fromUTF8 ("8 al capçal") } };
