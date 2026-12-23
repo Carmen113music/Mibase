@@ -394,7 +394,7 @@ namespace mibase::mix
     }
 
     // ---------------- Anàlisi ----------------
-    AnalisiPista analitzaPista (const float* L, const float* R, std::size_t n, double fs, double inici)
+    AnalisiPista analitzaPista (const float* L, const float* R, std::size_t n, double fs, double inici, const diagnosi::Avisa& avisa)
     {
         AnalisiPista a;
         a.inici = inici;
@@ -404,7 +404,11 @@ namespace mibase::mix
         if (L == nullptr || R == nullptr || n < (std::size_t) N || fs < 8000.0) return a;
         a.segons = (double) n / fs;
         a.salt = (double) hop / fs;
-        a.global = diagnosi::analitza (L, R, n, fs);
+        // 1.130: cada pas es diu (i, si no es vol continuar, es talla sense resultat)
+        bool segueix = true;
+        a.global = avisa ? diagnosi::analitza (L, R, n, fs, [&] (const char* p, double f) { return segueix = avisa (p, 0.4 * f); })
+                         : diagnosi::analitza (L, R, n, fs);
+        if (! segueix || (avisa && ! avisa ("Mesurant la dinàmica", 0.4))) return {};
         a.truePeakDb = a.global.loud.truePeakMax;
 
         // 1) nivell i correlació de cada finestra (al domini del temps)
@@ -513,6 +517,7 @@ namespace mibase::mix
         for (size_t f = 0; f < F; ++f)
         {
             const size_t o = f * (size_t) hop;
+            if (avisa && f % 64 == 0 && ! avisa ("Mirant els greus, els aguts i les esses", 0.45 + 0.3 * (double) f / (double) F)) return {};
             for (int i = 0; i < N; ++i)
             {
                 const float l = L[o + (size_t) i], r = R[o + (size_t) i];
@@ -645,6 +650,7 @@ namespace mibase::mix
             std::vector<float> e ((size_t) N / 2);
             for (size_t f = 0; f < F; ++f)
             {
+                if (avisa && f % 64 == 0 && ! avisa ("Buscant ressonàncies", 0.75 + 0.22 * (double) f / (double) F)) return {};
                 if (! a.actiu[f]) continue;
                 const size_t o = f * (size_t) hop;
                 for (int i = 0; i < N; ++i)
@@ -670,6 +676,7 @@ namespace mibase::mix
             a.ressonancies = cand;
         }
 
+        if (avisa && ! avisa ("Buscant saturació", 0.97)) return {};
         // 4) gravació saturada: trossos de 4 o més mostres iguals arran del pic
         if (pic > 0.05)
         {

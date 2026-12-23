@@ -336,13 +336,12 @@ namespace
             if (rk->referencia() == nullptr) return;
             btCompara.setButtonText ("Analitzant…"_ca);
             btCompara.setEnabled (false);
-            juce::Timer::callAfterDelay (60, [sp = juce::Component::SafePointer<PanellReferencies> (this)]
+            analitzaAra (false, contextDe (*rk), [sp = juce::Component::SafePointer<PanellReferencies> (this)] (std::shared_ptr<dg::Informe> inf, bool aturada)
             {
-                if (sp == nullptr) return;
-                auto inf = analitzaAra (false, contextDe (*sp->rk));
                 if (sp == nullptr) return;
                 sp->btCompara.setButtonText ("Compara amb el màster"_ca);
                 sp->btCompara.setEnabled (true);
+                if (aturada) return;
                 if (inf == nullptr || ! inf->ambMaster) { sp->avis = "No s'ha pogut escoltar el màster (cal un projecte obert amb alguna cosa que soni)."_ca; sp->repaint(); return; }
                 sp->masterAn = std::make_shared<dg::Analisi> (inf->master);
                 sp->avis.clear();

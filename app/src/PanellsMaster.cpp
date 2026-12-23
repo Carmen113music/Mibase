@@ -318,7 +318,7 @@ namespace
             g.setFont (dibuix::lletra (10.0f, true));
             g.drawText ("MIBASE · ANALYZE · "_ca + juce::String (inf->mix.segons / 60.0 >= 1.0 ? juce::String ((int) (inf->mix.segons / 60.0)) + " min " : juce::String())
                         + juce::String ((int) std::fmod (inf->mix.segons, 60.0)) + " s escoltats"
-                        + (inf->pistesAnalitzades > 0 ? " · " + juce::String (inf->pistesAnalitzades) + " pistes" : juce::String()), r.removeFromTop (16), juce::Justification::centredLeft);
+                        + (inf->pistesAnalitzades > 0 ? " · "_ca + juce::String (inf->pistesAnalitzades) + " pistes" : juce::String()), r.removeFromTop (16), juce::Justification::centredLeft);
             // resum: mix i màster
             {
                 auto z = r.removeFromTop (62).reduced (0, 6);
@@ -481,14 +481,13 @@ namespace
         {
             btGenera.setButtonText ("Escoltant la mescla…"_ca);
             btGenera.setEnabled (false);
-            juce::Timer::callAfterDelay (60, [sp = juce::Component::SafePointer<PanellSuggeriment> (this)]
+            const auto ctx = contextDe (*rk);
+            analitzaAra (false, ctx, [sp = juce::Component::SafePointer<PanellSuggeriment> (this), ctx] (std::shared_ptr<mibase::diagnosi::Informe> inf, bool aturada)
             {
-                if (sp == nullptr) return;
-                const auto ctx = contextDe (*sp->rk);
-                auto inf = analitzaAra (false, ctx);
                 if (sp == nullptr) return;
                 sp->btGenera.setButtonText ("Genera la cadena"_ca);
                 sp->btGenera.setEnabled (true);
+                if (aturada) return;
                 if (inf == nullptr || ! inf->mix.valid) { sp->avis = "No s'ha pogut escoltar la mescla (cal un projecte obert amb alguna cosa que soni)."_ca; sp->repaint(); return; }
                 sp->sug = mibase::rack::suggereixMaster (inf->mix, sp->estil, ctx, sp->rk->objectiu());
                 sp->te = true;
@@ -584,7 +583,7 @@ namespace
             g.drawText ("MIBASE · MÀSTER PAS A PAS · POTS SALTAR QUALSEVOL PAS"_ca, zonaTitol.translated (0, 20), juce::Justification::centredLeft);
             g.setColour (tema::text);
             g.setFont (dibuix::lletra (15.0f, true));
-            g.drawText ("PAS "_ca + juce::String (pas + 1) + " · " + nomPas (pas).toUpperCase(), zonaPas.removeFromTop (22), juce::Justification::centredLeft);
+            g.drawText ("PAS "_ca + juce::String (pas + 1) + " · "_ca + nomPas (pas).toUpperCase(), zonaPas.removeFromTop (22), juce::Justification::centredLeft);
             g.setColour (tema::textMig);
             g.setFont (dibuix::lletra (12.0f));
             g.drawFittedText (consell (pas), zonaPas.withTrimmedTop (24), juce::Justification::topLeft, 5, 0.9f);
@@ -676,13 +675,12 @@ namespace
         {
             btAccio.setButtonText ("Escoltant…"_ca);
             btAccio.setEnabled (false);
-            juce::Timer::callAfterDelay (60, [sp = juce::Component::SafePointer<PanellGuiat> (this), pistes, final]
+            analitzaAra (pistes, contextDe (*rk), [sp = juce::Component::SafePointer<PanellGuiat> (this), final] (std::shared_ptr<mibase::diagnosi::Informe> i, bool aturada)
             {
-                if (sp == nullptr) return;
-                auto i = analitzaAra (pistes, contextDe (*sp->rk));
                 if (sp == nullptr) return;
                 sp->btAccio.setEnabled (true);
                 sp->btAccio.setButtonText (final ? "Comprova el màster"_ca : "Analitza");
+                if (aturada) return;
                 if (i == nullptr) { sp->avis = "No s'ha pogut escoltar (cal un projecte obert amb alguna cosa que soni)."_ca; sp->repaint(); return; }
                 if (final) sp->infFinal = i; else sp->inf = i;
                 sp->estatsTargetes.clear();   // 1.12: una anàlisi nova ja mesura el que s'hagi aplicat
@@ -1145,14 +1143,12 @@ namespace
             const auto ctx = contextDe (*rk);   // 1.01: amb la referència, si n'hi ha
             btAnalitza.setButtonText ("Analitzant…"_ca);
             btAnalitza.setEnabled (false);
-            // un instant perquè el botó es pinti abans que la feina (que bloqueja) comenci
-            juce::Timer::callAfterDelay (60, [sp = juce::Component::SafePointer<PanellMaster> (this), ctx]
+            analitzaAra (btAmbPistes.getToggleState(), ctx, [sp = juce::Component::SafePointer<PanellMaster> (this)] (std::shared_ptr<mibase::diagnosi::Informe> inf, bool aturada)
             {
-                if (sp == nullptr) return;
-                auto inf = analitzador() (sp->btAmbPistes.getToggleState(), ctx);
                 if (sp == nullptr) return;
                 sp->btAnalitza.setButtonText ("ANALITZA");
                 sp->btAnalitza.setEnabled (true);
+                if (aturada) return;
                 if (inf == nullptr) { sp->avisAssistent = "No s'ha pogut analitzar: no hi ha res que soni."_ca; sp->repaint(); return; }
                 sp->avisAssistent.clear();
                 sp->finestraInforme = std::make_unique<FinestraInforme> (new PanellInforme (sp->rk, inf),
@@ -1634,9 +1630,10 @@ juce::Component* creaPanellLowEnd (std::shared_ptr<mibase::EfecteIntern> e)
 
 void posaAnalitzadorMaster (AnalitzadorMaster a) { analitzador() = std::move (a); }
 void posaFaderMaster (FaderMaster f) { faderMaster() = std::move (f); }
-std::shared_ptr<mibase::diagnosi::Informe> analitzaAra (bool ambPistes, const mibase::diagnosi::Context& ctx)
+void analitzaAra (bool ambPistes, const mibase::diagnosi::Context& ctx, FiAnalisiMaster fi)
 {
-    return analitzador() ? analitzador() (ambPistes, ctx) : nullptr;
+    if (analitzador()) analitzador() (ambPistes, ctx, std::move (fi));
+    else fi (nullptr, false);
 }
 mibase::diagnosi::Context contextDe (const mibase::rack::Rack& r)
 {

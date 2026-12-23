@@ -149,7 +149,7 @@ PantallaEstudi::PantallaEstudi (const juce::File& f, const Projecte& p, juce::Pr
     estat.altPista = VistaPistes::alcadaMinima;   // 1.59: sempre al mínim; cada pista es fa més alta arrossegant-ne la vora de sota
     if (! estat.projecte.pistes.empty()) estat.pistaTriada = 0;
     if (auto* t = estat.pista (estat.pistaTriada)) idTriadaAbans = t->id;   // 0.72
-    posaAnalitzadorMaster ([this] (bool ambPistes, const mibase::diagnosi::Context& ctx) { return analitzaMaster (ambPistes, ctx); });   // 1.00
+    posaAnalitzadorMaster ([this] (bool ambPistes, const mibase::diagnosi::Context& ctx, FiAnalisiMaster fi) { analitzaMaster (ambPistes, ctx, std::move (fi)); });   // 1.00
     posaFaderMaster ({ [this] { return estat.projecte.masterDb; },   // 1.12: el panell del màster avisa si no és a 0 dB
                        [this] { estat.desfes.abans (estat.projecte); estat.projecte.masterDb = 0.0; estat.canviat ("Volum del màster: 0,0 dB"_ca); } });
     // 1.90: el botó BYPASS de les finestres d'efecte (el mateix que apagar l'insert)
@@ -753,6 +753,7 @@ PantallaEstudi::PantallaEstudi (const juce::File& f, const Projecte& p, juce::Pr
 
 PantallaEstudi::~PantallaEstudi()
 {
+    feinaAnalisi.reset();         // 1.130: si s'està analitzant, es talla (abans de tocar res més)
     posaAnalitzadorMaster ({});   // 1.00
     posaFaderMaster ({});         // 1.12
     servei.nomSlotMidi = nullptr; // 1.13
@@ -2132,20 +2133,23 @@ void PantallaEstudi::fesExportacio (const DialegExporta::Resultat& r, const juce
                                             "Exporta", text);
 }
 
-double PantallaEstudi::renderitzaPerAnalitzar (const std::vector<int>& pistes, bool ambMaster, std::vector<float>& L, std::vector<float>& R, double fs)
+PantallaEstudi::SoPerAnalitzar PantallaEstudi::preparaPerAnalitzar (const std::vector<int>& pistes, bool ambMaster, double fs)
 {
     // 1.23: el que feia l'Analitza del màster (1.00), compartit amb el Mix Assistant
+    SoPerAnalitzar so;
+    so.fs = fs;
     mibase::OpcionsExport o;
     o.master = ambMaster;
     std::pair<double, double> tros;
     auto q = mibase::projectePerExportar (estat.projecte, o, pistes, tros);
-    L.clear(); R.clear();
-    if (tros.second <= tros.first) return 0.0;
+    if (tros.second <= tros.first) return so;
+    so.ini = tros.first;
+    so.fi = tros.second;
     const auto solo = ed::estatSolo (q);
     std::vector<std::string> sonen;
     for (size_t i = 0; i < q.pistes.size(); ++i) if (solo[i] != 0) sonen.push_back (q.pistes[i].id);
     auto interns = Instruments::perExportar (fs, 4096, estat.carpeta);
-    auto pla = construeixPla (q, audioPreses,
+    so.pla = construeixPla (q, audioPreses,
         [this, fs, interns, sonen] (const mibase::Pista& t) -> std::shared_ptr<mibase::Instrument>
         {
             if (std::find (sonen.begin(), sonen.end(), t.id) == sonen.end()) return nullptr;
@@ -2153,50 +2157,133 @@ double PantallaEstudi::renderitzaPerAnalitzar (const std::vector<int>& pistes, b
         },
         [this, fs] (const mibase::Insert& x) { return x.actiu ? plugins.efecteNou (x, fs, 4096) : nullptr; },
         &mapaSo);
-    mibase::renderitzaPla (*pla, fs, tros.first, tros.second, L, R);
-    return tros.first;
+    return so;
 }
 
-std::shared_ptr<mibase::diagnosi::Informe> PantallaEstudi::analitzaMaster (bool ambPistes, const mibase::diagnosi::Context& ctx)
+void PantallaEstudi::escoltaPerAnalitzar (FeinaAnalisi& f, const SoPerAnalitzar& so, std::vector<float>& L, std::vector<float>& R, double f0, double f1)
+{
+    // 1.130: en segon pla, dient per on va
+    L.clear(); R.clear();
+    if (so.pla == nullptr) return;
+    double total = so.fi - so.ini;
+    if (! so.pla->ruta.empty()) { total = 0.0; for (const auto& t : so.pla->ruta) total += t.fi - t.ini; }
+    auto minuts = [] (double s) { const int n = (int) s; return juce::String (n / 60) + ":" + juce::String (n % 60).paddedLeft ('0', 2); };
+    juce::uint32 darrer = 0;
+    mibase::renderitzaPla (*so.pla, so.fs, so.ini, so.fi, L, R, [&] (double x)
+    {
+        const auto ara = juce::Time::getMillisecondCounter();
+        if (ara - darrer < 40) return ! f.aturada();
+        darrer = ara;
+        return f.posa ("Escoltant "_ca + so.nom, minuts (x * total) + " de " + minuts (total)
+                       + (so.efectes.isEmpty() ? juce::String() : " · "_ca + so.efectes), f0 + (f1 - f0) * x);
+    });
+}
+
+namespace
+{
+    /** 1.130: «amb EQ Pro, Dinàmica» (els efectes encesos, per la finestra que diu què fa l'anàlisi). */
+    juce::String textEfectes (const std::vector<mibase::Insert>& v)
+    {
+        juce::StringArray n;
+        for (const auto& x : v) if (x.actiu) n.add (juce::String::fromUTF8 (x.nom.c_str()));
+        n.removeEmptyStrings();
+        return n.isEmpty() ? juce::String() : "amb "_ca + n.joinIntoString (", ");
+    }
+}
+
+/** 1.130: l'anàlisi del màster per passos (el mix, el màster i, si cal, cada pista sola). */
+struct PantallaEstudi::FeinaMaster
+{
+    struct Pas { std::vector<int> pistes; bool master = false; juce::String nom, efectes; std::string pista; };
+    std::vector<Pas> passos;
+    std::vector<mibase::diagnosi::Analisi> fets;
+    double fs = 48000.0;
+    mibase::diagnosi::Context ctx;
+    FiAnalisiMaster fi;
+};
+
+void PantallaEstudi::analitzaMaster (bool ambPistes, const mibase::diagnosi::Context& ctx, FiAnalisiMaster fi)
 {
     // 1.00: es renderitza com en exportar (còpies dels plugins, sense reproduir) i s'analitza a memòria
-    const double fs = servei.estudi().getFs() > 0.0 ? servei.estudi().getFs() : 48000.0;
-    juce::MouseCursor::showWaitCursor();
-    sincronitzaElastic (true);
-    auto renderitza = [this, fs] (const std::vector<int>& pistes, bool ambMaster, std::vector<float>& L, std::vector<float>& R)
+    if (feinaAnalisi != nullptr || modelMix.analitzant) { fi (nullptr, true); return; }
+    auto f = std::make_shared<FeinaMaster>();
+    f->fs = servei.estudi().getFs() > 0.0 ? servei.estudi().getFs() : 48000.0;
+    f->ctx = ctx;
+    f->fi = std::move (fi);
+    f->passos.push_back ({ {}, false, "la mescla", {}, {} });
+    f->passos.push_back ({ {}, true, "el màster"_ca, textEfectes (estat.projecte.insertsMaster), {} });
+    if (ambPistes)
     {
-        renderitzaPerAnalitzar (pistes, ambMaster, L, R, fs);
-    };
-    std::vector<float> L, R;
-    tancaments::pas ("analitzant: el mix");
-    renderitza ({}, false, L, R);
-    auto mix = mibase::diagnosi::analitza (L.data(), R.data(), L.size(), fs);
-    std::shared_ptr<mibase::diagnosi::Informe> inf;
-    if (mix.valid)
-    {
-        tancaments::pas ("analitzant: el màster");
-        renderitza ({}, true, L, R);
-        const auto master = mibase::diagnosi::analitza (L.data(), R.data(), L.size(), fs);
-        std::vector<std::pair<std::string, mibase::diagnosi::Analisi>> pistes;
-        if (ambPistes)
+        const auto solo = ed::estatSolo (estat.projecte);
+        for (int i = 0; i < estat.numPistes(); ++i)
         {
-            const auto solo = ed::estatSolo (estat.projecte);
-            for (int i = 0; i < estat.numPistes(); ++i)
-            {
-                const auto& t = estat.projecte.pistes[(size_t) i];
-                if (solo[(size_t) i] == 0 || t.clips.empty() || ! (t.tipus == "audio" || mibase::esMidi (t))) continue;
-                tancaments::pas ("analitzant: la pista " + t.nom);
-                renderitza ({ i }, false, L, R);
-                pistes.push_back ({ t.nom, mibase::diagnosi::analitza (L.data(), R.data(), L.size(), fs) });
-            }
+            const auto& t = estat.projecte.pistes[(size_t) i];
+            if (solo[(size_t) i] == 0 || t.clips.empty() || ! (t.tipus == "audio" || mibase::esMidi (t))) continue;
+            f->passos.push_back ({ { i }, false, "«"_ca + juce::String::fromUTF8 (t.nom.c_str()) + "»"_ca, textEfectes (t.inserts), t.nom });
         }
-        L.clear(); L.shrink_to_fit(); R.clear(); R.shrink_to_fit();
-        inf = std::make_shared<mibase::diagnosi::Informe> (mibase::diagnosi::diagnostica (mix, &master, pistes, ctx));
-        historial.afegeix ("Analitzat el màster (ANALYZE)"_ca);
     }
-    tancaments::pas ("anàlisi acabada");
-    juce::MouseCursor::hideWaitCursor();
-    return inf;
+    feinaAnalisi = std::make_unique<FeinaAnalisi> ("Mastering Studio · Anàlisi"_ca, *this);
+    feinaAnalisi->posa ("Preparant els àudios"_ca, {}, 0.0);
+    juce::Component::SafePointer<PantallaEstudi> jo (this);
+    juce::Timer::callAfterDelay (60, [jo, f]
+    {
+        if (jo == nullptr || jo->feinaAnalisi == nullptr) return;
+        jo->sincronitzaElastic (true);
+        jo->pasMaster (f);
+    });
+}
+
+void PantallaEstudi::pasMaster (std::shared_ptr<FeinaMaster> f)
+{
+    if (feinaAnalisi == nullptr) return;
+    auto acaba = [this, f] (std::shared_ptr<mibase::diagnosi::Informe> inf, bool aturada)
+    {
+        tancaments::pas (aturada ? "anàlisi aturada" : "anàlisi acabada");
+        feinaAnalisi.reset();
+        f->fi (std::move (inf), aturada);
+    };
+    if (feinaAnalisi->aturada()) { acaba (nullptr, true); return; }
+    const size_t k = f->fets.size(), n = f->passos.size();
+    if (k == 1 && ! f->fets[0].valid) { acaba (nullptr, false); return; }   // no hi ha res que soni
+    if (k == n)
+    {
+        std::vector<std::pair<std::string, mibase::diagnosi::Analisi>> pistes;
+        for (size_t i = 2; i < n; ++i) pistes.push_back ({ f->passos[i].pista, f->fets[i] });
+        auto inf = std::make_shared<mibase::diagnosi::Informe> (mibase::diagnosi::diagnostica (f->fets[0], &f->fets[1], pistes, f->ctx));
+        historial.afegeix ("Analitzat el màster (ANALYZE)"_ca);
+        acaba (std::move (inf), false);
+        return;
+    }
+    const auto& p = f->passos[k];
+    const double f0 = (double) k / (double) n, tros = 1.0 / (double) n;
+    feinaAnalisi->posa ("Preparant "_ca + p.nom, "Obrint els instruments i els efectes"_ca, f0);
+    tancaments::pas ("analitzant: " + p.nom);
+    juce::Component::SafePointer<PantallaEstudi> jo (this);
+    juce::Timer::callAfterDelay (60, [jo, f, k, n, f0, tros]   // un instant perquè el text es pinti abans d'obrir els plugins
+    {
+        if (jo == nullptr || jo->feinaAnalisi == nullptr) return;
+        const auto& q = f->passos[k];
+        auto so = std::make_shared<SoPerAnalitzar> (jo->preparaPerAnalitzar (q.pistes, q.master, f->fs));
+        so->nom = q.nom;
+        so->efectes = q.efectes;
+        auto res = std::make_shared<mibase::diagnosi::Analisi>();
+        const juce::String detall = q.nom.substring (0, 1).toUpperCase() + q.nom.substring (1)
+                                  + (k >= 2 ? " · pista "_ca + juce::String ((int) k - 1) + " de " + juce::String ((int) n - 2) : juce::String());
+        auto* fe = jo->feinaAnalisi.get();
+        fe->llanca ([fe, s = so.get(), r = res.get(), detall, f0, tros]
+        {
+            std::vector<float> L, R;
+            escoltaPerAnalitzar (*fe, *s, L, R, f0, f0 + 0.7 * tros);
+            *r = mibase::diagnosi::analitza (L.data(), R.data(), L.size(), s->fs, [&] (const char* pas, double x)
+                 { return fe->posa (juce::String::fromUTF8 (pas), detall, f0 + (0.7 + 0.3 * x) * tros); });
+        },
+        [jo, f, so, res]() mutable
+        {
+            so.reset();   // les còpies dels plugins es tanquen aquí, al fil de la interfície
+            f->fets.push_back (*res);
+            if (jo != nullptr) jo->pasMaster (f);
+        });
+    });
 }
 
 namespace
@@ -5094,7 +5181,7 @@ std::vector<mibase::mix::Tram> PantallaEstudi::tramsMix (double) const
 
 void PantallaEstudi::analitzaMix()
 {
-    if (modelMix.analitzant) return;
+    if (modelMix.analitzant || feinaAnalisi != nullptr) return;
     if (estat.transport >= 2)
     {
         estat.info = "Mentre graves, el Mix Assistant no analitza"_ca;
@@ -5103,6 +5190,7 @@ void PantallaEstudi::analitzaMix()
     }
     tornaBalancOriginal();   // 1.24
     abansMix = modelMix.fet ? modelMix.totesCopia() : std::vector<mibase::mix::Incidencia>();   // 1.25: per al seguiment
+    mixAnterior = { modelMix.files, modelMix.globals, modelMix.balanc, modelMix.seguiment, analisiMescla, modelMix.quan, modelMix.fet };   // 1.130
     modelMix.seguiment.clear();
     modelMix.files.clear();
     modelMix.globals.clear();
@@ -5137,9 +5225,44 @@ void PantallaEstudi::analitzaMix()
     modelMix.fraccio = 0.0;
     modelMix.progres = "Preparant…"_ca;
     modelMix.avisa();
-    sincronitzaElastic (true);   // els sons estirats, tots fets abans de renderitzar
+    feinaAnalisi = std::make_unique<FeinaAnalisi> ("Mix Assistant · Anàlisi"_ca, *this);   // 1.130
+    feinaAnalisi->posa ("Preparant els àudios"_ca, {}, 0.0);
     juce::Component::SafePointer<PantallaEstudi> jo (this);
-    juce::Timer::callAfterDelay (30, [jo] { if (jo != nullptr) jo->pasMix(); });
+    juce::Timer::callAfterDelay (60, [jo]
+    {
+        if (jo == nullptr || jo->feinaAnalisi == nullptr) return;
+        jo->sincronitzaElastic (true);   // els sons estirats, tots fets abans de renderitzar
+        jo->pasMix();
+    });
+}
+
+void PantallaEstudi::aturaMix (const juce::String& motiu)
+{
+    // 1.130: si hi havia una anàlisi anterior, torna; si no, es queda el que ja s'ha fet
+    feinaAnalisi.reset();
+    cuaMix.clear();
+    mixSencera = false;
+    modelMix.analitzant = false;
+    if (mixAnterior.fet)
+    {
+        modelMix.files = std::move (mixAnterior.files);
+        modelMix.globals = std::move (mixAnterior.globals);
+        modelMix.balanc = std::move (mixAnterior.balanc);
+        modelMix.seguiment = std::move (mixAnterior.seguiment);
+        analisiMescla = mixAnterior.mescla;
+        modelMix.quan = mixAnterior.quan;
+        modelMix.fet = true;
+    }
+    else
+    {
+        modelMix.fet = modelMix.analitzades() > 0;
+        modelMix.quan = motiu;
+    }
+    mixAnterior = {};
+    abansMix.clear();
+    tancaments::pas ("Mix Assistant: anàlisi aturada");
+    modelMix.avisa();
+    actualitzaPuntsMix();
 }
 
 void PantallaEstudi::pasMix()
@@ -5148,39 +5271,56 @@ void PantallaEstudi::pasMix()
     juce::Component::SafePointer<PantallaEstudi> jo (this);
     if (estat.transport >= 2)   // ha començat a gravar: s'atura (el que ja s'ha fet es queda)
     {
-        cuaMix.clear();
-        mixSencera = false;
-        modelMix.analitzant = false;
-        modelMix.fet = modelMix.analitzades() > 0;
-        modelMix.quan = "aturat perquè has començat a gravar"_ca;
-        modelMix.avisa();
+        aturaMix ("aturat perquè has començat a gravar"_ca);
         return;
     }
+    if (feinaAnalisi == nullptr) return;
+    if (feinaAnalisi->aturada()) { aturaMix ("aturat abans d'acabar"_ca); return; }
+    const double passos = (double) totalMix + 1.0;   // les pistes i la mescla sencera
     if (cuaMix.empty() && mixSencera)   // 1.24: la mescla sencera (sense el màster)
     {
         mixSencera = false;
         modelMix.progres = "Analitzant la mescla sencera…"_ca;
-        modelMix.fraccio = 0.97;
+        modelMix.fraccio = (double) totalMix / passos;
         modelMix.avisa();
-        juce::Timer::callAfterDelay (20, [jo]
+        feinaAnalisi->posa ("Preparant la mescla sencera"_ca, "Obrint els instruments i els efectes"_ca, modelMix.fraccio);
+        tancaments::pas ("Mix Assistant: la mescla sencera");
+        juce::Timer::callAfterDelay (60, [jo, f0 = modelMix.fraccio, passos]
         {
-            if (jo == nullptr || ! jo->modelMix.analitzant) return;
-            auto& self = *jo;
-            const double fs = self.servei.estudi().getFs() > 0.0 ? self.servei.estudi().getFs() : 48000.0;
-            tancaments::pas ("Mix Assistant: la mescla sencera");
-            std::vector<float> L, R;
-            juce::MouseCursor::showWaitCursor();
-            const double inici = self.renderitzaPerAnalitzar ({}, false, L, R, fs);
-            self.analisiMescla = std::make_shared<mibase::mix::AnalisiPista> (mibase::mix::analitzaPista (L.data(), R.data(), L.size(), fs, inici));
-            L.clear(); L.shrink_to_fit(); R.clear(); R.shrink_to_fit();
-            juce::MouseCursor::hideWaitCursor();
-            self.calculaMescla();
-            juce::Timer::callAfterDelay (1, [jo] { if (jo != nullptr) jo->pasMix(); });
+            if (jo == nullptr || ! jo->modelMix.analitzant || jo->feinaAnalisi == nullptr) return;
+            const double fs = jo->servei.estudi().getFs() > 0.0 ? jo->servei.estudi().getFs() : 48000.0;
+            auto so = std::make_shared<SoPerAnalitzar> (jo->preparaPerAnalitzar ({}, false, fs));
+            so->nom = "la mescla sencera";
+            auto a = std::make_shared<mibase::mix::AnalisiPista>();
+            auto* fe = jo->feinaAnalisi.get();
+            fe->llanca ([fe, s = so.get(), r = a.get(), f0, passos]
+            {
+                std::vector<float> L, R;
+                escoltaPerAnalitzar (*fe, *s, L, R, f0, f0 + 0.6 / passos);
+                *r = mibase::mix::analitzaPista (L.data(), R.data(), L.size(), s->fs, s->ini, [&] (const char* pas, double x)
+                     { return fe->posa (juce::String::fromUTF8 (pas), "La mescla sencera", f0 + (0.6 + 0.35 * x) / passos); });
+            },
+            [jo, so, a]() mutable
+            {
+                so.reset();   // les còpies dels plugins es tanquen aquí, al fil de la interfície
+                if (jo == nullptr || jo->feinaAnalisi == nullptr) return;
+                if (jo->feinaAnalisi->aturada()) { jo->pasMix(); return; }
+                jo->analisiMescla = a;
+                jo->feinaAnalisi->posa ("Comparant les pistes entre elles"_ca, "Qui tapa qui i com està l'equilibri de volums"_ca, 0.99);
+                juce::Timer::callAfterDelay (60, [jo]
+                {
+                    if (jo == nullptr || jo->feinaAnalisi == nullptr) return;
+                    jo->calculaMescla();
+                    jo->pasMix();
+                });
+            });
         });
         return;
     }
     if (cuaMix.empty())
     {
+        feinaAnalisi.reset();   // 1.130
+        mixAnterior = {};
         modelMix.analitzant = false;
         modelMix.fet = true;
         modelMix.fraccio = 1.0;
@@ -5203,22 +5343,36 @@ void PantallaEstudi::pasMix()
     if (i < 0 || i >= estat.numPistes()) { juce::Timer::callAfterDelay (1, [jo] { if (jo != nullptr) jo->pasMix(); }); return; }
     const auto t = estat.projecte.pistes[(size_t) i];
     modelMix.progres = "Analitzant «"_ca + juce::String::fromUTF8 (t.nom.c_str()) + "» ("_ca + juce::String ((int) fet) + " de "_ca + juce::String ((int) totalMix) + ")";
-    modelMix.fraccio = (double) (fet - 1) / (double) juce::jmax ((size_t) 1, totalMix);
+    modelMix.fraccio = (double) (fet - 1) / passos;
     modelMix.avisa();
-    // la feina, una mica més tard: així primer es pinta el text del progrés
-    juce::Timer::callAfterDelay (20, [jo, t, i]
+    const juce::String nom = "«"_ca + juce::String::fromUTF8 (t.nom.c_str()) + "»"_ca;
+    const juce::String detall = nom + " · pista "_ca + juce::String ((int) fet) + " de " + juce::String ((int) totalMix);
+    feinaAnalisi->posa ("Preparant "_ca + nom, mibase::esMidi (t) ? "Obrint l'instrument i els efectes"_ca : "Obrint l'àudio i els efectes"_ca, modelMix.fraccio);
+    tancaments::pas ("Mix Assistant: la pista " + t.nom);
+    // la feina, una mica més tard: així primer es pinta el text del progrés. 1.130: escoltar i analitzar, en segon pla
+    juce::Timer::callAfterDelay (60, [jo, t, i, nom, detall, f0 = modelMix.fraccio, passos]
     {
-        if (jo == nullptr) return;
+        if (jo == nullptr || ! jo->modelMix.analitzant || jo->feinaAnalisi == nullptr) return;
+        const double fs = jo->servei.estudi().getFs() > 0.0 ? jo->servei.estudi().getFs() : 48000.0;
+        auto so = std::make_shared<SoPerAnalitzar> (jo->preparaPerAnalitzar ({ i }, false, fs));
+        so->nom = nom;
+        so->efectes = textEfectes (t.inserts);
+        const double inici = so->ini;
+        auto a = std::make_shared<mibase::mix::AnalisiPista>();
+        auto* fe = jo->feinaAnalisi.get();
+        fe->llanca ([fe, s = so.get(), r = a.get(), detall, f0, passos]
+        {
+            std::vector<float> L, R;
+            escoltaPerAnalitzar (*fe, *s, L, R, f0, f0 + 0.6 / passos);
+            *r = mibase::mix::analitzaPista (L.data(), R.data(), L.size(), s->fs, s->ini, [&] (const char* pas, double x)
+                 { return fe->posa (juce::String::fromUTF8 (pas), detall, f0 + (0.6 + 0.4 * x) / passos); });
+        },
+        [jo, t, so, a, inici]() mutable
+        {
+        so.reset();   // les còpies dels plugins es tanquen aquí, al fil de la interfície
+        if (jo == nullptr || jo->feinaAnalisi == nullptr) return;
         auto& self = *jo;
-        if (! self.modelMix.analitzant) return;
-        const double fs = self.servei.estudi().getFs() > 0.0 ? self.servei.estudi().getFs() : 48000.0;
-        tancaments::pas ("Mix Assistant: la pista " + t.nom);
-        std::vector<float> L, R;
-        juce::MouseCursor::showWaitCursor();
-        const double inici = self.renderitzaPerAnalitzar ({ i }, false, L, R, fs);
-        auto a = std::make_shared<mibase::mix::AnalisiPista> (mibase::mix::analitzaPista (L.data(), R.data(), L.size(), fs, inici));
-        L.clear(); L.shrink_to_fit(); R.clear(); R.shrink_to_fit();
-        juce::MouseCursor::hideWaitCursor();
+        if (self.feinaAnalisi->aturada()) { self.pasMix(); return; }   // el que s'ha tallat a mitges no compta
         for (auto& f : self.modelMix.files)
         {
             if (f.id != t.id) continue;
@@ -5230,7 +5384,8 @@ void PantallaEstudi::pasMix()
             else f.motiu = "No s'hi sent res: no s'ha pogut analitzar"_ca;
         }
         self.modelMix.avisa();
-        juce::Timer::callAfterDelay (1, [jo] { if (jo != nullptr) jo->pasMix(); });
+        self.pasMix();
+        });
     });
 }
 

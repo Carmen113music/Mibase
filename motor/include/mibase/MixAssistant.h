@@ -101,7 +101,7 @@ namespace mibase::mix
     };
 
     /** inici: el segon de la cançó on comença el so (per dir els moments en temps de la cançó). */
-    AnalisiPista analitzaPista (const float* L, const float* R, std::size_t n, double fs, double inici = 0.0);
+    AnalisiPista analitzaPista (const float* L, const float* R, std::size_t n, double fs, double inici = 0.0, const diagnosi::Avisa& avisa = {});
 
     // ---------------- Diagnòstic d'una pista ----------------
     enum class Prioritat { Alta, Mitjana, Baixa };
