@@ -318,7 +318,7 @@ namespace
             g.setFont (dibuix::lletra (10.0f, true));
             g.drawText ("MIBASE · ANALYZE · "_ca + juce::String (inf->mix.segons / 60.0 >= 1.0 ? juce::String ((int) (inf->mix.segons / 60.0)) + " min " : juce::String())
                         + juce::String ((int) std::fmod (inf->mix.segons, 60.0)) + " s escoltats"
-                        + (inf->pistesAnalitzades > 0 ? " · " + juce::String (inf->pistesAnalitzades) + " pistes" : juce::String()), r.removeFromTop (16), juce::Justification::centredLeft);
+                        + (inf->pistesAnalitzades > 0 ? " · "_ca + juce::String (inf->pistesAnalitzades) + " pistes" : juce::String()), r.removeFromTop (16), juce::Justification::centredLeft);
             // resum: mix i màster
             {
                 auto z = r.removeFromTop (62).reduced (0, 6);
@@ -583,7 +583,7 @@ namespace
             g.drawText ("MIBASE · MÀSTER PAS A PAS · POTS SALTAR QUALSEVOL PAS"_ca, zonaTitol.translated (0, 20), juce::Justification::centredLeft);
             g.setColour (tema::text);
             g.setFont (dibuix::lletra (15.0f, true));
-            g.drawText ("PAS "_ca + juce::String (pas + 1) + " · " + nomPas (pas).toUpperCase(), zonaPas.removeFromTop (22), juce::Justification::centredLeft);
+            g.drawText ("PAS "_ca + juce::String (pas + 1) + " · "_ca + nomPas (pas).toUpperCase(), zonaPas.removeFromTop (22), juce::Justification::centredLeft);
             g.setColour (tema::textMig);
             g.setFont (dibuix::lletra (12.0f));
             g.drawFittedText (consell (pas), zonaPas.withTrimmedTop (24), juce::Justification::topLeft, 5, 0.9f);
