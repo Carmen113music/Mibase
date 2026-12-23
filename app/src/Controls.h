@@ -126,12 +126,24 @@ public:
             }
         }
 
-        const auto font = dibuix::lletra (midaText, es == Estil::Primari);
-        juce::GlyphArrangement ga;
-        ga.addLineOfText (font, getButtonText(), 0, 0);
-        const float ampleText = ga.getBoundingBox (0, -1, true).getWidth();
+        auto font = dibuix::lletra (midaText, es == Estil::Primari);
+        auto mida = [this, &font]
+        {
+            juce::GlyphArrangement ga;
+            ga.addLineOfText (font, getButtonText(), 0, 0);
+            return ga.getBoundingBox (0, -1, true).getWidth();
+        };
+        float ampleText = mida();
         const float ampleIcona = ic ? juce::jmin (17.0f, contingut.getHeight() - 2.0f) : 0.0f;
         const float separacio = (ic && getButtonText().isNotEmpty()) ? 8.0f : 0.0f;
+        // 1.133: si no hi cap, primer una mica més petit i, si encara no, amb punts suspensius al final (abans es tallava pels
+        // dos costats: «ords de la tonal»)
+        const float espai = juce::jmax (4.0f, contingut.getWidth() - 8.0f - ampleIcona - separacio);
+        if (ampleText > espai)
+        {
+            font = font.withHeight (font.getHeight() * juce::jmax (0.86f, espai / ampleText * 0.99f));
+            ampleText = juce::jmin (espai, mida());
+        }
         const float total = ampleText + ampleIcona + separacio;
         float x = contingut.getCentreX() - total / 2.0f;
 
@@ -144,7 +156,7 @@ public:
 
         g.setColour (colorText);
         g.setFont (font);
-        g.drawText (getButtonText(), juce::Rectangle<float> (x, contingut.getY(), ampleText + 4.0f, contingut.getHeight()), juce::Justification::centredLeft, false);
+        g.drawText (getButtonText(), juce::Rectangle<float> (x, contingut.getY(), ampleText + 4.0f, contingut.getHeight()), juce::Justification::centredLeft, true);
     }
 
 private:

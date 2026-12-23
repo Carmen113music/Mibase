@@ -117,6 +117,9 @@ private:
     - (0.8) Segell: un acord del panell d'harmonia es posa amb un clic (EstatEstudi::segell).
     - insereixAcords(): els generadors (arpegis, rasgueigs…) hi afegiran notes MIDI normals.
     - Carril de baix: ara la velocitat; més endavant els controladors (CC1, CC11, CC64, pitch bend…). */
+class FinestraPatronsFlotant;
+namespace mibase::guitarra { struct TrosPart; }
+
 class PianoRoll : public SeccioEstudi, public juce::DragAndDropTarget, public juce::TooltipClient, private juce::ScrollBar::Listener
 {
 public:
@@ -290,6 +293,7 @@ private:
     bool modeGuitarra() const;
     static constexpr int altBlocs = 22, altPatrons = 30, altFilaLlista = 22;
     int ampleColumna() const { return juce::jlimit (190, 280, getWidth() / 5); }
+    bool titolVariacions() const { return ! ambForma() || formaABarra || zonaVariacions().getWidth() >= 84 + 76 + 84; }
     int ampleLlista() const { return 2 * ampleColumna(); }     // llista + variacions
     /** 0.52: les cinc variacions (original i parts de la cançó) han de cabre a la columna. */
     int altFilaVariacio() const { return juce::jlimit (14, altFilaLlista + 4, (zonaVariacions().getHeight() - 34) / juce::jmax (1, (int) variacionsColumna().size())); }
@@ -340,6 +344,14 @@ private:
     std::vector<mibase::guitarra::Tram> acordsProva (long long durada) const;
     mibase::BlocPatro blocFinestra (const std::string& id, unsigned mans, long long ini, long long dur, unsigned llavor) const;
     juce::String posaPatroFinestra (const std::string& id, unsigned mans, int on);
+    // 1.133: la biblioteca de patrons és una finestra que es queda oberta
+    std::unique_ptr<FinestraPatronsFlotant> finestraPatrons;
+    std::string clauFinestra;
+    std::string clauPatrons() const;
+    void segueixFinestraPatrons();
+    bool finestraEncaixa() const;
+    juce::String posaPatroParts (const std::string& id, unsigned mans, const std::vector<mibase::guitarra::TrosPart>& v);
+    void posaPatroDeixat (const juce::String& descripcio, int x);
     std::vector<int> cordesDeProva() const;
     int velRasgueig() const;
     Boto btEditaRasgueig { "Editor", dibuix::Icona::Llapis, Boto::Estil::Secundari };

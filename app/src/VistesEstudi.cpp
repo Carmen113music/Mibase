@@ -617,13 +617,14 @@ void Regla::menu (const juce::MouseEvent& e, Lloc q)
 void Regla::demanaNom (const std::string& idPart)
 {
     auto* x = ed::part (estat.projecte, idPart);
-    static const char* suggeriments[] = { "Intro", "Estrofa", "Tornada", "Pont", "Final" };
+    // 1.133: Pont = la d'abans de la tornada; C (i D, E, F) = la part diferent
+    static const char* suggeriments[] = { "Intro", "Estrofa", "Pont", "Tornada", "C", "Solo", "Interludi", "Final", "D", "E", "F" };
     const auto inicial = x != nullptr ? dibuix::utf8 (x->nom)
-                                      : juce::String (suggeriments[juce::jmin (4, (int) estat.projecte.parts.size())]);
+                                      : juce::String (suggeriments[juce::jmin (7, (int) estat.projecte.parts.size())]);
     auto* pare = getParentComponent();
     if (pare == nullptr) return;
     dialeg = std::make_unique<DialegText> (x != nullptr ? "Canvia el nom de la part"_ca : "Part de la cançó"_ca,
-        x != nullptr ? juce::String() : "Intro, estrofa, tornada… Es veurà a la regla i es desa amb el projecte."_ca,
+        x != nullptr ? juce::String() : "Tria'n un o escriu-lo. Es veurà a la regla i es desa amb el projecte."_ca,
         x != nullptr ? "Canvia"_ca : "Crea"_ca,
         [] (const juce::String& s) { return s.trim().isEmpty() ? "Escriu un nom"_ca : juce::String(); },
         [this, idPart] (const juce::String& s)
@@ -643,6 +644,9 @@ void Regla::demanaNom (const std::string& idPart)
         for (int i = 0; i < 8; ++i)
             if ((coloresParts[i].getARGB() & 0xffffffu) == x->rgb) colorInicial = i;
     dialeg->ambColors (std::vector<juce::Colour> (std::begin (coloresParts), std::end (coloresParts)), colorInicial);
+    juce::StringArray noms;
+    for (auto* s : suggeriments) noms.add (dibuix::utf8 (s));
+    dialeg->ambSuggeriments (noms);
     DialegText::mostra (*pare, dialeg);
 }
 
@@ -3290,9 +3294,7 @@ juce::Rectangle<int> Capcaleres::rectPreses (int fila) const
 juce::Rectangle<int> Capcaleres::zonaES (int fila) const
 {
     // 1.20: a sobre del botó de gravar. 1.21: a les pistes d'instrument, una més a la dreta (instrument, so, Ac, E/S)
-    const bool midi = fila >= 0 && fila < estat.numPistes() && mibase::esMidi (estat.projecte.pistes[(size_t) fila])
-                      && ! mibase::esAcords (estat.projecte.pistes[(size_t) fila]);
-    return rectCellaDalt (fila, midi ? 3 : 2);
+    return rectTecla (fila, 3);   // 1.133: sempre al costat del gravar, a totes les pistes igual
 }
 
 juce::Rectangle<int> Capcaleres::rectES (int fila) const

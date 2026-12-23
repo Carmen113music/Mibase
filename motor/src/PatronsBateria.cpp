@@ -93,9 +93,9 @@ namespace mibase::bateria
         {
             case Variacio::Original:   return "Original";
             case Variacio::Estrofa:    return "Estrofa";
-            case Variacio::PreTornada: return "Pre-tornada";
+            case Variacio::PreTornada: return "Pont";   // 1.133: la d'abans de la tornada
             case Variacio::Tornada:    return "Tornada";
-            case Variacio::Pont:       return "Pont";
+            case Variacio::Pont:       return "C";
             case Variacio::SenseTall:  return "Sense tall";
         }
         return "";

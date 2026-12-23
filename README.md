@@ -758,6 +758,16 @@ A les pestanyes **Patrons de guitarra** i **Patrons de piano**, el botó amb el 
 - **Fitxer → Torna a un dia anterior**: tria el dia i el projecte torna a estar com quan el vas obrir aquell dia. **El que tenies no es perd**: es guarda abans, amb l'hora, i surt al mateix menú.
 - Els àudios no es dupliquen: si n'has tret algun des del Pool, una còpia antiga que el feia servir dirà que falta (és a la paperera).
 
+### Biblioteca de patrons: preferits, arrossegar i per parts (1.133)
+
+A l'editor, amb **Patrons de guitarra**, **de piano** o **de baix**, clica el nom del patró (a dalt de la columna de la dreta). La finestra **es queda oberta** fins que la tanques amb la X o amb Esc; la pots moure i segueix l'editor si obres un altre clip o canvies d'instrument.
+
+- **Trobar-lo**: cada fila ensenya el **ritme en petit** (guitarra: penja de dalt = avall, puja de baix = amunt, gris = apagat). L'**estrella** el fa preferit. Botons **Tots · Preferits · Recents · Meus · Apresos**. «**Només 4/4**» amaga els que no van amb el compàs de la cançó; apaga'l per veure'ls tots.
+- **Escoltar**: un clic el mira i doble clic l'escolta, com sempre. Amb «**Escolta en triar**» encès, ja sona amb un clic.
+- **Posar-lo en un compàs**: **arrossega'l** de la llista al compàs que vulguis de l'editor. Hi va amb la variació triada.
+- **Posa'l per parts…**: surten les parts de la regla i quina variació anirà a cadascuna. Canvia la que vulguis o destria-la, i **Posa'l**. Els patrons amb cadenat no es toquen, el clip s'allarga si cal (sense trepitjar el següent) i un sol **Ctrl+Z** ho desfà tot.
+- **Noms de les parts**: **Estrofa · Pont · Tornada · C**. El Pont és la part d'abans de la tornada (abans «Pre-tornada») i la C és la part diferent (abans «Pont»). El so i els projectes antics no canvien. En crear o canviar una part a la regla hi ha els noms fets: Intro, Estrofa, Pont, Tornada, C, Solo, Interludi, Final, D, E i F.
+
 ### Progrés a tot arreu (1.132)
 - **Exporta**, **Print**, **Consolida el comp**, **Acords d'un àudio** i carregar una **cançó de referència** obren la finestra que diu què s'està fent, amb el percentatge i **Atura** (o Esc). Si atures, no queda res a mitges; si exportaves diversos fitxers, els que ja estaven fets es queden.
 - Amb instruments VST3 (Kontakt…) hi surt «Esperant que carregui l'instrument», i la finestra ja no es queda quieta mentrestant.
@@ -871,6 +881,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.133.0** — **Biblioteca de patrons nova (guitarra, piano i baix)**: finestra que es queda oberta, el ritme en petit a cada fila, preferits, recents, meus i apresos, només els del compàs de la cançó, «Escolta en triar», **arrossegar un patró a un compàs** i **«Posa'l per parts»**. Les parts es diuen Estrofa, Pont, Tornada i C a tot arreu (també a la bateria i a la regla). Els patrons apresos de les cançons posaven el Pont a la C: arreglat. Posar un patró al mig d'un de llarg ja no deixa la resta sense patró. **E/S al costat de Rec** a totes les pistes. Els textos dels botons ja no es tallen pels dos costats.
 - **1.132.0** — **Progrés a tot arreu.** Exporta, Print, Consolida el comp, Acords d'un àudio i carregar una cançó de referència diuen què fan a cada moment, amb percentatge i «Atura», i es fan en segon pla (Mibase ja no sembla penjat). L'espera dels instruments VST3 també. Mentre es grava, no comencen. Els textos d'ajuda en passar el ratolí també surten al Song Creator, a la Font d'inspiració, al Drumkit Extractor, a la taula de mescles i al Mix Assistant.
 - **1.131.0** — **Una còpia de cada dia.** La primera vegada que obres un projecte un dia, se'n guarda una còpia tal com estava. **Fitxer → Torna a un dia anterior** hi torna, i el que tenies es guarda abans amb l'hora. Se'n guarden 30.
 - **1.130.0** — **Mix Assistant i Mastering Studio: es veu què fan mentre analitzen.** Una finestra diu cada pas de debò («Escoltant «Veu»», amb els seus efectes; «Analitzant l'equalització»; «Buscant ressonàncies»; «Comparant les pistes entre elles»…), amb el percentatge i un botó per aturar-ho. L'anàlisi es fa en segon pla: Mibase ja no es queda amb el punter d'espera com si estigués penjat. Arreglat: un «·» mal escrit a l'informe del màster i al mode guiat.

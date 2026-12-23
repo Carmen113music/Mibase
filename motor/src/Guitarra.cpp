@@ -8,12 +8,13 @@
 #include <memory>
 #include <cstdint>
 #include <cmath>
+#include <sstream>
 
 namespace mibase
 {
     const char* nomPart (PartCanco v)
     {
-        static const char* const n[] = { "Original", "Estrofa", "Pre-tornada", "Tornada", "Pont" };
+        static const char* const n[] = { "Original", "Estrofa", "Pont", "Tornada", "C" };
         return n[std::clamp ((int) v, 0, numPartsCanco - 1)];
     }
     const char* sufixPart (PartCanco v)
@@ -1652,6 +1653,34 @@ namespace mibase::guitarra
     int posaBloc (Clip& c, BlocPatro b)
     {
         if (b.dur <= 0) return -1;
+        // 1.133: si cau al mig d'un patró llarg, el que ve després continua sent d'aquell patró (abans en quedaven les notes
+        // soltes, que ja no seguien els acords). Els passos es giren perquè el ritme continuï on era.
+        for (size_t i = 0; i < c.blocs.size(); ++i)
+        {
+            const auto& x = c.blocs[i];
+            const long long fi = b.ini + b.dur;
+            if (x.ini >= b.ini || x.ini + x.dur <= fi) continue;
+            auto cua = x;
+            cua.ini = fi;
+            cua.dur = x.ini + x.dur - fi;
+            auto gira = [&] (std::string& passos, long long pas)
+            {
+                std::vector<std::string> v;
+                std::istringstream e (passos);
+                for (std::string s; e >> s;) v.push_back (s);
+                if (v.size() < 2 || pas <= 0) return;
+                const auto k = (size_t) (((fi - x.ini) / pas) % (long long) v.size());
+                if (k == 0) return;
+                std::rotate (v.begin(), v.begin() + (std::ptrdiff_t) k, v.end());
+                passos.clear();
+                for (auto& s : v) passos += (passos.empty() ? "" : " ") + s;
+            };
+            gira (cua.passos, cua.pasTicks);
+            gira (cua.passosEsq, cua.pasTicksEsq);
+            c.blocs.insert (c.blocs.begin() + (std::ptrdiff_t) i + 1, cua);
+            c.blocs[i].dur = b.ini - c.blocs[i].ini;
+            break;
+        }
         const int quin = faLloc (c.blocs, b.ini, b.ini + b.dur);
         std::erase_if (c.notes, [&] (const Nota& n) { return n.ini >= b.ini && n.ini < b.ini + b.dur; });
         c.blocs.insert (c.blocs.begin() + quin, b);

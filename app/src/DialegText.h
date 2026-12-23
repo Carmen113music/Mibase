@@ -40,6 +40,18 @@ public:
         resized();
     }
     int colorTriat = 0;
+    /** 1.133: una fila de noms fets per clicar (es posen al camp de text). */
+    void ambSuggeriments (const juce::StringArray& noms)
+    {
+        for (auto& n : noms)
+        {
+            auto* b = suggeriments.add (new Boto (n, std::nullopt, Boto::Estil::Secundari));
+            b->setMidaText (12.5f);
+            b->onClick = [this, n] { text.setText (n, true); text.grabKeyboardFocus(); text.moveCaretToEnd(); };
+            addAndMakeVisible (b);
+        }
+        resized();
+    }
 
     /** Es posa sobre tota la finestra de «sobre» i hi deixa el cursor. */
     static void mostra (juce::Component& sobre, std::unique_ptr<DialegText>& propietari)
@@ -83,9 +95,22 @@ public:
 
     void resized() override
     {
-        panell = getLocalBounds().withSizeKeepingCentre (juce::jmin (480, getWidth() - 40), colors.empty() ? 236 : 286);
+        panell = getLocalBounds().withSizeKeepingCentre (juce::jmin (480, getWidth() - 40), (colors.empty() ? 236 : 286) + (suggeriments.isEmpty() ? 0 : 66));
         auto r = panell.reduced (24, 20);
         r.removeFromTop (70);
+        if (! suggeriments.isEmpty())
+        {
+            auto z = r.removeFromTop (60);
+            int x = z.getX(), y = z.getY();
+            for (auto* b : suggeriments)
+            {
+                const int w = juce::jmax (34, b->ampladaIdeal() - 12);
+                if (x + w > z.getRight()) { x = z.getX(); y += 29; }
+                b->setBounds (x, y, w, 25);
+                x += w + 5;
+            }
+            r.removeFromTop (6);
+        }
         text.setBounds (r.removeFromTop (44));
         auto peu = r.removeFromBottom (44);
         btAccepta.setBounds (peu.removeFromRight (btAccepta.ampladaIdeal()));
@@ -138,6 +163,7 @@ private:
 
     juce::Rectangle<int> rectColor (int i) const { return { text.getX() + i * 38, text.getBottom() + 34, 30, 30 }; }
     std::vector<juce::Colour> colors;
+    juce::OwnedArray<Boto> suggeriments;
     juce::String titol, subtitol, error;
     std::function<juce::String (const juce::String&)> valida;
     std::function<void (const juce::String&)> accepta;
