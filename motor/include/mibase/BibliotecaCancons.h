@@ -1,5 +1,6 @@
 #pragma once
 #include "mibase/LectorAcomp.h"
+#include "mibase/RitmesClars.h"
 
 #include "mibase/LectorBaix.h"
 #include "mibase/LectorBateria.h"
@@ -82,6 +83,9 @@ namespace mibase::cancons
         // 1.43: com canta la veu a cada part (estadístiques, mai la melodia); buit si no s'ha pogut separar
         std::map<std::string, lector::EstadistiquesVeu> veu;
         std::map<std::string, lector::EstadistiquesAcomp> acomp;   // 1.92: l'acompanyament separat de cada part (ritme, sostingut, presència)
+        // 1.135: el ritme de cada part, només si el fa clarament un sol instrument; versioClars < versioRitmesClars: no s'ha mirat
+        std::map<std::string, lector::RitmeClar> clars;
+        int versioClars = 0;
         std::vector<lector::CompasPresencia> presencia;   // 1.97: qui toca a cada compàs (buit: cal tornar a analitzar la cançó)
         // 1.49: on comença cada compàs a l'àudio (segons) i on acaba l'últim (per a «Escolta»); buit a les fitxes d'abans
         std::vector<double> compassos;
@@ -144,6 +148,8 @@ namespace mibase::cancons
     void aplicaVeu (Fitxa& f, std::map<std::string, lector::EstadistiquesVeu> v);
     /** 1.92: l'acompanyament de cada part, amb les parts de la fitxa (també les corregides a mà). Buit: no es toca. */
     void aplicaAcomp (Fitxa& f, const std::vector<lector::CompasAcomp>& c);
+    /** 1.135: els ritmes clars de cada part (amb les parts de la fitxa). */
+    void aplicaClars (Fitxa& f, const lector::DadesCanco& d, const lector::Reconstruccio& r);
     void aplicaPresencia (Fitxa& f, std::vector<lector::CompasPresencia> p);   // 1.97
     /** 1.98.1: torna a posar les correccions a mà (parts, tempo, tonalitat, acords) d'una còpia de la biblioteca a les
         cançons d'ara que no les tenen (les parts i els acords es reubiquen pel temps). Torna quantes cançons. */

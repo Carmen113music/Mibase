@@ -34,6 +34,7 @@ namespace mibase::apres
     /** De totes les cançons analitzades en 4/4 de la biblioteca: un patró per cançó, amb les parts com a variacions.
         Els rasgueigs repetits només surten un cop (el de la primera cançó per títol). Van en carpetes pel ritme
         («Après per Mibase: corxeres, obert»...) i, si en una n'hi ha més de 40, per lletres. */
+    /** 1.135: només dels ritmes que fa clarament un sol instrument (Fitxa::clars). */
     Patrons dela (const cancons::Biblioteca& b);
     /** Els posa als menús (guitarra::posaApresos i piano::posaApresos). */
     void posa (const Patrons& p);

@@ -85,9 +85,9 @@ namespace
             mibase::cancons::Biblioteca b;
             mibase::cancons::Fitxa f;
             f.fitxer = "D:/M/a.mp3"; f.meta.titol = "Alfa"; f.analitzada = true;
-            f.acomp["Estrofa"] = acompDeProva ({ { 0, 1.0 }, { 8, 1.0 } }, 0.8);
-            f.acomp["Pont"] = acompDeProva ({ { 0, 1.0 }, { 4, 0.6 }, { 8, 1.0 } }, 0.8);
-            f.acomp["C"] = acompDeProva ({ { 0, 1.0 }, { 6, 0.6 }, { 8, 1.0 } }, 0.8);
+            f.clars["Estrofa"].e = acompDeProva ({ { 0, 1.0 }, { 8, 1.0 } }, 0.8);
+            f.clars["Pont"].e = acompDeProva ({ { 0, 1.0 }, { 4, 0.6 }, { 8, 1.0 } }, 0.8);
+            f.clars["C"].e = acompDeProva ({ { 0, 1.0 }, { 6, 0.6 }, { 8, 1.0 } }, 0.8);
             b.cancons.push_back (f);
             const auto r = mibase::apres::dela (b);
             bool pont = false, c = false;

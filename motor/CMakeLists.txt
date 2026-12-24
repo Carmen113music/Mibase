@@ -47,6 +47,7 @@ add_library(mibase_motor STATIC
     src/SegueixAcords.cpp
     src/Baix.cpp
     src/PatronsApresos.cpp
+    src/RitmesClars.cpp
     src/Piano.cpp
     src/PresetsPads.cpp
     src/Bateria.cpp

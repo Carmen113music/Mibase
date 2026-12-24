@@ -1566,6 +1566,7 @@ namespace mibase::guitarra
             }
             Opcions o;
             o.vel = b.vel; o.tempo = tempo; o.variacio = b.variacio; o.llavor = b.llavor;
+            o.exacte = b.retocat; o.pasSo = b.pasSo;   // 1.134
             for (auto n : rasgueja (cordes, p, b.dur, o))   // tot el bloc amb aquest acord; se'n queda el seu tros
             {
                 n.ini += bi;
@@ -1695,6 +1696,50 @@ namespace mibase::guitarra
         c.blocs.erase (c.blocs.begin() + quin);
     }
 
+    std::vector<Pas> passosTram (const BlocPatro& b, long long ini, long long dur)
+    {
+        const auto v = llegeixPassos (b.passos);
+        const bool sencer = v.empty() || b.pasTicks <= 0;   // l'acord sencer o un sol cop: al principi del bloc
+        const long long pas = sencer ? 480 : b.pasTicks;
+        std::vector<Pas> r ((size_t) std::max (1LL, (dur + pas - 1) / pas));
+        if (sencer)
+        {
+            if (ini <= b.ini) { if (v.empty()) r[0].cop = Cop::Avall; else r[0] = v[0]; }
+            return r;
+        }
+        const auto k0 = (size_t) (std::max (0LL, ini - b.ini) / pas);
+        for (size_t i = 0; i < r.size(); ++i) r[i] = v[(k0 + i) % v.size()];
+        return r;
+    }
+
+    int canviaCop (Clip& c, int quin, long long ini, long long dur, long long tick, const Pas& nou)
+    {
+        if (quin < 0 || quin >= (int) c.blocs.size()) return -1;
+        auto b = c.blocs[(size_t) quin];
+        if (b.fix || ! b.tipus.empty()) return -1;
+        const long long a = std::max (ini, b.ini), f = std::min (ini + dur, b.ini + b.dur);
+        if (f <= a || tick < a || tick >= f) return -1;
+        auto v = passosTram (b, a, f - a);
+        long long pas = b.passos.empty() || b.pasTicks <= 0 ? 480 : b.pasTicks;
+        const long long abans = b.pasSo > 0 ? b.pasSo : pas;
+        while ((tick - a) % pas != 0 && pas % 2 == 0 && pas / 2 >= 240)
+        {
+            std::vector<Pas> w (v.size() * 2);
+            for (size_t i = 0; i < v.size(); ++i) w[i * 2] = v[i];
+            v = std::move (w);
+            pas /= 2;
+        }
+        const auto k = (size_t) ((tick - a) / pas);
+        if (k >= v.size()) return -1;
+        v[k] = nou;
+        b.ini = a; b.dur = f - a;
+        b.passos = textPassos (v);
+        b.pasTicks = pas;
+        b.pasSo = abans > pas ? abans : 0;
+        b.retocat = true;
+        return posaBloc (c, b);
+    }
+
     int posaAcord (Clip& c, AcordClip a)
     {
         if (a.dur <= 0 || a.acord.empty()) return -1;
@@ -1804,6 +1849,7 @@ namespace mibase::guitarra
         const double v = std::clamp (o.variacio, 0.0, 1.0);
         const double ticksPerMs = std::max (20.0, o.tempo) / 60.0 * (double) ticksPerNegra / 1000.0;
         const long long pas = p.pasTicks > 0 ? p.pasTicks : durada;
+        const long long pasD = std::max (pas, o.pasSo);   // 1.134: les durades, amb el pas d'abans de partir-lo
         const long long llargPatro = (long long) p.passos.size();
         // 0.49: amb dues o tres cordes (powerchords, octaves) el cop és gairebé un sol atac, i el palm mute no perd força
         // (amb distorsió el «chug» es toca fort: el que el fa apagat és que dura poc).
@@ -1812,10 +1858,10 @@ namespace mibase::guitarra
         // El rasgueig sencer no ha d'ocupar més de mig pas (a tempos molt ràpids s'estreny).
         const long long deltaMax = std::max (1LL, pas / (2 * (long long) std::max (1, n)));
         const long long deltaBase = std::max (1LL, std::min ((long long) std::llround (ms * ticksPerMs), deltaMax));
-        const long long durMut = std::max (10LL, std::min ((long long) std::llround (45.0 * ticksPerMs), pas / 2));
+        const long long durMut = std::max (10LL, std::min ((long long) std::llround (45.0 * ticksPerMs), pasD / 2));
         const long long durSlap = std::max (8LL, std::min ((long long) std::llround (14.0 * ticksPerMs), pas / 3));
-        const long long durPalm = std::max (10LL, pas * 35 / 100);
-        const long long durCurt = std::max (10LL, pas * 33 / 100);
+        const long long durPalm = std::max (10LL, std::min (pas, pasD * 35 / 100));
+        const long long durCurt = std::max (10LL, std::min (pas, pasD * 33 / 100));
 
         std::vector<int> sonant ((size_t) n, -1);   // per corda: la nota que encara sona (índex a r)
         auto apaga = [&] (int s, long long t)
@@ -1856,13 +1902,13 @@ namespace mibase::guitarra
                 Atzar a ((std::uint64_t) o.llavor * 0x100000001b3ull + (std::uint64_t) k * 0x9e37ull + 17);
                 const bool primer = idx == 0;
                 const bool rasgueig = ps.dit == Dit::Cap && ps.tec != Tecnica::Slap;
-                if (ps.cop == Cop::Res && ! primer && pas >= 240 && rasgueig)
+                if (ps.cop == Cop::Res && ! primer && pas >= 240 && rasgueig && ! o.exacte)
                 {
                     const double x = a.u();
                     if (x < 0.10 * v) { ps.cop = Cop::Amunt; ps.suau = true; ps.abast = Abast::Aguts; }      // cop fantasma
                     else if (x < 0.15 * v) ps.cop = Cop::MutAmunt;                                            // rascada
                 }
-                else if (ps.cop == Cop::Amunt && ! ps.accent && ! primer && ps.dit == Dit::Cap && a.u() < 0.07 * v)
+                else if (ps.cop == Cop::Amunt && ! ps.accent && ! primer && ps.dit == Dit::Cap && ! o.exacte && a.u() < 0.07 * v)
                     ps.cop = Cop::Res;                                                                        // amunt que no hi és
                 if (! primer) t = std::max (0LL, t + (long long) std::llround (a.s1() * 12.0 * v));
                 velExtra += (int) std::llround (a.s1() * ((ps.cop == Cop::MutAvall || ps.cop == Cop::MutAmunt) ? 14.0 : 8.0) * v);

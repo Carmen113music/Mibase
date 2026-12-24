@@ -209,7 +209,7 @@ juce::Rectangle<int> PianoRoll::zonaGraella() const
 {
     const int y = zonaRegla().getBottom() + (modeGuitarra() ? altBlocs : 0);   // 0.40: la línia dels blocs
     return { ampleTeclat(), y, getWidth() - ampleTeclat() - gruix,
-             juce::jmax (20, baix() - (modePads() ? 0 : altCarrilEf() + 6) - y - (modeGuitarra() ? altPatrons : 0)) };   // 0.41: a sota, la línia dels patrons
+             juce::jmax (20, baix() - (modePads() ? 0 : altCarrilEf() + 6) - y - (modeGuitarra() ? altPatronsEf() : 0)) };   // 0.41: a sota, la línia dels patrons
 }
 juce::Rectangle<int> PianoRoll::zonaTeclat() const  { auto g = zonaGraella(); const int x0 = bateria() ? 0 : ampleOctava; return { x0, g.getY(), ampleTeclat() - x0, g.getHeight() }; }
 juce::Rectangle<int> PianoRoll::rectOctava (bool amunt) const
@@ -238,6 +238,7 @@ PianoRoll::Zona PianoRoll::zonaA (juce::Point<int> p) const
     if (zonaTeclat().contains (p)) return Zona::Teclat;
     if (! bateria() && p.x < ampleOctava && p.y >= zonaGraella().getY() && p.y < zonaGraella().getBottom()) return Zona::Octava;
     if (modeGuitarra() && zonaBlocs().contains (p)) return Zona::Blocs;
+    if (rasgueigVisible() && zonaRasgueig().contains (p)) return Zona::Rasgueig;   // 1.134
     if (modeGuitarra() && zonaPatrons().contains (p)) return Zona::Patrons;
     if (modeGuitarra() && zonaVariacions().contains (p)) return Zona::Variacions;
     if (zonaGraella().contains (p)) return Zona::Graella;
@@ -1089,6 +1090,13 @@ void PianoRoll::mouseMove (const juce::MouseEvent& e)
                 else continue;
                 break;
             }
+        if (z == Zona::Rasgueig)   // 1.134
+        {
+            CasellaRasgueig cr;
+            if (casellaRasgueig (e.position, cr)) {}   // sense globus: taparia les fletxes (ja es veu el cop que s'hi posarà)
+            else if (cr.bloc >= 0) tt = "Acosta la vista (Ctrl + roda) per retocar els cops"_ca;
+        }
+        if (modeGuitarra() && rasgueigVisible()) repaint (zonaRasgueig());
         if (tt != tooltipVeu || z == Zona::Blocs) { tooltipVeu = tt; repaint (zonaBlocs()); }
     }
     if (t.nota != sobre.nota || t.part != sobre.part || c != sobreCarril || tecla != sobreTecla)
@@ -1261,6 +1269,22 @@ void PianoRoll::mouseDown (const juce::MouseEvent& e)
         repaint();
         if (acordTriat >= 0 && e.mods.isPopupMenu()) menuAcord (acordTriat);
         else if (acordTriat >= 0) info = "Acord posat a mà: botó dret per treure'l; arrossega-hi un altre pad per canviar-lo"_ca;
+        return;
+    }
+    if (z == Zona::Rasgueig)   // 1.134: un clic treu el cop o n'hi posa un
+    {
+        CasellaRasgueig cr;
+        if (! casellaRasgueig (e.position, cr))
+        {
+            if (cr.bloc >= 0) info = "Acosta la vista (Ctrl + roda) per retocar els cops"_ca;
+            repaint();
+            return;
+        }
+        if (e.mods.isPopupMenu()) { menuCop (cr); return; }
+        guitarra::Pas nou;
+        const bool hi = cr.pas.cop != guitarra::Cop::Res || cr.pas.dit != guitarra::Dit::Cap;
+        if (! hi) nou.cop = cr.nouAmunt ? guitarra::Cop::Amunt : guitarra::Cop::Avall;
+        posaCop (cr, nou, hi ? "Cop tret (botó dret: accent, fluix, palm mute…)"_ca : "Cop posat (botó dret: accent, fluix, palm mute…)"_ca);
         return;
     }
     if (z == Zona::Patrons)
@@ -1887,7 +1911,7 @@ void PianoRoll::paint (juce::Graphics& g)
         pintaOctaves (g);
     }
     if (modePads()) pintaPads (g); else pintaCarril (g);
-    if (modeGuitarra()) { pintaLlista (g); pintaVariacions (g); pintaBlocs (g); pintaPatrons (g); }
+    if (modeGuitarra()) { pintaLlista (g); pintaVariacions (g); pintaBlocs (g); pintaPatrons (g); pintaRasgueig (g); }
 
     // Vora entre la graella i el carril.
     const auto v = zonaVoraCarril();
@@ -2634,7 +2658,208 @@ juce::Rectangle<int> PianoRoll::zonaBlocs() const
 juce::Rectangle<int> PianoRoll::zonaPatrons() const
 {
     const auto g = zonaGraella();
-    return { g.getX(), g.getBottom(), g.getWidth(), altPatrons };
+    return { g.getX(), g.getBottom(), g.getWidth(), altPatronsEf() };
+}
+
+//==============================================================================
+// 1.134: la línia del rasgueig
+//==============================================================================
+bool PianoRoll::rasgueigVisible() const
+{
+    return modeGuitarra() && tipusEina() == 0 && baix() - zonaRegla().getBottom() - altBlocs - altPatrons - altRasgueig >= 50;
+}
+
+/** Cada quant hi ha una casella: les corxeres (o les semicorxeres i els tresets, si el patró ja en fa). */
+long long PianoRoll::pasPrincipal (const BlocPatro& b)
+{
+    if (b.passos.empty() || b.pasTicks <= 0) return 480;
+    return b.pasTicks > 480 && b.pasTicks % 480 == 0 ? 480 : b.pasTicks;
+}
+
+static constexpr float margeFletxa = 8.0f;   // la fletxa va just després de la ratlla del seu temps
+
+bool PianoRoll::casellaRasgueig (juce::Point<float> p, CasellaRasgueig& c) const
+{
+    const auto* k = clip();
+    if (k == nullptr || ! rasgueigVisible()) return false;
+    c.bloc = blocA (p.toInt());
+    if (c.bloc < 0) return false;
+    const auto& b = k->blocs[(size_t) c.bloc];
+    if (! b.tipus.empty()) return false;
+    const long long pas = pasPrincipal (b), fiBloc = b.ini + b.dur;
+    if ((float) pas * pxPerTick < 7.0f) return false;   // massa lluny per encertar-ne un
+    const long long t = juce::jlimit (b.ini, fiBloc - 1, (long long) std::llround (tickX (p.x) - posTicks()));
+    if (! compasDeTick (posTicks() + (double) t, c.ini, c.dur)) return false;
+    const long long a = juce::jmax (c.ini, b.ini), f = juce::jmin (c.ini + c.dur, fiBloc);
+    const double rel = juce::jmax (0.0, tickX (p.x - margeFletxa) - posTicks() - (double) a);
+    // la casella més propera; entre dues corxeres, si hi ha prou lloc, la semicorxera
+    long long r = std::llround (rel / (double) pas) * pas;
+    const bool mig = pas == 480 && 240.0 * pxPerTick >= 12.0 && std::abs (rel - (double) r) > 0.32 * (double) pas;
+    if (mig) r = (long long) std::floor (rel / (double) pas) * pas + 240;
+    while (r > 0 && a + r >= f) r -= pas;
+    c.tick = a + r;
+    const auto v = guitarra::passosTram (b, a, f - a);
+    const long long seu = b.passos.empty() || b.pasTicks <= 0 ? 480 : b.pasTicks;
+    c.pas = r % seu == 0 && (size_t) (r / seu) < v.size() ? v[(size_t) (r / seu)] : guitarra::Pas {};
+    const long long unitat = mig ? 240 : pas;
+    c.nouAmunt = (((a - c.ini + r) % 960) / unitat) % 2 != 0;   // avall als temps, amunt entremig
+    return true;
+}
+
+void PianoRoll::posaCop (const CasellaRasgueig& c, const guitarra::Pas& nou, const juce::String& text)
+{
+    const auto* k = clip();
+    if (k == nullptr || c.bloc < 0 || c.bloc >= (int) k->blocs.size()) return;
+    if (k->blocs[(size_t) c.bloc].fix)
+    {
+        info = "Aquest patró té el cadenat posat: botó dret al nom per desbloquejar-lo"_ca;
+        repaint();
+        return;
+    }
+    canviaBlocs ([&] (Clip& x) { blocTriat = guitarra::canviaCop (x, c.bloc, c.ini, c.dur, c.tick, nou); }, text);
+}
+
+void PianoRoll::menuCop (const CasellaRasgueig& c)
+{
+    using namespace mibase::guitarra;
+    const bool hi = c.pas.cop != Cop::Res || c.pas.dit != Dit::Cap;
+    const bool avall = c.pas.cop == Cop::Avall || c.pas.cop == Cop::MutAvall, amunt = c.pas.cop == Cop::Amunt || c.pas.cop == Cop::MutAmunt;
+    const bool mut = c.pas.cop == Cop::MutAvall || c.pas.cop == Cop::MutAmunt;
+    juce::PopupMenu m;
+    m.addSectionHeader ("Aquest cop (només en aquest compàs)"_ca);
+    m.addItem (1, "Avall", true, avall);
+    m.addItem (2, "Amunt", true, amunt);
+    m.addSeparator();
+    m.addItem (3, "Accent", true, hi && c.pas.accent);
+    m.addItem (4, "Fluix", true, hi && c.pas.suau);
+    m.addItem (5, "Palm mute", true, hi && c.pas.tec == Tecnica::Palm);
+    m.addItem (6, "Cordes apagades", true, mut);
+    m.addSeparator();
+    m.addItem (7, "Silenci (talla el so aquí)"_ca, true, c.pas.cop == Cop::Silenci);
+    m.addItem (8, "Treu el cop", hi);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [jo = juce::Component::SafePointer<PianoRoll> (this), c, hi] (int r)
+    {
+        if (jo == nullptr || r <= 0) return;
+        auto p = c.pas;
+        if (r == 7 || r == 8)
+        {
+            p = {};
+            if (r == 7) p.cop = Cop::Silenci;
+            jo->posaCop (c, p, r == 7 ? "Silenci al rasgueig"_ca : "Cop tret"_ca);
+            return;
+        }
+        if (! hi || p.cop == Cop::Silenci) { p = {}; p.cop = c.nouAmunt ? Cop::Amunt : Cop::Avall; }
+        p.dit = Dit::Cap;
+        if (p.cop == Cop::Res) p.cop = c.nouAmunt ? Cop::Amunt : Cop::Avall;
+        const bool m = p.cop == Cop::MutAvall || p.cop == Cop::MutAmunt, am = p.cop == Cop::Amunt || p.cop == Cop::MutAmunt;
+        if (r == 1) p.cop = m ? Cop::MutAvall : Cop::Avall;
+        else if (r == 2) p.cop = m ? Cop::MutAmunt : Cop::Amunt;
+        else if (r == 3) { p.accent = ! p.accent; if (p.accent) p.suau = false; }
+        else if (r == 4) { p.suau = ! p.suau; if (p.suau) p.accent = false; }
+        else if (r == 5) { p.tec = p.tec == Tecnica::Palm ? Tecnica::Obert : Tecnica::Palm; p.cop = am ? Cop::Amunt : Cop::Avall; }
+        else if (r == 6) { p.cop = m ? (am ? Cop::Amunt : Cop::Avall) : (am ? Cop::MutAmunt : Cop::MutAvall); p.tec = Tecnica::Obert; }
+        jo->posaCop (c, p, "Cop canviat"_ca);
+    });
+}
+
+void PianoRoll::pintaRasgueig (juce::Graphics& g)
+{
+    namespace gt = mibase::guitarra;
+    const auto* c = clip();
+    if (c == nullptr || ! rasgueigVisible()) return;
+    const auto z = zonaRasgueig();
+    g.setColour (tema::suau);
+    g.setFont (dibuix::lletra (10.0f, true));
+    g.drawText ("RASGUEIG", juce::Rectangle<int> (0, z.getY(), ampleTeclat() - 6, z.getHeight()), juce::Justification::centredRight);
+    juce::Graphics::ScopedSaveState guarda (g);
+    g.reduceClipRegion (z);
+    const float y0 = (float) z.getY(), h = (float) z.getHeight() - 4.0f, yc = y0 + h * 0.5f;
+    CasellaRasgueig sobre;
+    const bool hiSoc = z.toFloat().contains (ratoli) && ! arrossegaPatro && casellaRasgueig (ratoli, sobre);
+    for (int i = 0; i < (int) c->blocs.size(); ++i)
+    {
+        const auto& b = c->blocs[(size_t) i];
+        if (! b.tipus.empty()) continue;
+        const float x0 = xTick (posTicks() + (double) b.ini), x1 = xTick (posTicks() + (double) (b.ini + b.dur));
+        if (x1 < (float) z.getX() || x0 > (float) z.getRight()) continue;
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillRect (x0 + 1.0f, y0, x1 - x0 - 2.0f, h);
+        const long long pas = pasPrincipal (b), seu = b.passos.empty() || b.pasTicks <= 0 ? 480 : b.pasTicks;
+        const float w = (float) ((double) pas * pxPerTick);
+        const auto v = guitarra::passosTram (b, b.ini, juce::jmin (b.dur, seu * 64));   // el patró sencer (com a molt 64 passos)
+        const auto cicle = b.passos.empty() || b.pasTicks <= 0 ? 0LL : (long long) gt::llegeixPassos (b.passos).size();
+        const float apagat = b.silenciat || b.fix ? 0.45f : 1.0f;
+        for (long long t = 0; t < b.dur; t += pas)
+        {
+            const float xt = xTick (posTicks() + (double) (b.ini + t));
+            if (xt > (float) z.getRight()) break;
+            if (xt + w < (float) z.getX()) continue;
+            const bool temps = t % 960 == 0;
+            if (temps || w >= 14.0f)
+            {
+                g.setColour (juce::Colours::white.withAlpha (temps ? 0.16f : 0.06f));
+                g.fillRect (xt, y0, 1.0f, h);
+            }
+            gt::Pas x;
+            if (t % seu == 0)
+            {
+                const long long q = t / seu;
+                const auto k = (size_t) (cicle > 0 ? q % cicle : q);
+                if (k < v.size() && (cicle > 0 || q == 0)) x = v[k];
+            }
+            const float cx = xt + juce::jmin (margeFletxa, juce::jmax (1.5f, w * 0.5f));
+            const bool aquest = hiSoc && sobre.bloc == i && sobre.tick == b.ini + t;
+            const bool avall = x.cop == gt::Cop::Avall || x.cop == gt::Cop::MutAvall, amunt = x.cop == gt::Cop::Amunt || x.cop == gt::Cop::MutAmunt;
+            const bool mut = x.cop == gt::Cop::MutAvall || x.cop == gt::Cop::MutAmunt, palm = x.tec == gt::Tecnica::Palm;
+            if (aquest)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.12f));
+                g.fillRoundedRectangle (cx - 7.0f, y0 + 1.0f, 14.0f, h - 2.0f, 3.0f);
+            }
+            const auto col = (mut ? tema::textMig : palm ? tema::accent : tema::guitarra).withMultipliedAlpha ((x.suau ? 0.6f : 1.0f) * apagat);
+            g.setColour (col);
+            if (x.dit != gt::Dit::Cap)
+            {
+                static const char* const dits[] = { "", "P", "P2", "I", "M", "A", "Pk", "PA", "T", "Rg" };
+                g.setFont (dibuix::lletra (x.accent ? 13.0f : 11.5f, x.accent));
+                g.drawText (dits[std::clamp ((int) x.dit, 0, 9)], juce::Rectangle<float> (cx - 9.0f, y0, 18.0f, h), juce::Justification::centred);
+            }
+            else if (avall || amunt)
+            {
+                const float llarg = h * (x.accent ? 0.86f : x.suau ? 0.48f : 0.68f) * (x.abast != gt::Abast::Totes ? 0.7f : 1.0f);
+                const float gruix2 = x.accent ? 2.8f : x.suau ? 1.3f : 1.9f;
+                if (w < 11.0f) g.fillRect (cx - 1.0f, avall ? y0 + 2.0f : y0 + h - 2.0f - llarg, juce::jmin (gruix2, w - 1.0f), llarg);   // de lluny: ratlletes
+                else
+                {
+                    const float ya = yc - llarg * 0.5f, yb = yc + llarg * 0.5f, cap = juce::jmin (w * 0.42f, 6.5f) + gruix2;
+                    g.drawArrow ({ cx, avall ? ya : yb, cx, avall ? yb : ya }, gruix2, cap, cap * 0.85f);
+                    if (mut)
+                    {
+                        g.setColour (tema::text.withMultipliedAlpha (apagat));
+                        g.drawLine (cx - 3.5f, yc - 3.5f, cx + 3.5f, yc + 3.5f, 1.4f);
+                        g.drawLine (cx - 3.5f, yc + 3.5f, cx + 3.5f, yc - 3.5f, 1.4f);
+                    }
+                }
+            }
+            else if (x.cop == gt::Cop::Silenci)
+            {
+                g.setColour (tema::textMig.withMultipliedAlpha (apagat));
+                g.fillRect (cx - 4.0f, yc - 1.0f, 8.0f, 2.0f);
+            }
+            else if (w >= 9.0f)
+            {
+                g.setColour (tema::suau.withAlpha (0.7f * apagat));
+                g.fillEllipse (cx - 1.5f, yc - 1.5f, 3.0f, 3.0f);
+            }
+        }
+        // on aniria el cop nou
+        if (hiSoc && sobre.bloc == i && sobre.pas.cop == gt::Cop::Res && sobre.pas.dit == gt::Dit::Cap && ! b.fix)
+        {
+            const float cx = xTick (posTicks() + (double) sobre.tick) + juce::jmin (margeFletxa, juce::jmax (1.5f, w * 0.5f)), l = h * 0.34f;
+            g.setColour (tema::guitarra.withAlpha (0.45f));
+            g.drawArrow ({ cx, sobre.nouAmunt ? yc + l : yc - l, cx, sobre.nouAmunt ? yc - l : yc + l }, 1.9f, 7.0f, 6.0f);
+        }
+    }
 }
 
 std::string PianoRoll::patroBase() const
@@ -2869,9 +3094,9 @@ juce::String PianoRoll::textVeu (const std::string& acord, int pas, long long ti
 
 void PianoRoll::pintaPatrons (juce::Graphics& g)
 {
-    const auto z = zonaPatrons();
     g.setColour (tema::lateral);
-    g.fillRect (z);
+    g.fillRect (zonaPatrons());
+    const auto z = zonaPatrons().withHeight (altPatrons);   // 1.134: a sota hi va el rasgueig
     g.setColour (tema::linia2);
     g.fillRect (z.getX(), z.getY(), z.getWidth(), 1);
     g.setColour (tema::suau);
@@ -2908,10 +3133,10 @@ void PianoRoll::pintaPatrons (juce::Graphics& g)
             dibuix::pintaIcona (g, dibuix::Icona::Cadenat, r.removeFromRight (20.0f).reduced (3.0f, 4.0f), juce::Colours::black);
         g.setColour (juce::Colours::black);
         g.setFont (dibuix::lletra (11.5f, true));
-        const auto nom = (b.passos.empty() ? "Acord sencer"_ca : juce::String::fromUTF8 (b.nom.c_str())) + (b.silenciat ? " (silenciat)"_ca : juce::String());
+        const auto nom = (b.passos.empty() ? "Acord sencer"_ca : juce::String::fromUTF8 (b.nom.c_str())) + (b.retocat ? " (retocat)"_ca : juce::String()) + (b.silenciat ? " (silenciat)"_ca : juce::String());
         g.drawText (nom, r.reduced (5.0f, 0.0f), juce::Justification::centredLeft, true);
         const float wn = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), nom) + 14.0f;
-        if (r.getWidth() > wn + 50.0f && ! b.passos.empty())
+        if (r.getWidth() > wn + 50.0f && ! b.passos.empty() && ! (rasgueigVisible() && b.tipus.empty()))
         {
             g.setColour (juce::Colours::black.withAlpha (0.7f));
             g.setFont (dibuix::lletra (10.5f));

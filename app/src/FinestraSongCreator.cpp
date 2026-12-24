@@ -2747,6 +2747,7 @@ public:
         if (! discs.empty()) triaDisc (0);
         startTimer (250);
         setSize (1240, 720);
+        revisaRitmes();   // 1.135
     }
 
     ~Contingut() override
@@ -3876,6 +3877,7 @@ private:
         }
         if (r.avisSeparacio.isNotEmpty()) missatge = "«"_ca + S (f->meta.titol) + "»: "_ca + r.avisSeparacio;
         const juce::File fl (S (fitxer));
+        if (r.separada) refesAcomp (*f);   // 1.135: els ritmes clars (amb les dades que s'acaben de desar)
         f->analitzadaEl = juce::Time::currentTimeMillis();   // 1.101: per saber quina és la més nova si s'ajunten dues biblioteques
         f->mida = fl.getSize();
         f->data = fl.getLastModificationTime().toMilliseconds();
@@ -4140,7 +4142,64 @@ private:
         auto dades = dadesAmbCompas (f);
         if (! dades || dades->acompAtac.empty()) return;
         auto rc = mibase::lector::reconstrueix (*dades, f.desplacamentCompas, ajustosDe (f));
-        if (rc.analisi.correcte) mibase::cancons::aplicaAcomp (f, rc.acomp);
+        if (! rc.analisi.correcte) return;
+        mibase::cancons::aplicaAcomp (f, rc.acomp);
+        mibase::cancons::aplicaClars (f, *dades, rc);   // 1.135
+    }
+
+    /** 1.135: els ritmes de les cançons que ja hi eren es tornen a mirar un sol cop, amb les dades desades (sense separar
+        res): només es queden els que fa clarament un sol instrument. En segon pla; es desa al final. */
+    void revisaRitmes()
+    {
+        auto feina = std::make_shared<std::vector<mibase::cancons::Fitxa>>();
+        for (auto& f : bib.cancons)
+            if (f.analitzada && f.origen.empty() && f.versioClars < mibase::lector::versioRitmesClars)
+            {
+                mibase::cancons::Fitxa x;   // només el que cal per refer els compassos
+                x.fitxer = f.fitxer; x.seccions = f.seccions; x.compas = f.compas; x.factorTemps = f.factorTemps;
+                x.desplacamentCompas = f.desplacamentCompas; x.ajustosU = f.ajustosU; x.ancoresU = f.ancoresU;
+                feina->push_back (std::move (x));
+            }
+        if (feina->empty()) return;
+        std::thread ([feina, atura = aturaInternet, sp = juce::Component::SafePointer<Contingut> (this)]
+        {
+            for (size_t i = 0; i < feina->size() && ! atura->load(); ++i)
+            {
+                auto& x = (*feina)[i];
+                x.versioClars = mibase::lector::versioRitmesClars;   // si no té dades, tampoc no cal tornar-hi (en analitzar-la es mira)
+                if (auto d = llegeixDadesDe (x.fitxer))
+                {
+                    mibase::lector::canviaTempo (*d, x.factorTemps);
+                    mibase::lector::posaMetrica (*d, x.compas);
+                    const auto rc = mibase::lector::reconstrueix (*d, x.desplacamentCompas, ajustosDe (x));
+                    if (rc.analisi.correcte) mibase::cancons::aplicaClars (x, *d, rc);
+                }
+                if (i % 5 == 0)
+                    juce::MessageManager::callAsync ([sp, i, n = feina->size()]
+                    {
+                        if (sp == nullptr) return;
+                        sp->missatge = "Revisant els ritmes apresos: "_ca + juce::String ((int) i + 1) + " de " + juce::String ((int) n);
+                        sp->repaint();
+                    });
+            }
+            if (atura->load()) return;
+            juce::MessageManager::callAsync ([sp, feina]
+            {
+                if (sp == nullptr) return;
+                int cancons = 0;
+                for (auto& x : *feina)
+                    if (auto* f = sp->bib.busca (x.fitxer); f != nullptr && f->versioClars < mibase::lector::versioRitmesClars)
+                    {
+                        f->clars = x.clars;
+                        f->versioClars = x.versioClars;
+                        if (! f->clars.empty()) ++cancons;
+                    }
+                sp->desa();   // també torna a fer els patrons apresos
+                sp->missatge = "Ritmes revisats: "_ca + juce::String (cancons) + " de " + juce::String ((int) feina->size())
+                             + " cançons en tenen algun de clar (un sol instrument). Els altres patrons apresos s'han tret"_ca;
+                sp->repaint();
+            });
+        }).detach();
     }
 
     bool refaCompassos (const std::string& fitxer)

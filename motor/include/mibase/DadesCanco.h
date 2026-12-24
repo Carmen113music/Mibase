@@ -54,6 +54,7 @@ namespace mibase::lector
         std::map<std::string, EstadistiquesVeu> veu;
         std::vector<CompasAcomp> acomp;   // 1.92: per compàs (com la bateria), si hi ha l'acompanyament separat
         std::vector<CompasPresencia> presencia;   // 1.97: qui toca a cada compàs (buit si les dades no en tenen)
+        std::vector<std::array<float, 3>> dbAltres;   // 1.135: per compàs, el nivell (dB) de la guitarra, el piano i la resta; −999 = no separat
     };
 
     /** 1.67: a partir d'un moment de la cançó (l'inici d'una part), l'u es mou «temps» temps (+ més tard, − més aviat).
