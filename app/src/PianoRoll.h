@@ -217,7 +217,7 @@ protected:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
 private:
-    enum class Zona { Res, Barra, Octava, Teclat, Regla, Graella, VoraCarril, Carril, Pads, Llista, Blocs, Patrons, Variacions };
+    enum class Zona { Res, Barra, Octava, Teclat, Regla, Graella, VoraCarril, Carril, Pads, Llista, Blocs, Patrons, Variacions, Rasgueig };
     enum class Mode { Res, Requadre, Decidint, Mou, DuradaFi, DuradaInici, Dibuixa, Goma, Teclat, Velocitat, LiniaVel, VoraCarril, Regla, Pad, Patro };
     enum class Part { Cos, Inici, Fi };
 
@@ -291,7 +291,7 @@ private:
     // A dalt: pads d'acords, llista de rasgueigs i les seves variacions. Sota la regla: els acords que valen
     // (els de la pista d'Acords, o els posats a mà amb els pads). A baix de tot: la línia dels patrons.
     bool modeGuitarra() const;
-    static constexpr int altBlocs = 22, altPatrons = 30, altFilaLlista = 22;
+    static constexpr int altBlocs = 22, altPatrons = 30, altRasgueig = 38, altFilaLlista = 22;
     int ampleColumna() const { return juce::jlimit (190, 280, getWidth() / 5); }
     bool titolVariacions() const { return ! ambForma() || formaABarra || zonaVariacions().getWidth() >= 84 + 76 + 84; }
     int ampleLlista() const { return 2 * ampleColumna(); }     // llista + variacions
@@ -303,6 +303,16 @@ private:
     juce::Rectangle<int> zonaVariacions() const;   // a la dreta de la llista
     juce::Rectangle<int> zonaBlocs() const;        // sota la regla: els acords
     juce::Rectangle<int> zonaPatrons() const;      // sota la graella: els patrons
+    // 1.134: a sota del nom, el rasgueig dibuixat a tempo; un clic hi treu o hi posa un cop (només en aquell compàs)
+    bool rasgueigVisible() const;                  // només a la guitarra, i si hi cap
+    int altPatronsEf() const { return altPatrons + (rasgueigVisible() ? altRasgueig : 0); }
+    juce::Rectangle<int> zonaRasgueig() const { return zonaPatrons().withTrimmedTop (altPatrons); }
+    struct CasellaRasgueig { int bloc = -1; long long ini = 0, dur = 0, tick = 0; mibase::guitarra::Pas pas; bool nouAmunt = false; };
+    bool casellaRasgueig (juce::Point<float> p, CasellaRasgueig& c) const;
+    static long long pasPrincipal (const mibase::BlocPatro& b);
+    void pintaRasgueig (juce::Graphics& g);
+    void posaCop (const CasellaRasgueig& c, const mibase::guitarra::Pas& nou, const juce::String& text);
+    void menuCop (const CasellaRasgueig& c);
     std::vector<const mibase::guitarra::Patro*> patronsLlista() const;
     std::string patroBase() const;                 // el rasgueig triat, sense la variació
     bool segueixAcords() const;

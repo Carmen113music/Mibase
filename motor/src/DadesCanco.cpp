@@ -430,6 +430,20 @@ namespace mibase::lector
             }
         }
         if (! d.fontValid.empty()) r.presencia = presenciaPerCompas (d.font16, d.fontValid, (int) t0, nComp, a.tempsPerCompas);   // 1.97
+        if (! d.fontValid.empty())   // 1.135
+        {
+            r.dbAltres.assign (nComp, { -999.0f, -999.0f, -999.0f });
+            const int fonts[3] = { PGuitarra, PPiano, PResta };
+            for (size_t f = 0; f < 3; ++f)
+                if (const auto& nv = d.font16[(size_t) fonts[f]]; ! nv.empty())
+                    for (size_t k = 0; k < nComp; ++k)
+                    {
+                        double s = 0.0;
+                        for (size_t j = 0; j < S; ++j)
+                            if (const size_t i = t0 * 4 + k * S + j; i < nv.size()) s += std::pow (10.0, ((double) nv[i] / 3.0 - 80.0) / 10.0);
+                        r.dbAltres[k][f] = (float) (10.0 * std::log10 (s / (double) S + 1.0e-12));
+                    }
+        }
         // 1.108: les cançons ternàries (12/8, 6/8, shuffle): la bateria i el baix en tresets (la de la xarxa ja hi és)
         if (a.ternari)
         {

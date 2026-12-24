@@ -125,6 +125,8 @@ namespace mibase::guitarra
             moments, força, cops fantasma de més, algun amunt que no hi és, rasgueigs que no agafen totes les cordes. */
         double variacio = 0.0;
         unsigned llavor = 1;        // la mateixa llavor dona la mateixa variació
+        bool exacte = false;        // 1.134: la variació no afegeix ni treu cops (patrons retocats a mà)
+        long long pasSo = 0;        // 1.134: el pas per a les durades (0 = el del patró)
     };
     /** Escriu el rasgueig d'un acord: «cordes» són les notes de greu a aguda. Les notes surten en ticks des de 0 i
         no passen de «durada». Avall: totes les cordes, de greu a aguda, la greu més forta. Amunt: només les 4 agudes,
@@ -192,6 +194,12 @@ namespace mibase::guitarra
         les escriu actualitza). Torna'n l'índex. */
     int posaBloc (Clip& c, BlocPatro b);
     void treuBloc (Clip& c, int quin, bool ambNotes);
+    /** 1.134: els passos del rasgueig d'un bloc que cauen a [ini, ini + dur) (ticks del clip), començant pel d'«ini». */
+    std::vector<Pas> passosTram (const BlocPatro& b, long long ini, long long dur);
+    /** 1.134: canvia un sol cop del rasgueig, només al compàs [ini, ini + dur): el bloc es parteix si és més llarg. «tick»: on
+        és el cop (ticks del clip); si cau entre dos passos, els passos d'aquell compàs es parteixen (fins a semicorxeres).
+        Torna el bloc on ha quedat, o −1 si no es pot (amb cadenat o no és de guitarra). */
+    int canviaCop (Clip& c, int quin, long long ini, long long dur, long long tick, const Pas& nou);
     /** 0.61: canvia el pas d'un compàs ([ini, ini + dur), ticks del clip). Torna el pas nou. Amb maxAbs > 0, el pas
         no passa de ±maxAbs (0.62.1: el piano no surt del teclat). */
     int mouVeu (Clip& c, long long ini, long long dur, int delta, int maxAbs = 0);

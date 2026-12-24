@@ -120,6 +120,9 @@ namespace mibase
         int pedal = 1;                // 0 sense · 1 un cop per compàs · 2 dos cops
         std::string compas;
         bool silenciat = false;       // 1.124: hi és però no sona (el Creador els deixa on la guitarra no toca: s'encén amb un clic)
+        // 1.134: retocat cop a cop a la línia del rasgueig: sona exactament el que hi ha dibuixat (sense cops de més ni de menys)
+        bool retocat = false;
+        long long pasSo = 0;          // si s'han partit els passos per afegir-hi un cop, el pas d'abans (per la durada dels apagats); 0 = pasTicks
         bool operator== (const BlocPatro&) const = default;
     };
 

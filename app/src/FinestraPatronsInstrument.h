@@ -292,7 +292,7 @@ public:
                     case 1: t = "Encara no tens preferits.\nClica l'estrella d'un patró i el trobaràs aquí."; break;
                     case 2: t = "Encara no n'has fet servir cap."; break;
                     case 3: t = piano ? "Encara no tens patrons teus de piano." : "Encara no tens patrons teus.\nFes-los amb el botó «Edita» de l'editor."; break;
-                    case 4: t = "Aquí surten els que Mibase aprèn de les teves cançons (al Song Creator)."; break;
+                    case 4: t = "Aquí surten els ritmes que Mibase aprèn de les teves cançons, només quan és clar que els toca un sol instrument.\nObre el Song Creator i els revisa sol."; break;
                     default: t = "Cap patró amb aquest compàs."; break;
                 }
             g.setColour (tema::suau);

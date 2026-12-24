@@ -727,6 +727,14 @@ namespace mibase::cancons
         f.acomp = lector::estadistiquesAcomp (c, sc);
     }
 
+    void aplicaClars (Fitxa& f, const lector::DadesCanco& d, const lector::Reconstruccio& r)
+    {
+        std::vector<std::pair<std::string, std::pair<int, int>>> sc;
+        for (auto& s : f.seccions) sc.push_back ({ s.nom, { s.compasIni, s.compasFi } });
+        f.clars = lector::ritmesClars (d, r, sc);
+        f.versioClars = lector::versioRitmesClars;
+    }
+
     void aplicaPresencia (Fitxa& f, std::vector<lector::CompasPresencia> p) { if (! p.empty()) f.presencia = std::move (p); }
 
     std::map<std::string, lector::EstadistiquesVeu> veuDelGrup (const Biblioteca& b, const std::string& grup)
@@ -1384,6 +1392,18 @@ namespace mibase::cancons
                         v[part] = nlohmann::json::array ({ e.compassos, e.ambSo, std::round (e.sostingut * 100.0) / 100.0, std::round (e.nivell * 100.0) / 100.0, at });
                     }
                 }
+                if (f.versioClars > 0) c["versioClars"] = f.versioClars;   // 1.135
+                if (! f.clars.empty())
+                {
+                    auto& v = c["clars"] = nlohmann::json::object();
+                    for (auto& [part, x] : f.clars)
+                    {
+                        auto at = nlohmann::json::array();
+                        for (double y : x.e.atac) at.push_back (std::round (y * 100.0) / 100.0);
+                        v[part] = nlohmann::json::array ({ std::string (1, x.instrument), x.e.compassos, x.e.ambSo, std::round (x.e.sostingut * 100.0) / 100.0,
+                                                           std::round (x.e.nivell * 100.0) / 100.0, at });
+                    }
+                }
                 if (! f.presencia.empty())   // 1.97
                 {
                     auto& v = c["presencia"] = nlohmann::json::array();
@@ -1584,6 +1604,17 @@ namespace mibase::cancons
                             e.compassos = (int) num (v[0]); e.ambSo = (int) num (v[1]); e.sostingut = num (v[2]); e.nivell = num (v[3]);
                             if (v[4].is_array()) for (size_t i = 0; i < 16 && i < v[4].size(); ++i) e.atac[i] = num (v[4][i]);
                             f.acomp[part] = e;
+                        }
+                    if (auto iv = c.find ("versioClars"); iv != c.end() && iv->is_number_integer()) f.versioClars = iv->get<int>();   // 1.135
+                    if (auto ia = c.find ("clars"); ia != c.end() && ia->is_object())
+                        for (auto& [part, v] : ia->items())
+                        {
+                            if (! v.is_array() || v.size() < 6 || ! v[0].is_string() || v[0].get<std::string>().empty()) continue;
+                            lector::RitmeClar x;
+                            x.instrument = v[0].get<std::string>()[0];
+                            x.e.compassos = (int) num (v[1]); x.e.ambSo = (int) num (v[2]); x.e.sostingut = num (v[3]); x.e.nivell = num (v[4]);
+                            if (v[5].is_array()) for (size_t i = 0; i < 16 && i < v[5].size(); ++i) x.e.atac[i] = num (v[5][i]);
+                            f.clars[part] = x;
                         }
                     if (auto ip = c.find ("presencia"); ip != c.end() && ip->is_array())   // 1.97
                         for (auto& t : *ip)

@@ -129,21 +129,37 @@ namespace mibase::apres
     Patrons dela (const cancons::Biblioteca& b)
     {
         struct Variacio { PartCanco part; guitarra::Patro g; std::optional<piano::Patro> pi; };
-        struct Una { std::string titol, carpeta; guitarra::Patro g; std::optional<piano::Patro> pi; std::vector<Variacio> vars; };
+        struct Una { std::string titol, carpeta; guitarra::Patro g; std::optional<piano::Patro> pi; std::vector<Variacio> vars; bool dePiano = false; };
         std::vector<Una> totes;
+        // 1.135: només dels ritmes clars d'un sol instrument (Fitxa::clars), i només per a aquell instrument
         for (const auto& f : b.cancons)
+        for (const bool dePiano : { false, true })
         {
-            if (! f.analitzada || f.acomp.empty() || f.tempsPerCompas != 4) continue;
+            if (! f.analitzada || f.clars.empty() || f.tempsPerCompas != 4) continue;
+            // amb el separador de 4 no se sap quin instrument és: ho diuen les etiquetes de la cançó; si no diuen res, guitarra
+            bool diuPiano = false, diuGuitarra = false;
+            for (const auto& x : f.etiquetes)
+            {
+                std::string n;
+                for (unsigned char ch : x) n += (char) std::tolower (ch);
+                diuPiano = diuPiano || n.find ("piano") != std::string::npos || n.find ("teclat") != std::string::npos;
+                diuGuitarra = diuGuitarra || n.find ("guitarr") != std::string::npos;
+            }
+            auto val = [&] (const lector::RitmeClar& r)
+            {
+                if (r.instrument == '?') return diuPiano && diuGuitarra ? false : diuPiano == dePiano;
+                return (r.instrument == 'p') == dePiano;
+            };
             const auto titol = titolDe (f);
             // l'original: l'estrofa (o la tornada, o la primera part amb prou cops)
             const lector::EstadistiquesAcomp* base = nullptr;
             for (const char* pref : { "estrofa", "tornada", "" })
             {
-                for (const auto& [part, e] : f.acomp)
+                for (const auto& [part, r] : f.clars)
                 {
                     std::string n;
                     for (unsigned char ch : part) n += (char) std::tolower (ch);
-                    if (n.rfind (pref, 0) == 0 && cops (e)) { base = &e; break; }
+                    if (n.rfind (pref, 0) == 0 && val (r) && cops (r.e)) { base = &r.e; break; }
                 }
                 if (base != nullptr) break;
             }
@@ -151,16 +167,16 @@ namespace mibase::apres
             const auto id = idDe (f.fitxer, "");
             auto g = rasgueig (*base, id, titol);
             if (! g) continue;
-            Una u { titol, {}, *g, basePiano (*base, id + "p", titol), {} };
+            Una u { titol, {}, *g, dePiano ? basePiano (*base, id + "p", titol) : std::nullopt, {}, dePiano };
             u.carpeta = std::string (grup) + ": " + (g->pasTicks == 480 ? "corxeres" : "semicorxeres") + (base->sostingutMig() >= 0.35 ? ", obert" : ", tallat");
-            for (const auto& [part, e] : f.acomp)
+            for (const auto& [part, r] : f.clars)
             {
                 const auto pc = partDe (part);
-                if (! pc || std::any_of (u.vars.begin(), u.vars.end(), [&] (const Variacio& v) { return v.part == *pc; })) continue;
+                if (! pc || ! val (r) || std::any_of (u.vars.begin(), u.vars.end(), [&] (const Variacio& v) { return v.part == *pc; })) continue;
                 const std::string suf = std::string ("~") + sufixPart (*pc);
-                auto gv = rasgueig (e, id + suf, titol + " · " + nomPart (*pc));
+                auto gv = rasgueig (r.e, id + suf, titol + " · " + nomPart (*pc));
                 if (! gv) continue;
-                u.vars.push_back ({ *pc, *gv, basePiano (e, id + "p" + suf, titol + " · " + nomPart (*pc)) });
+                u.vars.push_back ({ *pc, *gv, dePiano ? basePiano (r.e, id + "p" + suf, titol + " · " + nomPart (*pc)) : std::nullopt });
             }
             totes.push_back (std::move (u));
         }
@@ -172,14 +188,14 @@ namespace mibase::apres
         std::vector<Una> unes;
         for (auto& u : totes)
         {
-            const auto k = clauDe (u.g);
+            const auto k = clauDe (u.g) + (u.dePiano ? "/p" : "/g");
             if (std::find (vistes.begin(), vistes.end(), k) != vistes.end()) continue;
             vistes.push_back (k);
             unes.push_back (std::move (u));
         }
 
         // per carpetes de ritme («corxeres, obert»...) i, si en una n'hi ha més de 40, per lletres
-        std::stable_sort (unes.begin(), unes.end(), [] (const Una& x, const Una& y) { return x.carpeta < y.carpeta; });
+        std::stable_sort (unes.begin(), unes.end(), [] (const Una& x, const Una& y) { return std::pair (x.dePiano, x.carpeta) < std::pair (y.dePiano, y.carpeta); });
         constexpr size_t perCarpeta = 40;
         auto inicial = [] (const std::string& t) -> std::string
         {
@@ -193,7 +209,7 @@ namespace mibase::apres
         for (size_t a = 0; a < unes.size();)
         {
             size_t z = a;
-            while (z < unes.size() && unes[z].carpeta == unes[a].carpeta) ++z;
+            while (z < unes.size() && unes[z].carpeta == unes[a].carpeta && unes[z].dePiano == unes[a].dePiano) ++z;
             for (size_t k = a; k < z; k += perCarpeta)
             {
                 const size_t fi = std::min (z, k + perCarpeta);
@@ -203,12 +219,12 @@ namespace mibase::apres
                 {
                     auto& u = unes[i];
                     u.g.grup = g;
-                    res.guitarra.push_back (u.g);
+                    if (! u.dePiano) res.guitarra.push_back (u.g);
                     if (u.pi) { u.pi->grup = g; res.piano.push_back (*u.pi); }
                     for (auto& v : u.vars)
                     {
                         v.g.grup = g;
-                        res.variacionsGuitarra.push_back (v.g);
+                        if (! u.dePiano) res.variacionsGuitarra.push_back (v.g);
                         if (v.pi && u.pi) { v.pi->grup = g; res.variacionsPiano.push_back (*v.pi); }
                     }
                 }

@@ -46,10 +46,10 @@ namespace
             {
                 mibase::cancons::Fitxa f;
                 f.fitxer = fitxer; f.meta.titol = titol; f.analitzada = true;
-                if (semis) f.acomp["Estrofa"] = acompDeProva ({ { 0, 1.0 }, { 3, 0.7 }, { 8, 1.0 }, { 11, 0.7 } }, 0.8);
-                else f.acomp["Estrofa"] = acompDeProva ({ { 0, 1.0 }, { 4, 0.5 }, { 8, 1.0 }, { 12, 0.5 } }, 0.8);
-                f.acomp["Tornada"] = acompDeProva ({ { 0, 1.0 }, { 2, 0.6 }, { 4, 1.0 }, { 6, 0.6 }, { 8, 1.0 }, { 10, 0.6 }, { 12, 1.0 }, { 14, 0.6 } }, 0.1);
-                f.acomp["Intro"] = f.acomp["Tornada"];
+                if (semis) f.clars["Estrofa"].e = acompDeProva ({ { 0, 1.0 }, { 3, 0.7 }, { 8, 1.0 }, { 11, 0.7 } }, 0.8);
+                else f.clars["Estrofa"].e = acompDeProva ({ { 0, 1.0 }, { 4, 0.5 }, { 8, 1.0 }, { 12, 0.5 } }, 0.8);
+                f.clars["Tornada"].e = acompDeProva ({ { 0, 1.0 }, { 2, 0.6 }, { 4, 1.0 }, { 6, 0.6 }, { 8, 1.0 }, { 10, 0.6 }, { 12, 1.0 }, { 14, 0.6 } }, 0.1);
+                f.clars["Intro"] = f.clars["Tornada"];
                 return f;
             };
             b.cancons.push_back (fitxa ("D:/Musica/zeta.mp3", "Zeta", true));
@@ -58,14 +58,14 @@ namespace
             auto nova = fitxa ("D:/Musica/nova.mp3", "Nova", true); nova.analitzada = false; b.cancons.push_back (nova);
             auto tres = fitxa ("D:/Musica/vals.mp3", "Vals", true); tres.tempsPerCompas = 3; b.cancons.push_back (tres);
             const auto r = ap::dela (b);
-            comprova (r.guitarra.size() == 2 && r.piano.size() == 2, "un per cançó, sense el repetit (Beta), ni la no analitzada, ni el 3/4");
+            comprova (r.guitarra.size() == 2 && r.piano.empty(), "un per cançó, sense el repetit (Beta), ni la no analitzada, ni el 3/4");
             if (r.guitarra.size() == 2)
             {
                 comprova (r.guitarra[0].nom == "Alfa" && r.guitarra[1].nom == "Zeta", "el nom és només el títol");
                 comprova (r.guitarra[0].grup == "Après per Mibase: corxeres, obert" && r.guitarra[1].grup == "Après per Mibase: semicorxeres, obert",
                           "carpetes pel ritme: " + r.guitarra[0].grup + " / " + r.guitarra[1].grup);
             }
-            comprova (r.variacionsGuitarra.size() == 4 && r.variacionsPiano.size() == 4, "les variacions: estrofa i tornada de cada cançó (la intro no té botó)");
+            comprova (r.variacionsGuitarra.size() == 4 && r.variacionsPiano.empty(), "les variacions: estrofa i tornada de cada cançó (la intro no té botó)");
             const auto abans = gt::patrons().size();
             ap::posa (r);
             comprova (gt::patrons().size() == abans + 2, "a la llista només hi ha les cançons");
@@ -76,8 +76,6 @@ namespace
                           "el botó «Tornada» és el ritme apres de la tornada");
                 const auto* pt = gt::patro (r.guitarra[0].id + "~pretornada");
                 comprova (pt != nullptr && pt->passos == gt::variacioPart (r.guitarra[0], mibase::PartCanco::PreTornada).passos, "una part que la cançó no té: la variació automàtica de sempre");
-                const auto* pn = gt::patro (r.piano[0].id + "~tornada");
-                comprova (pn != nullptr && pn->piano, "i el piano també té les seves variacions");
             }
             {
                 mibase::creador::Proposta pr; pr.bpm = 110;
@@ -93,8 +91,8 @@ namespace
                 f.fitxer = "D:/M/" + std::to_string (k) + ".mp3"; f.meta.titol = (k < 30 ? "A" : "M") + std::to_string (100 + k); f.analitzada = true;
                 std::vector<std::pair<int, double>> c { { 0, 1.0 } };
                 for (int i = 1; i < 16; ++i) if (at() % 2) c.push_back ({ i, 0.6 + 0.01 * (int) (at() % 30) });
-                f.acomp["Estrofa"] = acompDeProva ({}, 0.8);
-                for (auto [i, x] : c) f.acomp["Estrofa"].atac[(size_t) i] = x * 8;
+                f.clars["Estrofa"].e = acompDeProva ({}, 0.8);
+                for (auto [i, x] : c) f.clars["Estrofa"].e.atac[(size_t) i] = x * 8;
                 b.cancons.push_back (f);
             }
             const auto m = ap::dela (b);
