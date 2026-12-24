@@ -1,5 +1,6 @@
 #include "DeixaAlExtractor.h"
 #include "PianoRoll.h"
+#include "ColorsParts.h"
 #include "EditorRasgueig.h"
 #include "EditorBaix.h"
 #include "FinestraPatronsInstrument.h"
@@ -207,7 +208,7 @@ juce::Rectangle<int> PianoRoll::zonaRegla() const
 }
 juce::Rectangle<int> PianoRoll::zonaGraella() const
 {
-    const int y = zonaRegla().getBottom() + (modeGuitarra() ? altBlocs : 0);   // 0.40: la línia dels blocs
+    const int y = zonaRegla().getBottom() + (modeGuitarra() ? altPartsEf() + altBlocs : 0);   // 0.40: la línia dels blocs
     return { ampleTeclat(), y, getWidth() - ampleTeclat() - gruix,
              juce::jmax (20, baix() - (modePads() ? 0 : altCarrilEf() + 6) - y - (modeGuitarra() ? altPatronsEf() : 0)) };   // 0.41: a sota, la línia dels patrons
 }
@@ -1741,7 +1742,13 @@ void PianoRoll::mouseUp (const juce::MouseEvent& e)
         arrossegaPatro = false;
         mode = Mode::Res;
         setMouseCursor (juce::MouseCursor::NormalCursor);
-        if (deixat) posaPatroA (e.x);
+        guitarra::TrosPart t;
+        if (deixat && partSota (e.position, t))   // 1.137: a la part, tota la part
+        {
+            const auto id = patroArrossegat;
+            posaPatroAPart (t, id, false, [this] (const std::string& i, long long ini, long long dur) { return blocArrossegat (i, ini, dur); });
+        }
+        else if (deixat) posaPatroA (e.x);
         repaint();
         return;
     }
@@ -1911,7 +1918,7 @@ void PianoRoll::paint (juce::Graphics& g)
         pintaOctaves (g);
     }
     if (modePads()) pintaPads (g); else pintaCarril (g);
-    if (modeGuitarra()) { pintaLlista (g); pintaVariacions (g); pintaBlocs (g); pintaPatrons (g); pintaRasgueig (g); }
+    if (modeGuitarra()) { pintaParts (g); pintaLlista (g); pintaVariacions (g); pintaBlocs (g); pintaPatrons (g); pintaRasgueig (g); }
 
     // Vora entre la graella i el carril.
     const auto v = zonaVoraCarril();
@@ -2567,7 +2574,7 @@ void PianoRoll::itemDropped (const SourceDetails& d)
     {
         const bool hi = arrossegaPatro;
         arrossegaPatro = false;
-        if (hi) posaPatroDeixat (d.description.toString(), d.localPosition.x);
+        if (hi) posaPatroDeixat (d.description.toString(), d.localPosition);
         repaint();
         return;
     }
@@ -2653,7 +2660,97 @@ juce::Rectangle<int> PianoRoll::zonaVariacions() const
 juce::Rectangle<int> PianoRoll::zonaBlocs() const
 {
     const auto r = zonaRegla();
-    return { r.getX(), r.getBottom(), r.getWidth(), altBlocs };
+    return { r.getX(), r.getBottom() + altPartsEf(), r.getWidth(), altBlocs };
+}
+
+//==============================================================================
+// 1.137: les parts de la cançó
+//==============================================================================
+int PianoRoll::altPartsEf() const
+{
+    if (! modeGuitarra() || estat.projecte.parts.empty()) return 0;
+    // si l'editor és molt baix, no hi surt (però deixar un patró a la regla fa el mateix)
+    return baix() - zonaRegla().getBottom() - altBlocs - altPatrons - (tipusEina() == 0 ? altRasgueig : 0) - altParts >= 40 ? altParts : 0;
+}
+juce::Rectangle<int> PianoRoll::zonaParts() const
+{
+    const auto r = zonaRegla();
+    return { r.getX(), r.getBottom(), r.getWidth(), altPartsEf() };
+}
+bool PianoRoll::sobreParts (juce::Point<float> p) const
+{
+    const auto r = zonaRegla();
+    return p.x >= (float) r.getX() && p.y >= (float) r.getY() && p.y < (float) (r.getBottom() + altPartsEf());
+}
+bool PianoRoll::partSota (juce::Point<float> p, guitarra::TrosPart& t) const
+{
+    const auto* c = clip();
+    const auto* pt = const_cast<PianoRoll*> (this)->pista();
+    if (c == nullptr || pt == nullptr || ! modeGuitarra() || ! sobreParts (p)) return false;
+    const double k = tickX (p.x) - posTicks();
+    for (auto& x : guitarra::trossosPerParts (estat.projecte, *pt, *c))
+        if (k >= (double) x.ini && k < (double) (x.ini + x.dur)) { t = x; return true; }
+    return false;
+}
+
+void PianoRoll::pintaParts (juce::Graphics& g)
+{
+    const auto z = zonaParts();
+    guitarra::TrosPart sota;
+    const bool hi = arrossegaPatro && partSota (ara, sota);
+    if (z.getHeight() > 0)
+    {
+        g.setColour (tema::lateral);
+        g.fillRect (z.withLeft (0));
+        g.setColour (tema::suau);
+        g.setFont (dibuix::lletra (10.0f, true));
+        g.drawText ("PARTS", juce::Rectangle<int> (0, z.getY(), ampleTeclat() - 6, z.getHeight()), juce::Justification::centredRight);
+    }
+    juce::Graphics::ScopedSaveState guarda (g);
+    g.reduceClipRegion (z.getUnion (zonaRegla()));
+    const auto& p = estat.projecte;
+    if (z.getHeight() > 0)
+        for (int i = 0; i < (int) p.parts.size(); ++i)
+        {
+            const auto& x = p.parts[(size_t) i];
+            const float x0 = xTick (midi::ticks (p, ed::segonsDeCompas (p, x.de))), x1 = xTick (midi::ticks (p, ed::segonsDeCompas (p, x.a)));
+            if (x1 < (float) z.getX() || x0 > (float) z.getRight()) continue;
+            const juce::Rectangle<float> r (x0 + 1.0f, (float) z.getY() + 1.0f, juce::jmax (3.0f, x1 - x0 - 2.0f), (float) z.getHeight() - 2.0f);
+            g.setColour (dibuix::colorPart (x, i).withAlpha (0.75f));
+            g.fillRoundedRectangle (r, 2.5f);
+            // el nom, sempre a la vista encara que la part comenci més a l'esquerra
+            g.setColour (juce::Colours::black);
+            g.setFont (dibuix::lletra (10.5f, true));
+            g.drawText (juce::String::fromUTF8 (x.nom.c_str()), r.withLeft (juce::jmax (r.getX(), (float) z.getX())).reduced (5.0f, 0.0f), juce::Justification::centredLeft, true);
+        }
+    if (hi)
+    {
+        const float x0 = xTick (posTicks() + (double) sota.ini), x1 = xTick (posTicks() + (double) (sota.ini + sota.dur));
+        const auto a = z.getUnion (zonaRegla()).toFloat();
+        g.setColour (tema::accent.withAlpha (0.35f));
+        g.fillRect (x0, a.getY(), x1 - x0, a.getHeight());
+        g.setColour (tema::accent);
+        g.drawRect (x0, a.getY(), x1 - x0, a.getHeight(), 2.0f);
+    }
+}
+
+void PianoRoll::posaPatroAPart (guitarra::TrosPart t, const std::string& id, bool auto_, const std::function<BlocPatro (const std::string&, long long, long long)>& fes)
+{
+    // auto_: la variació de la part; si no, la que s'ha arrossegat
+    t.posa = true;
+    std::string posat = id;
+    if (auto_ && guitarra::partDe (id) == PartCanco::Original && guitarra::patro (guitarra::idPart (id, t.variacio)) != nullptr) posat = guitarra::idPart (id, t.variacio);
+    const auto* p = guitarra::patro (posat);
+    const auto nom = p != nullptr ? juce::String::fromUTF8 (p->nom.c_str()) : "Acord sencer"_ca;
+    const auto part = juce::String::fromUTF8 (t.nom.c_str());
+    int n = 0;
+    canviaBlocs ([&] (Clip& k)
+    {
+        n = guitarra::posaPerParts (estat.projecte, k, { t }, [&] (PartCanco, long long ini, long long dur) { return fes (posat, ini, dur); });
+        blocTriat = -1;
+    }, "Patró «"_ca + nom + "» a tota la part «"_ca + part + "»"_ca);
+    info = n > 0 ? "«"_ca + nom + "» a tota la part «"_ca + part + "»"_ca : "Aquesta part ja té patrons amb cadenat"_ca;
+    repaint();
 }
 juce::Rectangle<int> PianoRoll::zonaPatrons() const
 {
@@ -2666,7 +2763,7 @@ juce::Rectangle<int> PianoRoll::zonaPatrons() const
 //==============================================================================
 bool PianoRoll::rasgueigVisible() const
 {
-    return modeGuitarra() && tipusEina() == 0 && baix() - zonaRegla().getBottom() - altBlocs - altPatrons - altRasgueig >= 50;
+    return modeGuitarra() && tipusEina() == 0 && baix() - zonaRegla().getBottom() - altBlocs - altPatrons - altRasgueig >= 50;   // (la línia de les parts surt només si, a més, hi cap)
 }
 
 /** Cada quant hi ha una casella: les corxeres (o les semicorxeres i els tresets, si el patró ja en fa). */
@@ -3112,7 +3209,7 @@ void PianoRoll::pintaPatrons (juce::Graphics& g)
     {
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (11.0f));
-        g.drawText ("Arrossega aquí un patró de la llista o una variació: un per compàs (o «Biblioteca…» a dalt)"_ca, z.withTrimmedLeft (8), juce::Justification::centredLeft, true);
+        g.drawText ((altPartsEf() > 0 ? "Arrossega aquí un patró: un per compàs. Deixa'l a la part de color de dalt i omplirà tota la part"_ca : "Arrossega aquí un patró de la llista o una variació: un per compàs (o «Biblioteca…» a dalt)"_ca), z.withTrimmedLeft (8), juce::Justification::centredLeft, true);
     }
     for (int i = 0; i < (int) c->blocs.size(); ++i)
     {
@@ -3147,8 +3244,12 @@ void PianoRoll::pintaPatrons (juce::Graphics& g)
     if (arrossegaPatro)
     {
         // On caurà el rasgueig que s'arrossega: tot el compàs de sota el ratolí.
+        // 1.137: a la línia de les parts (o a la regla), tota la part.
         long long ini = 0, dur = 0;
-        if (compasA (juce::roundToInt (ara.x), ini, dur))
+        guitarra::TrosPart part;
+        const bool tota = partSota (ara, part);
+        if (tota) { ini = part.ini; dur = part.dur; }
+        if (tota || compasA (juce::roundToInt (ara.x), ini, dur))
         {
             const float x0 = xTick (posTicks() + (double) ini), x1 = xTick (posTicks() + (double) (ini + dur));
             g.setColour (tema::accent.withAlpha (0.55f));
@@ -3222,15 +3323,21 @@ void PianoRoll::canviaBlocs (const std::function<void (Clip&)>& f, const juce::S
     repaint();
 }
 
+BlocPatro PianoRoll::blocArrossegat (const std::string& id, long long ini, long long dur) const
+{
+    const auto llavor = (unsigned) juce::Random::getSystemRandom().nextInt (0x7fffffff) + 1u;
+    auto b = guitarra::blocDe (guitarra::patro (id), ini, dur, variacioRasgueig, llavor, velRasgueig());
+    if (b.tipus.empty()) { b.forma = guitarra::textForma (formaGuitarra); b.octava = octavaGuitarra; }
+    if (b.tipus == "baix") b.octava = octavaGuitarra;   // 1.121   // 0.49: amb la forma triada (0.66: i l'octava)
+    return b;
+}
+
 void PianoRoll::posaPatroA (int x)
 {
     long long ini = 0, dur = 0;
     const auto* p = guitarra::patro (patroArrossegat);
     if (! compasA (x, ini, dur)) return;
-    const auto llavor = (unsigned) juce::Random::getSystemRandom().nextInt (0x7fffffff) + 1u;
-    auto b = guitarra::blocDe (p, ini, dur, variacioRasgueig, llavor, velRasgueig());
-    if (b.tipus.empty()) { b.forma = guitarra::textForma (formaGuitarra); b.octava = octavaGuitarra; }
-    if (b.tipus == "baix") b.octava = octavaGuitarra;   // 1.121   // 0.49: amb la forma triada (0.66: i l'octava)
+    const auto b = blocArrossegat (patroArrossegat, ini, dur);
     canviaBlocs ([&] (Clip& k) { blocTriat = guitarra::posaBloc (k, b); },
                  "Patró «"_ca + (p != nullptr ? juce::String::fromUTF8 (p->nom.c_str()) : "acord sencer"_ca) + "» a "_ca + posicioTick (estat.projecte, posTicks() + (double) ini));
 }
@@ -3418,14 +3525,24 @@ juce::String PianoRoll::posaPatroParts (const std::string& id, unsigned mans, co
     return s;
 }
 
-void PianoRoll::posaPatroDeixat (const juce::String& descripcio, int x)
+void PianoRoll::posaPatroDeixat (const juce::String& descripcio, juce::Point<int> on)
 {
     const auto t = juce::StringArray::fromTokens (descripcio, ":", {});   // mibase-patro:tipus:mans:id (l'id pot tenir «:»)
     long long ini = 0, dur = 0;
-    if (t.size() < 4 || ! compasA (x, ini, dur)) return;
+    if (t.size() < 4) return;
     const auto id = t.joinIntoString (":", 3).toStdString();
     const auto* p = guitarra::patro (id);
     if (p == nullptr) return;
+    if (guitarra::TrosPart part; partSota (on.toFloat(), part))   // 1.137: a la part, tota la part (amb la seva variació, si no se n'ha triat cap)
+    {
+        preferits::usat (guitarra::arrelDe (id));
+        posaPatroAPart (part, id, true, [this, mans = (unsigned) t[2].getIntValue()] (const std::string& i, long long a, long long d)
+        {
+            return blocFinestra (i, mans, a, d, (unsigned) juce::Random::getSystemRandom().nextInt (0x7fffffff) + 1u);
+        });
+        return;
+    }
+    if (! compasA (on.x, ini, dur)) return;
     preferits::usat (guitarra::arrelDe (id));
     const auto b = blocFinestra (id, (unsigned) t[2].getIntValue(), ini, dur, (unsigned) juce::Random::getSystemRandom().nextInt (0x7fffffff) + 1u);
     canviaBlocs ([&] (Clip& k) { blocTriat = guitarra::posaBloc (k, b); },

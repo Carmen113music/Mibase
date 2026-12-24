@@ -301,7 +301,7 @@ public:
         }
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (11.0f));
-        g.drawFittedText ("Arrossega un patró a un compàs de l'editor per posar-l'hi"_ca, z.getX() + 158, btTriar.getY(), z.getWidth() - 158, btTriar.getHeight(), juce::Justification::centredRight, 2, 0.85f);
+        g.drawFittedText ("Arrossega'l a un compàs de l'editor o, a dalt, a una part de color per omplir-la"_ca, z.getX() + 158, btTriar.getY(), z.getWidth() - 158, btTriar.getHeight(), juce::Justification::centredRight, 2, 0.85f);
     }
 
 private:
@@ -329,7 +329,7 @@ private:
         switch (v)
         {
             case mibase::PartCanco::Estrofa: return "Més buit: només les notes que cauen a temps, deixant sonar"_ca;
-            case mibase::PartCanco::PreTornada: return "Corxeres d'arrel que empenyen cap a la tornada"_ca;
+            case mibase::PartCanco::PreTornada: return "Corxeres d'arrel que empenyen"_ca;
             case mibase::PartCanco::Tornada: return "Ple: l'octava als contratemps i l'u marcat"_ca;
             case mibase::PartCanco::Pont: return "Notes llargues: l'arrel i la quinta"_ca;
             default: return "Tal com és el patró. Les notes surten dels acords (arrel, tercera, quinta…)"_ca;

@@ -11,7 +11,7 @@
     tot és a «altres»: s'hi busca que els cops siguin nets, que es repeteixin i que tots tinguin el mateix registre. */
 namespace mibase::lector
 {
-    constexpr int versioRitmesClars = 1;   // si canvia la manera de mirar-ho, les cançons es tornen a revisar
+    constexpr int versioRitmesClars = 2;   // si canvia la manera de mirar-ho, les cançons es tornen a revisar
     struct RitmeClar
     {
         EstadistiquesAcomp e;    // només dels compassos que fan aquest ritme, i només els seus cops

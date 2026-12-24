@@ -49,6 +49,16 @@ namespace
             comprova (gt::posaPerParts (p, c, v, fes) == 3 && c.blocs.size() == 5 && c.blocs[1] == fix && c.blocs[0].dur == tc && c.blocs[2].ini == 2 * tc && c.blocs[2].dur == 2 * tc
                       && c.notes.size() == 1, "el bloquejat (i les seves notes) no es toca");
 
+            // 1.137: el Pont, segons el que ve després
+            {
+                Projecte q = p;
+                q.parts.clear();
+                q.parts.push_back ({ "a", "Estrofa", 0, 2 }); q.parts.push_back ({ "b", "Pont", 2, 4 }); q.parts.push_back ({ "c", "Estrofa 2", 4, 6 });
+                q.parts.push_back ({ "d", "Pont", 6, 8 }); q.parts.push_back ({ "e", "Tornada", 8, 10 }); q.parts.push_back ({ "f", "Pre-tornada", 10, 12 });
+                const auto w = gt::trossosPerParts (q, q.pistes.back(), q.pistes.back().clips[0]);
+                comprova (w.size() == 6 && w[1].variacio == PartCanco::Original && w[3].variacio == PartCanco::PreTornada && w[5].variacio == PartCanco::PreTornada, "el Pont empeny només si ve una tornada");
+            }
+
             // un altre clip a sobre de la tornada: no el trepitja
             t.clips.push_back (mibase::midi::clipNou (12.0, 20.0));
             v = gt::trossosPerParts (p, t, t.clips[0]);

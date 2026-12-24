@@ -291,7 +291,7 @@ private:
     // A dalt: pads d'acords, llista de rasgueigs i les seves variacions. Sota la regla: els acords que valen
     // (els de la pista d'Acords, o els posats a mà amb els pads). A baix de tot: la línia dels patrons.
     bool modeGuitarra() const;
-    static constexpr int altBlocs = 22, altPatrons = 30, altRasgueig = 38, altFilaLlista = 22;
+    static constexpr int altParts = 16, altBlocs = 22, altPatrons = 30, altRasgueig = 38, altFilaLlista = 22;
     int ampleColumna() const { return juce::jlimit (190, 280, getWidth() / 5); }
     bool titolVariacions() const { return ! ambForma() || formaABarra || zonaVariacions().getWidth() >= 84 + 76 + 84; }
     int ampleLlista() const { return 2 * ampleColumna(); }     // llista + variacions
@@ -361,7 +361,8 @@ private:
     void segueixFinestraPatrons();
     bool finestraEncaixa() const;
     juce::String posaPatroParts (const std::string& id, unsigned mans, const std::vector<mibase::guitarra::TrosPart>& v);
-    void posaPatroDeixat (const juce::String& descripcio, int x);
+    void posaPatroDeixat (const juce::String& descripcio, juce::Point<int> on);
+    mibase::BlocPatro blocArrossegat (const std::string& id, long long ini, long long dur) const;
     std::vector<int> cordesDeProva() const;
     int velRasgueig() const;
     Boto btEditaRasgueig { "Editor", dibuix::Icona::Llapis, Boto::Estil::Secundari };
@@ -378,6 +379,13 @@ private:
     void posaForma (mibase::guitarra::Forma f, bool tambeBloc);
     bool ambForma() const { return modeGuitarra() && ! modePiano(); }
     int desplLlista = 0, blocTriat = -1, acordTriat = -1;
+    // 1.137: les parts de la cançó, en color, sota la regla: un patró que s'hi deixa omple tota la part
+    int altPartsEf() const;
+    juce::Rectangle<int> zonaParts() const;
+    bool sobreParts (juce::Point<float> p) const;   // a la regla o a la línia de les parts
+    bool partSota (juce::Point<float> p, mibase::guitarra::TrosPart& t) const;
+    void pintaParts (juce::Graphics& g);
+    void posaPatroAPart (mibase::guitarra::TrosPart t, const std::string& id, bool auto_, const std::function<mibase::BlocPatro (const std::string&, long long, long long)>& fes);
     std::string patroArrossegat;      // id del rasgueig que s'està arrossegant cap a un compàs
     bool arrossegaPatro = false;
     std::array<unsigned, 128> serieEscolta {};   // 0.46: quina encesa de l'escolta té cada nota (0 = apagada)
