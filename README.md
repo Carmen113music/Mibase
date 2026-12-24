@@ -890,6 +890,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.136.0** — **Song Creator**: al Lector, els discs surten tancats: d'entrada només es veuen els noms dels grups, i clicant-ne un surten els seus discs.
 - **1.135.0** — **Patrons apresos, només quan és clar que toca un sol instrument**, també amb la separació de la targeta gràfica. Ja no es fa la mitjana de tots els compassos (d'aquí sortien tantes corxeres): s'agafa un ritme que es repeteix igual, i si no és clar no s'aprèn res. Els que s'havien après abans desapareixen de les llistes; el primer cop que s'obre el Song Creator, revisa totes les cançons amb el que ja tenia desat, sense tornar a separar res.
 - **1.134.0** — **Rasgueig editable**: a sota del nom del patró de guitarra, les fletxes a tempo; un clic treu o posa un cop, només en aquell compàs, i amb el botó dret se'n tria l'accent, el palm mute…
 - **1.133.0** — **Biblioteca de patrons nova (guitarra, piano i baix)**: finestra que es queda oberta, el ritme en petit a cada fila, preferits, recents, meus i apresos, només els del compàs de la cançó, «Escolta en triar», **arrossegar un patró a un compàs** i **«Posa'l per parts»**. Les parts es diuen Estrofa, Pont, Tornada i C a tot arreu (també a la bateria i a la regla). Els patrons apresos de les cançons posaven el Pont a la C: arreglat. Posar un patró al mig d'un de llarg ja no deixa la resta sense patró. **E/S al costat de Rec** a totes les pistes. Els textos dels botons ja no es tallen pels dos costats.
@@ -1066,7 +1067,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
   - **Inserts**: arrossega un efecte sobre un altre de la mateixa pista i s'intercanvien. Amb Ctrl, el copies (amb els mateixos ajustos) a una altra casella, també d'una altra pista. Sense Ctrl, a una altra pista, el mous. Fora de les caselles, el treus (com abans).
   - **Enviaments**: clica un enviament (no la llumeta) i surt un fader amb la quantitat que s'envia. Mou-lo sense deixar anar; doble clic: 0 dB.
 - **1.58.0** — Song Creator, Lector:
-  - **Discs agrupats per grup**: cada grup té una capçalera (clic per plegar-lo o desplegar-lo) i a sota els seus discs. Amb el botó dret pots canviar el nom d'un grup (si ja n'hi ha un amb aquest nom, s'ajunten amb els seus estils), canviar el nom d'un disc o moure el disc a un altre grup.
+  - **Discs agrupats per grup**: cada grup té una capçalera (d'entrada surt tancat; clic per obrir-lo o tancar-lo) i a sota els seus discs. Amb el botó dret pots canviar el nom d'un grup (si ja n'hi ha un amb aquest nom, s'ajunten amb els seus estils), canviar el nom d'un disc o moure el disc a un altre grup.
   - **Estructura**: quan deixes anar un límit arrossegat, sona la part que comença al límit nou (si ja sonava alguna cosa, s'atura abans). Un clic a la franja ho atura.
   - **Bateria i baix per separat**: primer la bateria de cada part, després el baix, en una zona amb barra per baixar si no hi cap.
 - **1.57.0** — **Song Creator: escoltar la proposta**. A la pestanya Crear:

@@ -2498,7 +2498,7 @@ public:
             if (e.mods.isPopupMenu()) { menuDisc (fd); return; }
             if (fd.disc < 0)
             {
-                if (! plegats.erase (fd.grup)) plegats.insert (fd.grup);
+                if (! desplegats.erase (fd.grup)) desplegats.insert (fd.grup);
                 const int abans = discTriat;
                 omplFilesDiscs();
                 if (abans >= 0) triaDisc (abans, false);
@@ -2744,7 +2744,6 @@ public:
         buit.setInterceptsMouseClicks (false, false);
         addChildComponent (buit);
         omplDiscs();
-        if (! discs.empty()) triaDisc (0);
         startTimer (250);
         setSize (1240, 720);
         revisaRitmes();   // 1.135
@@ -3621,7 +3620,7 @@ private:
     // ---- 1.58: discs agrupats per grup ----
     struct FilaDisc { int disc = -1; std::string grup; int discs = 0, cancons = 0, revisades = 0; };
     std::vector<FilaDisc> filesDiscs;
-    std::set<std::string> plegats;
+    std::set<std::string> desplegats;   // 1.136: d'entrada tots tancats, només els noms dels grups
 
     void omplFilesDiscs()
     {
@@ -3635,7 +3634,7 @@ private:
             cap.grup = gr;
             for (auto& d : discs) if (d.grup == gr) { ++cap.discs; cap.cancons += d.cancons; cap.revisades += d.revisades; }
             filesDiscs.push_back (cap);
-            if (plegats.count (gr) > 0) continue;
+            if (desplegats.count (gr) == 0) continue;
             for (size_t i = 0; i < discs.size(); ++i)
                 if (discs[i].grup == gr) { FilaDisc f; f.disc = (int) i; f.grup = gr; filesDiscs.push_back (f); }
         }
@@ -3647,7 +3646,7 @@ private:
     void triaDisc (int i, bool avisa = true)
     {
         if (i < 0 || i >= (int) discs.size()) { llistaDiscs.deselectAllRows(); return; }
-        if (plegats.erase (discs[(size_t) i].grup) > 0) omplFilesDiscs();
+        if (desplegats.insert (discs[(size_t) i].grup).second) omplFilesDiscs();
         for (size_t r = 0; r < filesDiscs.size(); ++r)
             if (filesDiscs[r].disc == i)
             {
@@ -3668,7 +3667,7 @@ private:
             g.fillRect (0, 0, w, h);
             g.setColour (tema::linia.withAlpha (0.6f));
             g.drawHorizontalLine (h - 1, 0.0f, (float) w);
-            dibuix::pintaIcona (g, plegats.count (fd.grup) > 0 ? dibuix::Icona::Fletxa : dibuix::Icona::FletxaAvall,
+            dibuix::pintaIcona (g, desplegats.count (fd.grup) == 0 ? dibuix::Icona::Fletxa : dibuix::Icona::FletxaAvall,
                                 juce::Rectangle<float> (8.0f, (float) h / 2.0f - 6.0f, 12.0f, 12.0f), tema::textMig);
             g.setColour (tema::text);
             g.setFont (dibuix::lletra (13.0f, true));
