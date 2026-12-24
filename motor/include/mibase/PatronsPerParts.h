@@ -29,4 +29,7 @@ namespace mibase::guitarra
         no es toquen (el bloc els envolta). Torna quantes parts ha posat. */
     int posaPerParts (const Projecte& p, Clip& c, const std::vector<TrosPart>& trossos,
                       const std::function<BlocPatro (PartCanco, long long ini, long long dur)>& fes);
+    /** 1.138: el mateix per a la bateria: «posa» escriu a [ini, fi) i torna quantes notes hi ha posat. */
+    int posaPerParts (const Projecte& p, Clip& c, const std::vector<TrosPart>& trossos,
+                      const std::function<int (Clip&, PartCanco, long long ini, long long fi)>& posa);
 }

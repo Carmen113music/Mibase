@@ -778,6 +778,15 @@ A l'editor, amb **Patrons de guitarra**, **de piano** o **de baix**, clica el no
 - **Posa'l per parts…**: surten les parts de la regla i quina variació anirà a cadascuna. Canvia la que vulguis o destria-la, i **Posa'l**. Els patrons amb cadenat no es toquen, un **Pont** només porta la variació que empeny si després ve una tornada (si no, l'original), el clip s'allarga si cal (sense trepitjar el següent) i un sol **Ctrl+Z** ho desfà tot.
 - **Noms de les parts**: **Estrofa · Pont · Tornada · C**. El Pont és la part d'abans de la tornada (abans «Pre-tornada») i la C és la part diferent (abans «Pont»). El so i els projectes antics no canvien. En crear o canviar una part a la regla hi ha els noms fets: Intro, Estrofa, Pont, Tornada, C, Solo, Interludi, Final, D, E i F.
 
+### Bateria: línia de patrons i ritmes teus (1.138)
+
+- **Línia «Patrons» al Drumpad**, a sota de les files: ensenya quin ritme hi ha a cada tros. **Doble clic** obre la biblioteca de ritmes; en un ritme ja posat, tries un altre ritme i **Posa'l a la pista** el canvia (amb «Bloc triat» encès).
+- **Botó dret** en un ritme posat: **Canvia el ritme…**, **Variació** (Original, Estrofa, Pont, Tornada, C, Sense tall), **Desa aquests compassos com a ritme meu…** i **Treu el patró**. Els cops que has fet a mà es queden.
+- **Biblioteca de ritmes**: funciona com la de guitarra i piano. Es queda oberta, cada fila ensenya el ritme en petit, i hi ha estrella, **Tots · Preferits · Recents · Meus · Apresos**, «Només 4/4», «Escolta en triar» i **Posa'l per parts…**. També pots **arrossegar** un ritme a un compàs o, a dalt, a una part de color per omplir-la.
+- **Ritmes teus**: de 1 a 4 compassos, en 4/4 o 3/4 i a setzenes (els tresets, de moment, no). Es guarden a `Documents\Mibase\RitmesBateria.json`. Per esborrar-ne un, botó dret a la llista.
+- **Apresos**: els ritmes de bateria de les cançons analitzades al Lector del Song Creator, amb les teves correccions. Si en corregeixes un al Lector, aquí també canvia; el que ja tens posat en una cançó no es toca.
+- **Notes en carril** (Piano Roll i Drumpad): si arrossegues notes **amunt o avall**, només canvien de nota o de so i **no es mouen mai de lloc en el temps**. Si les arrossegues cap als costats, només es mouen en el temps. Mana el primer moviment.
+
 ### Progrés a tot arreu (1.132)
 - **Exporta**, **Print**, **Consolida el comp**, **Acords d'un àudio** i carregar una **cançó de referència** obren la finestra que diu què s'està fent, amb el percentatge i **Atura** (o Esc). Si atures, no queda res a mitges; si exportaves diversos fitxers, els que ja estaven fets es queden.
 - Amb instruments VST3 (Kontakt…) hi surt «Esperant que carregui l'instrument», i la finestra ja no es queda quieta mentrestant.
@@ -891,6 +900,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.138.0** — **Bateria amb patrons a la vista**: línia de patrons al Drumpad (canviar el ritme, la variació, treure'l o desar-lo com a teu), biblioteca de ritmes que es queda oberta, amb preferits, recents, meus i apresos, i arrossegar un ritme a un compàs o a tota una part. Els ritmes de bateria del Lector surten a «Apresos» amb les correccions. **Notes en carril**: en moure notes amunt o avall no perden mai la posició en el temps, ni s'allarguen si les agafes per la vora.
 - **1.137.0** — **Patrons a tota una part d'un sol cop**: a l'editor surten les parts de la cançó en color i, si hi deixes un patró, omple tota la part. **Aprendre patrons**: n'hi ha prou que el ritme es repeteixi en dos compassos si són la meitat de la part (abans, quatre), i un accent molt marcat ja no fa que es perdin els altres cops; les cançons es tornen a revisar soles. Un Pont que no va seguit d'una tornada porta el patró original.
 - **1.136.0** — **Song Creator**: al Lector, els discs surten tancats: d'entrada només es veuen els noms dels grups, i clicant-ne un surten els seus discs.
 - **1.135.0** — **Patrons apresos, només quan és clar que toca un sol instrument**, també amb la separació de la targeta gràfica. Ja no es fa la mitjana de tots els compassos (d'aquí sortien tantes corxeres): s'agafa un ritme que es repeteix igual, i si no és clar no s'aprèn res. Els que s'havien après abans desapareixen de les llistes; el primer cop que s'obre el Song Creator, revisa totes les cançons amb el que ja tenia desat, sense tornar a separar res.

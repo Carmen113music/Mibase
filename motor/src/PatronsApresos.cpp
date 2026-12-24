@@ -126,6 +126,72 @@ namespace mibase::apres
         std::string clauDe (const guitarra::Patro& g) { return guitarra::textPassos (g.passos) + "/" + std::to_string (g.pasTicks); }
     }
 
+    namespace
+    {
+        /** 1.138: el ritme d'una part del Lector en un patró de 4 compassos (el quart, amb el redoble si en té). */
+        std::optional<bateria::GraellaPatro> graellaBateria (const lector::PatroBateria& p)
+        {
+            using namespace bateria;
+            if (p.buit() || p.caselles != 16) return std::nullopt;
+            GraellaPatro g;
+            for (auto& t : g.p) t.assign ((size_t) llargPatro, '-');
+            int bombo = 0, caixa = 0;
+            for (int b = 0; b < compassosPatro; ++b)
+            {
+                const auto& q = b == compassosPatro - 1 && p.teRedoble ? p.redoble : p.compassos[(size_t) b % p.compassos.size()];
+                int plats = 0;
+                for (auto v : q[lector::Plat]) plats += v > 0;
+                // al Lector, ride i crash són el mateix carril: si n'hi ha uns quants per compàs, porta el ritme (ride)
+                const int pistes[lector::numCarrils] = { PKK, PSN, PHH, plats >= 3 ? PRD : PCR, PT1, PT2, PFT };
+                for (int c = 0; c < lector::numCarrils; ++c)
+                    for (int x = 0; x < 16; ++x)
+                    {
+                        const int v = q[(size_t) c][(size_t) x];
+                        if (v == 0) continue;
+                        g.p[(size_t) pistes[c]][(size_t) (b * 16 + x)] = c == lector::Caixa && v < 50 ? 'g' : v >= 105 ? 'X' : 'x';
+                        if (b == 0) { bombo += c == lector::Bombo; caixa += c == lector::Caixa; }
+                    }
+            }
+            if (bombo == 0 || caixa == 0) return std::nullopt;   // no és un ritme sencer
+            return g;
+        }
+
+        std::vector<bateria::PatroPropi> bateriaDela (const cancons::Biblioteca& b)
+        {
+            std::vector<bateria::PatroPropi> v;
+            for (const auto& f : b.cancons)
+            {
+                if (! f.analitzada || f.bateria.empty() || f.tempsPerCompas != 4 || cancons::casellesRitme (f) != 16) continue;
+                bateria::PatroPropi p;
+                std::optional<bateria::GraellaPatro> primera;
+                bool corregit = false;
+                for (const auto& sc : f.seccions)
+                {
+                    const auto g = graellaBateria (cancons::patroBateria (f, sc));
+                    if (! g) continue;
+                    if (! primera) primera = g;
+                    corregit = corregit || cancons::bateriaCorregida (f, sc.nom);
+                    if (const auto pc = partDe (sc.nom); pc && ! p.vars[(size_t) *pc]) p.vars[(size_t) *pc] = g;
+                }
+                if (! primera) continue;
+                p.g = p.vars[(size_t) PartCanco::Estrofa] ? *p.vars[(size_t) PartCanco::Estrofa]
+                    : p.vars[(size_t) PartCanco::Tornada] ? *p.vars[(size_t) PartCanco::Tornada] : *primera;
+                p.vars[0].reset();
+                std::uint64_t h = 1469598103934665603ULL;
+                for (unsigned char ch : f.fitxer) { h ^= ch; h *= 1099511628211ULL; }
+                p.num = bateria::primerApres + (int) (h % 2000000000ULL);
+                p.nom = titolDe (f);
+                p.ref = f.meta.grup;
+                p.grup = grup;
+                p.ajuda = corregit ? "De la cançó, amb les teves correccions del Lector" : "De la cançó, tal com l'ha sentida el Lector";
+                if (std::any_of (v.begin(), v.end(), [&] (const bateria::PatroPropi& x) { return x.num == p.num || (x.g == p.g && x.vars == p.vars); })) continue;
+                v.push_back (std::move (p));
+            }
+            std::stable_sort (v.begin(), v.end(), [] (const bateria::PatroPropi& x, const bateria::PatroPropi& y) { return x.nom < y.nom; });
+            return v;
+        }
+    }
+
     Patrons dela (const cancons::Biblioteca& b)
     {
         struct Variacio { PartCanco part; guitarra::Patro g; std::optional<piano::Patro> pi; };
@@ -231,12 +297,14 @@ namespace mibase::apres
             }
             a = z;
         }
+        res.bateria = bateriaDela (b);   // 1.138
         return res;
     }
 
     void posa (const Patrons& p)
     {
         piano::posaApresos (p.piano);
+        bateria::posaApresos (p.bateria);
         guitarra::posaApresos (p.guitarra, p.variacionsGuitarra, p.variacionsPiano);
     }
 }

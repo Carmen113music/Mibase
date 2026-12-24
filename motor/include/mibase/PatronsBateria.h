@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,7 +47,7 @@ namespace mibase::bateria
                                            : caselles == 12 && temps == 3 ? "3/4" : caselles == 9 && temps == 3 ? "9/8" : "4/4"; }
     };
     const std::vector<PatroBat>& patronsBat();
-    const PatroBat* patroBat (int num);
+    const PatroBat* patroBat (int num);   // 1.138: també els propis i els apresos (el punter val fins que es tornen a posar)
 
     enum class Variacio { Original = 0, Estrofa, PreTornada, Tornada, Pont, SenseTall };
     constexpr int numVariacions = 6;
@@ -59,6 +61,32 @@ namespace mibase::bateria
         bool operator== (const GraellaPatro&) const = default;
     };
     GraellaPatro graella (const PatroBat& p, Variacio v = Variacio::Original);
+    // ---- 1.138: els ritmes d'en Roger i els que surten de les cançons del Lector ----
+    struct PatroPropi
+    {
+        int num = 0;                 // propis: 1000..999999; apresos: d'1000000 amunt (sempre el mateix per a la mateixa cançó)
+        std::string nom, ref, grup, ajuda;
+        GraellaPatro g;              // 4 compassos
+        int caselles = 16, temps = 4;
+        std::array<std::optional<GraellaPatro>, numVariacions> vars;   // la variació de debò (de la cançó); si no n'hi ha, es calcula
+    };
+    constexpr int primerPropi = 1000, primerApres = 1000000;
+    void posaPropis (std::vector<PatroPropi> v);
+    void posaApresos (std::vector<PatroPropi> v);
+    const std::vector<PatroPropi>& propis();
+    /** Tots: els de sèrie, els propis i els apresos. */
+    std::vector<const PatroBat*> patronsBatTots();
+    /** Els cops d'uns compassos (1 a 4) d'un clip, com a patró de 4 compassos (es repeteixen fins a omplir-lo), a setzenes. */
+    GraellaPatro graellaDeNotes (const std::vector<Nota>& notes, const std::vector<FilaBateria>& files, long long a, int compassos, long long ticksCompas,
+                                 int caselles = 16);
+
+    // ---- 1.138: la línia de patrons del Drumpad ----
+    /** Posa el patró a [a, fi) i n'apunta el bloc. On ja hi havia un patró, només se'n treuen els cops d'aquell patró (els fets a
+        mà es queden); on no n'hi havia, els de les capes triades, com sempre. Torna quantes notes ha posat. */
+    int posaBloc (Clip& c, const PatroBat& p, Variacio v, unsigned capes, const std::vector<FilaBateria>& files, long long ticksCompas, long long a, long long fi);
+    /** Treu un bloc i els cops que havia posat. */
+    void treuBloc (Clip& c, int quin);
+
     /** Quines capes tenen algun cop. */
     unsigned capesDe (const GraellaPatro& g);
     /** La capa d'una pista del patró (PHH → CapaHihat…). */

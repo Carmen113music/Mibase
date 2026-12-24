@@ -5,6 +5,8 @@
 #include "EditorBaix.h"
 #include "FinestraPatronsInstrument.h"
 #include "PatronsAmagats.h"
+#include "FinestraPatronsBateria.h"
+#include "DialegText.h"
 #include "Guitarres.h"
 #include <mibase/Piano.h>
 #include <mibase/Bateria.h>
@@ -186,6 +188,7 @@ PianoRoll::PianoRoll (EstatEstudi& e, int idx)
 PianoRoll::~PianoRoll()
 {
     finestraPatrons.reset();
+    finestraRitmes.reset();
     apagaProva();
 }
 
@@ -208,9 +211,9 @@ juce::Rectangle<int> PianoRoll::zonaRegla() const
 }
 juce::Rectangle<int> PianoRoll::zonaGraella() const
 {
-    const int y = zonaRegla().getBottom() + (modeGuitarra() ? altPartsEf() + altBlocs : 0);   // 0.40: la línia dels blocs
+    const int y = zonaRegla().getBottom() + (modeGuitarra() ? altPartsEf() + altBlocs : altPartsEf());   // 0.40: la línia dels blocs
     return { ampleTeclat(), y, getWidth() - ampleTeclat() - gruix,
-             juce::jmax (20, baix() - (modePads() ? 0 : altCarrilEf() + 6) - y - (modeGuitarra() ? altPatronsEf() : 0)) };   // 0.41: a sota, la línia dels patrons
+             juce::jmax (20, baix() - (modePads() ? 0 : altCarrilEf() + 6) - y - (modeGuitarra() ? altPatronsEf() : liniaRitmes() ? altPatrons : 0)) };   // 0.41: a sota, la línia dels patrons
 }
 juce::Rectangle<int> PianoRoll::zonaTeclat() const  { auto g = zonaGraella(); const int x0 = bateria() ? 0 : ampleOctava; return { x0, g.getY(), ampleTeclat() - x0, g.getHeight() }; }
 juce::Rectangle<int> PianoRoll::rectOctava (bool amunt) const
@@ -222,7 +225,7 @@ juce::Rectangle<int> PianoRoll::zonaVoraCarril() const
 {
     if (modePads()) return { 0, alcadaBarra + altCarrilEf(), getWidth(), 6 };
     auto g = zonaGraella();
-    return { 0, g.getBottom(), getWidth(), 6 };
+    return { 0, g.getBottom() + (liniaRitmes() ? altPatrons : 0), getWidth(), 6 };
 }
 juce::Rectangle<int> PianoRoll::zonaCarril() const
 {
@@ -241,6 +244,7 @@ PianoRoll::Zona PianoRoll::zonaA (juce::Point<int> p) const
     if (modeGuitarra() && zonaBlocs().contains (p)) return Zona::Blocs;
     if (rasgueigVisible() && zonaRasgueig().contains (p)) return Zona::Rasgueig;   // 1.134
     if (modeGuitarra() && zonaPatrons().contains (p)) return Zona::Patrons;
+    if (liniaRitmes() && zonaPatrons().contains (p)) return Zona::PatronsBat;   // 1.138
     if (modeGuitarra() && zonaVariacions().contains (p)) return Zona::Variacions;
     if (zonaGraella().contains (p)) return Zona::Graella;
     if (modeGuitarra() && zonaLlista().contains (p)) return Zona::Llista;
@@ -1288,6 +1292,19 @@ void PianoRoll::mouseDown (const juce::MouseEvent& e)
         posaCop (cr, nou, hi ? "Cop tret (botó dret: accent, fluix, palm mute…)"_ca : "Cop posat (botó dret: accent, fluix, palm mute…)"_ca);
         return;
     }
+    if (z == Zona::PatronsBat)   // 1.138
+    {
+        const int i = blocBatA (e.getPosition());
+        blocBatTriat = i;
+        repaint();
+        long long ini = 0, dur = 0;
+        if (! compasA (e.x, ini, dur)) return;
+        if (i >= 0) { ini = c->blocsBat[(size_t) i].ini; dur = c->blocsBat[(size_t) i].dur; }
+        if (e.mods.isPopupMenu()) menuRitme (i, ini, dur);
+        else if (e.getNumberOfClicks() >= 2) obreRitmes();
+        else if (i >= 0) info = "Ritme: doble clic = canviar-lo · botó dret = variació, desar-lo o treure'l"_ca;
+        return;
+    }
     if (z == Zona::Patrons)
     {
         const int i = blocA (e.getPosition());
@@ -1398,6 +1415,7 @@ void PianoRoll::mouseDown (const juce::MouseEvent& e)
         comencaCanvi();
         triadesInici = triadesNotes;
         mode = toc0.part == Part::Fi ? Mode::DuradaFi : toc0.part == Part::Inici ? Mode::DuradaInici : Mode::Decidint;
+        eixMou = 0;
         notaOn (n.to, n.vel);
         info = txt (midi::nomNota (n.to)) + " · "_ca + posicioTick (estat.projecte, tickAbs (n)) + " · vel " + juce::String (n.vel);
         repaint();
@@ -1535,8 +1553,11 @@ void PianoRoll::mouseDrag (const juce::MouseEvent& e)
         }
 
         case Mode::Decidint:
-            if (e.getDistanceFromDragStart() < 4) return;
+            if (e.getDistanceFromDragStart() < 5) return;
             mode = Mode::Mou;
+            // 1.138: en carril, com els clips de la taula: el primer moviment decideix si va en el temps o amunt i avall. Pujant o
+            // baixant notes no es mouen mai del seu lloc (un grup de hihat al ride: només canvia el so).
+            eixMou = std::abs (e.position.x - inici.x) > std::abs (e.position.y - inici.y) ? 1 : 2;
             [[fallthrough]];
         case Mode::Mou:
         {
@@ -1545,12 +1566,12 @@ void PianoRoll::mouseDrag (const juce::MouseEvent& e)
             triadesNotes = triadesInici;
             const double dT = tickX (e.position.x) - tick0;
             const double iniAbs = enganxa (posTicks() + (double) ini0 + dT);
-            const long long dTicks = (long long) std::llround (iniAbs - posTicks()) - ini0;
-            int dTo = toY (e.position.y) - toY (inici.y);
+            const long long dTicks = eixMou == 2 ? 0 : (long long) std::llround (iniAbs - posTicks()) - ini0;
+            int dTo = eixMou == 1 ? 0 : toY (e.position.y) - toY (inici.y);
             if (bateria())
             {
                 // Drumpad: es mou per files (cada cop va a la fila de sota o de sobre, encara que les notes no siguin seguides).
-                const int dF = filaY (e.position.y) - filaY (inici.y);
+                const int dF = eixMou == 1 ? 0 : filaY (e.position.y) - filaY (inici.y);
                 midi::mou (*clip(), triadesNotes, dTicks, 0, -(long long) std::llround (posTicks()));
                 mouFiles (*clip(), triadesNotes, dF);
                 midi::encabeix (estat.projecte, *clip());
@@ -1596,6 +1617,12 @@ void PianoRoll::mouseDrag (const juce::MouseEvent& e)
         case Mode::DuradaInici:
         {
             if (c == nullptr) return;
+            if (eixMou == 0)   // 1.138: agafada per la vora però amunt o avall: es mou de fila, no s'allarga
+            {
+                if (e.getDistanceFromDragStart() < 3) return;
+                eixMou = std::abs (e.position.x - inici.x) >= std::abs (e.position.y - inici.y) ? 1 : 2;
+                if (eixMou == 2) { mode = Mode::Mou; mouseDrag (e); return; }
+            }
             restaura();
             triadesNotes = triadesInici;
             const double dT = tickX (e.position.x) - tick0;
@@ -1919,6 +1946,7 @@ void PianoRoll::paint (juce::Graphics& g)
     }
     if (modePads()) pintaPads (g); else pintaCarril (g);
     if (modeGuitarra()) { pintaParts (g); pintaLlista (g); pintaVariacions (g); pintaBlocs (g); pintaPatrons (g); pintaRasgueig (g); }
+    else if (liniaRitmes()) { pintaParts (g); pintaRitmes (g); }   // 1.138
 
     // Vora entre la graella i el carril.
     const auto v = zonaVoraCarril();
@@ -2534,6 +2562,7 @@ void PianoRoll::arrossegaAcord (juce::Component& origen, EstatEstudi& estat, con
 bool PianoRoll::isInterestedInDragSource (const SourceDetails& d)
 {
     if (d.description.toString().startsWith ("mibase-sample:")) return bateria();
+    if (d.description.toString().startsWith (FinestraPatronsBateria::prefixArrossega)) return liniaRitmes();   // 1.138
     if (d.description.toString().startsWith (FinestraPatronsInstrument::prefixArrossega))   // 1.133: un patró de la biblioteca
         return clip() != nullptr && modeGuitarra() && d.description.toString().startsWith (FinestraPatronsInstrument::prefixArrossega + juce::String (tipusEina()) + ":");
     if (d.description.toString().startsWith (prefixArrossegaPista)) return fantasmes() != nullptr;
@@ -2548,7 +2577,7 @@ void PianoRoll::itemDragMove (const SourceDetails& d)
         if (damunt != sobreFantasmes) { sobreFantasmes = damunt; actualitzaFantasmes(); repaint(); }
         return;
     }
-    if (d.description.toString().startsWith (FinestraPatronsInstrument::prefixArrossega))
+    if (d.description.toString().startsWith (FinestraPatronsInstrument::prefixArrossega) || d.description.toString().startsWith (FinestraPatronsBateria::prefixArrossega))
     {
         ara = d.localPosition.toFloat();
         arrossegaPatro = d.localPosition.x >= ampleTeclat() && d.localPosition.y >= zonaRegla().getY() && d.localPosition.y <= zonaPatrons().getBottom();
@@ -2575,6 +2604,14 @@ void PianoRoll::itemDropped (const SourceDetails& d)
         const bool hi = arrossegaPatro;
         arrossegaPatro = false;
         if (hi) posaPatroDeixat (d.description.toString(), d.localPosition);
+        repaint();
+        return;
+    }
+    if (d.description.toString().startsWith (FinestraPatronsBateria::prefixArrossega))   // 1.138
+    {
+        const bool hi = arrossegaPatro;
+        arrossegaPatro = false;
+        if (hi) posaRitmeDeixat (d.description.toString(), d.localPosition);
         repaint();
         return;
     }
@@ -2668,7 +2705,9 @@ juce::Rectangle<int> PianoRoll::zonaBlocs() const
 //==============================================================================
 int PianoRoll::altPartsEf() const
 {
-    if (! modeGuitarra() || estat.projecte.parts.empty()) return 0;
+    if (estat.projecte.parts.empty()) return 0;
+    if (liniaRitmes()) return baix() - zonaRegla().getBottom() - altCarrilEf() - 6 - altPatrons - altParts >= 70 ? altParts : 0;   // 1.138
+    if (! modeGuitarra()) return 0;
     // si l'editor és molt baix, no hi surt (però deixar un patró a la regla fa el mateix)
     return baix() - zonaRegla().getBottom() - altBlocs - altPatrons - (tipusEina() == 0 ? altRasgueig : 0) - altParts >= 40 ? altParts : 0;
 }
@@ -2686,7 +2725,7 @@ bool PianoRoll::partSota (juce::Point<float> p, guitarra::TrosPart& t) const
 {
     const auto* c = clip();
     const auto* pt = const_cast<PianoRoll*> (this)->pista();
-    if (c == nullptr || pt == nullptr || ! modeGuitarra() || ! sobreParts (p)) return false;
+    if (c == nullptr || pt == nullptr || ! (modeGuitarra() || liniaRitmes()) || ! sobreParts (p)) return false;
     const double k = tickX (p.x) - posTicks();
     for (auto& x : guitarra::trossosPerParts (estat.projecte, *pt, *c))
         if (k >= (double) x.ini && k < (double) (x.ini + x.dur)) { t = x; return true; }
@@ -2756,6 +2795,260 @@ juce::Rectangle<int> PianoRoll::zonaPatrons() const
 {
     const auto g = zonaGraella();
     return { g.getX(), g.getBottom(), g.getWidth(), altPatronsEf() };
+}
+
+//==============================================================================
+// 1.138: la línia de patrons de la bateria
+//==============================================================================
+bool PianoRoll::liniaRitmes() const
+{
+    return bateria() && clip() != nullptr && baix() - zonaRegla().getBottom() - altCarrilEf() - 6 - altPatrons >= 70;
+}
+int PianoRoll::blocBatA (juce::Point<int> p) const
+{
+    const auto* c = clip();
+    if (c == nullptr) return -1;
+    const double t = tickX ((float) p.x) - posTicks();
+    for (int i = 0; i < (int) c->blocsBat.size(); ++i)
+        if (const auto& b = c->blocsBat[(size_t) i]; t >= (double) b.ini && t < (double) (b.ini + b.dur)) return i;
+    return -1;
+}
+
+static juce::String nomRitme (const BlocBateria& b)
+{
+    return juce::String::fromUTF8 (b.nom.c_str()) + (b.variacio > 0 ? " · "_ca + juce::String::fromUTF8 (mibase::bateria::nomVariacio ((mibase::bateria::Variacio) b.variacio)) : juce::String());
+}
+
+void PianoRoll::pintaRitmes (juce::Graphics& g)
+{
+    const auto z = zonaPatrons();
+    g.setColour (tema::lateral);
+    g.fillRect (z.withLeft (0));
+    g.setColour (tema::linia2);
+    g.fillRect (z.getX(), z.getY(), z.getWidth(), 1);
+    g.setColour (tema::suau);
+    g.setFont (dibuix::lletra (10.0f, true));
+    g.drawText ("PATRONS", juce::Rectangle<int> (0, z.getY(), ampleTeclat() - 6, z.getHeight()), juce::Justification::centredRight);
+    const auto* c = clip();
+    const auto* pt = const_cast<PianoRoll*> (this)->pista();
+    if (c == nullptr || pt == nullptr) return;
+    juce::Graphics::ScopedSaveState guarda (g);
+    g.reduceClipRegion (z);
+    if (c->blocsBat.empty() && ! arrossegaPatro)
+    {
+        g.setColour (tema::suau);
+        g.setFont (dibuix::lletra (11.0f));
+        g.drawText (altPartsEf() > 0 ? "Doble clic: biblioteca de ritmes. Arrossega'n un aquí (un compàs) o a la part de color de dalt (tota la part)"_ca
+                                     : "Doble clic: biblioteca de ritmes. Arrossega'n un aquí, a un compàs"_ca, z.withTrimmedLeft (8), juce::Justification::centredLeft, true);
+    }
+    const auto color = EstatEstudi::colorPista (*pt);
+    for (int i = 0; i < (int) c->blocsBat.size(); ++i)
+    {
+        const auto& b = c->blocsBat[(size_t) i];
+        const float x0 = xTick (posTicks() + (double) b.ini), x1 = xTick (posTicks() + (double) (b.ini + b.dur));
+        if (x1 < (float) z.getX() || x0 > (float) z.getRight()) continue;
+        const auto r = juce::Rectangle<float> (x0 + 1.0f, (float) z.getY() + 3.0f, juce::jmax (4.0f, x1 - x0 - 2.0f), (float) z.getHeight() - 6.0f);
+        g.setColour (color.withAlpha (i == blocBatTriat ? 0.95f : 0.6f));
+        g.fillRoundedRectangle (r, 3.0f);
+        if (i == blocBatTriat) { g.setColour (tema::text); g.drawRoundedRectangle (r, 3.0f, 1.2f); }
+        g.setColour (juce::Colours::black);
+        g.setFont (dibuix::lletra (12.0f, true));
+        g.drawText (nomRitme (b), r.withLeft (juce::jmax (r.getX(), (float) z.getX())).reduced (6.0f, 0.0f), juce::Justification::centredLeft, true);
+    }
+    if (arrossegaPatro)
+    {
+        long long ini = 0, dur = 0;
+        guitarra::TrosPart part;
+        const bool tota = partSota (ara, part);
+        if (tota) { ini = part.ini; dur = part.dur; }
+        if (tota || compasA (juce::roundToInt (ara.x), ini, dur))
+        {
+            const float x0 = xTick (posTicks() + (double) ini), x1 = xTick (posTicks() + (double) (ini + dur));
+            g.setColour (tema::accent.withAlpha (0.55f));
+            g.fillRoundedRectangle (x0 + 1.0f, (float) z.getY() + 3.0f, x1 - x0 - 2.0f, (float) z.getHeight() - 6.0f, 3.0f);
+        }
+    }
+}
+
+void PianoRoll::obreRitmes()
+{
+    const auto* c = clip();
+    if (c == nullptr || ! bateria()) return;
+    if (finestraRitmes == nullptr)
+    {
+        auto f = std::make_unique<FinestraPatronsBateria>();
+        juce::Component::SafePointer<PianoRoll> jo (this);
+        f->ticksCompas = [jo] { return jo != nullptr ? (long long) midi::ticksPerCompas (jo->estat.projecte) : 3840LL; };
+        f->msPerTick = [jo] { return jo != nullptr ? 60000.0 / (juce::jmax (20.0, edicio::tramA (jo->estat.projecte, jo->estat.capcal).tempo) * (double) ticksPerNegra) : 0.52; };
+        f->files = [jo] { auto* t = jo != nullptr ? jo->pista() : nullptr; return t != nullptr ? t->files : std::vector<FilaBateria>(); };
+        f->compasCanco = [jo] () -> std::string { return jo != nullptr ? std::to_string (jo->estat.projecte.compasNum) + "/" + std::to_string (jo->estat.projecte.compasDen) : std::string(); };
+        f->onEscolta = [jo] (const std::vector<Nota>& notes) { if (jo != nullptr) jo->escoltaNotes (notes); };
+        f->onAtura = [jo] { if (jo != nullptr) jo->paraEscolta(); };
+        f->onDesfes = [jo] (bool refer) { if (jo != nullptr && jo->onDesfes) jo->onDesfes (refer); };
+        f->parts = [jo] () -> std::vector<guitarra::TrosPart>
+        {
+            if (jo == nullptr || jo->clip() == nullptr || jo->pista() == nullptr) return {};
+            return guitarra::trossosPerParts (jo->estat.projecte, *jo->pista(), *jo->clip());
+        };
+        f->onPosa = [jo] (const mibase::bateria::PatroBat& p, mibase::bateria::Variacio v, unsigned capes, int on) { return jo != nullptr ? jo->posaRitme (p.num, (int) v, capes, on) : juce::String(); };
+        f->onPosaParts = [jo] (int num, unsigned capes, const std::vector<guitarra::TrosPart>& v) { return jo != nullptr ? jo->posaRitmeParts (num, capes, v) : juce::String(); };
+        f->comenca();
+        finestraRitmes = std::make_unique<FinestraRitmesFlotant> (std::move (f), [jo] { if (jo != nullptr) jo->finestraRitmes.reset(); });
+    }
+    if (blocBatTriat >= 0 && blocBatTriat < (int) c->blocsBat.size())
+        finestraRitmes->panell->mostra (c->blocsBat[(size_t) blocBatTriat].num, c->blocsBat[(size_t) blocBatTriat].variacio);
+    else finestraRitmes->panell->refresca();
+    finestraRitmes->toFront (true);
+}
+
+void PianoRoll::posaRitmeA (int num, int variacio, unsigned capes, long long ini, long long dur, const juce::String& on)
+{
+    namespace bt = mibase::bateria;
+    const auto* p = bt::patroBat (num);
+    const auto* t = pista();
+    if (p == nullptr || t == nullptr || clip() == nullptr) return;
+    const auto files = t->files;
+    const auto tc = midi::ticksPerCompas (estat.projecte);
+    const juce::String nom = juce::String::fromUTF8 (p->nom);
+    int n = 0;
+    canviaBlocs ([&] (Clip& k)
+    {
+        n = bt::posaBloc (k, *p, (bt::Variacio) variacio, capes, files, tc, ini, ini + dur);
+        blocBatTriat = -1;
+        for (int i = 0; i < (int) k.blocsBat.size(); ++i) if (k.blocsBat[(size_t) i].ini == ini) blocBatTriat = i;
+    }, "Ritme «"_ca + nom + "» "_ca + on);
+    if (n == 0) info = "No s'ha posat res: la pista no té cap fila per a aquestes capes"_ca;
+}
+
+juce::String PianoRoll::posaRitme (int num, int variacio, unsigned capes, int on)
+{
+    const auto* c = clip();
+    const auto* p = mibase::bateria::patroBat (num);
+    if (c == nullptr || p == nullptr || ! bateria()) return "Obre un clip al Drumpad (doble clic al clip)"_ca;
+    const auto tc = midi::ticksPerCompas (estat.projecte);
+    const long long a = juce::jmax (0LL, (long long) std::llround (midi::ticks (estat.projecte, c->iniciVisible()) - posTicks()));
+    const long long b = std::llround (midi::ticks (estat.projecte, c->fiVisible()) - posTicks());
+    long long ini = a, dur = b - a;
+    juce::String onText = "a tot el clip"_ca;
+    if (on == 3)
+    {
+        if (blocBatTriat < 0 || blocBatTriat >= (int) c->blocsBat.size()) return "Tria primer un bloc de la línia Patrons (un clic)"_ca;
+        ini = c->blocsBat[(size_t) blocBatTriat].ini;
+        dur = c->blocsBat[(size_t) blocBatTriat].dur;
+        onText = "al bloc triat"_ca;
+    }
+    else if (on != 0)
+    {
+        long long i0 = 0, d0 = 0;
+        const double t = midi::ticks (estat.projecte, estat.capcal);
+        if (! compasDeTick (t, i0, d0) || i0 + d0 <= a || i0 >= b) return "Posa el capçal dins del clip"_ca;
+        ini = juce::jmax (a, i0);
+        dur = juce::jmin (b, ini + (on == 1 ? 4 : 8) * tc) - ini;
+        onText = "a partir del capçal"_ca;
+    }
+    if (dur <= 0) return {};
+    posaRitmeA (num, variacio, capes, ini, dur, onText);
+    return "Posat "_ca + onText + ": "_ca + juce::String::fromUTF8 (p->nom) + ". Els cops fets a mà damunt d'un patró es queden"_ca;
+}
+
+juce::String PianoRoll::posaRitmeParts (int num, unsigned capes, const std::vector<guitarra::TrosPart>& v)
+{
+    namespace bt = mibase::bateria;
+    const auto* p = bt::patroBat (num);
+    const auto* t = pista();
+    if (p == nullptr || t == nullptr || clip() == nullptr || ! bateria()) return "Obre un clip al Drumpad (doble clic al clip)"_ca;
+    const auto files = t->files;
+    const auto tc = midi::ticksPerCompas (estat.projecte);
+    const juce::String nom = juce::String::fromUTF8 (p->nom);
+    int n = 0;
+    canviaBlocs ([&] (Clip& k)
+    {
+        n = guitarra::posaPerParts (estat.projecte, k, v, [&] (Clip& x, PartCanco q, long long ini, long long fi) { return bt::posaBloc (x, *p, (bt::Variacio) (int) q, capes, files, tc, ini, fi); });
+        blocBatTriat = -1;
+    }, "Ritme «"_ca + nom + "» per parts"_ca);
+    return "Posat: "_ca + nom + " a "_ca + juce::String (n) + (n == 1 ? " part"_ca : " parts"_ca) + ". Ctrl+Z ho desfà tot"_ca;
+}
+
+void PianoRoll::posaRitmeDeixat (const juce::String& descripcio, juce::Point<int> on)
+{
+    const auto t = juce::StringArray::fromTokens (descripcio, ":", {});   // mibase-ritme:variació:capes:número
+    if (t.size() < 4 || clip() == nullptr) return;
+    const int num = t[3].getIntValue();
+    int var = juce::jlimit (0, mibase::bateria::numVariacions - 1, t[1].getIntValue());
+    const auto capes = (unsigned) t[2].getIntValue();
+    preferits::usat (FinestraPatronsBateria::idDe (num));
+    if (guitarra::TrosPart part; partSota (on.toFloat(), part))   // tota la part, amb la seva variació si no se n'ha triat cap altra
+    {
+        if (var == 0) var = (int) part.variacio;
+        part.posa = true;
+        if (var < numPartsCanco) { part.variacio = (PartCanco) var; posaRitmeParts (num, capes, { part }); }
+        else posaRitmeA (num, var, capes, part.ini, part.dur, {});   // «Sense tall» no és cap part
+        info = "Ritme a tota la part «"_ca + juce::String::fromUTF8 (part.nom.c_str()) + "»"_ca;
+        return;
+    }
+    long long ini = 0, dur = 0;
+    if (compasA (on.x, ini, dur)) posaRitmeA (num, var, capes, ini, dur, "a "_ca + posicioTick (estat.projecte, posTicks() + (double) ini));
+}
+
+void PianoRoll::menuRitme (int quin, long long ini, long long dur)
+{
+    namespace bt = mibase::bateria;
+    const auto* c = clip();
+    if (c == nullptr) return;
+    juce::PopupMenu m;
+    m.addItem (1, quin >= 0 ? "Canvia el ritme…"_ca : "Biblioteca de ritmes…"_ca);
+    if (quin >= 0)
+    {
+        const auto& b = c->blocsBat[(size_t) quin];
+        juce::PopupMenu v;
+        for (int i = 0; i < bt::numVariacions; ++i) v.addItem (10 + i, juce::String::fromUTF8 (bt::nomVariacio ((bt::Variacio) i)), true, b.variacio == i);
+        m.addSubMenu ("Variació"_ca, v, bt::patroBat (b.num) != nullptr && b.nom.find (" + ") == std::string::npos);
+    }
+    m.addSeparator();
+    m.addItem (2, "Desa aquests compassos com a ritme meu…"_ca);
+    if (quin >= 0) { m.addSeparator(); m.addItem (3, "Treu el patró (els cops fets a mà es queden)"_ca); }
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [jo = juce::Component::SafePointer<PianoRoll> (this), quin, ini, dur] (int r)
+    {
+        if (jo == nullptr || r <= 0 || jo->clip() == nullptr) return;
+        const auto& v = jo->clip()->blocsBat;
+        if (quin >= (int) v.size()) return;
+        jo->blocBatTriat = quin;
+        if (r == 1) jo->obreRitmes();
+        else if (r == 2) jo->desaRitme (ini, quin >= 0 ? dur : dur * 4);
+        else if (r == 3) jo->canviaBlocs ([&] (Clip& k) { bt::treuBloc (k, quin); jo->blocBatTriat = -1; }, "Ritme tret"_ca);
+        else if (r >= 10) { const auto b = v[(size_t) quin]; jo->posaRitmeA (b.num, r - 10, b.capes, b.ini, b.dur, "· "_ca + juce::String::fromUTF8 (bt::nomVariacio ((bt::Variacio) (r - 10)))); }
+    });
+}
+
+void PianoRoll::desaRitme (long long ini, long long dur)
+{
+    namespace bt = mibase::bateria;
+    const auto* c = clip();
+    const auto* t = pista();
+    if (c == nullptr || t == nullptr) return;
+    const auto& p = estat.projecte;
+    if (p.compasDen != 4 || (p.compasNum != 4 && p.compasNum != 3)) { info = "De moment només es poden desar ritmes de 4/4 i de 3/4"_ca; repaint(); return; }
+    const auto tc = midi::ticksPerCompas (p);
+    const int compassos = juce::jlimit (1, 4, (int) ((dur + tc / 2) / tc)), caselles = p.compasNum * 4, temps = p.compasNum;
+    const auto g = bt::graellaDeNotes (c->notes, t->files, ini, compassos, tc, caselles);
+    if (bt::capesDe (g) == 0) { info = "Aquests compassos no tenen cap cop de bateria"_ca; repaint(); return; }
+    dialegRitme = std::make_unique<DialegText> ("Desa el ritme"_ca,
+        "Es desen "_ca + juce::String (compassos) + (compassos == 1 ? " compàs"_ca : " compassos"_ca) + ", a setzenes, i el trobaràs a «Meus» amb les seves variacions."_ca, "Desa'l"_ca,
+        [] (const juce::String& n) -> juce::String
+        {
+            if (n.trim().isEmpty()) return "Escriu un nom."_ca;
+            if (ritmesPropis::existeix (n)) return "Ja tens un ritme amb aquest nom."_ca;
+            return {};
+        },
+        [jo = juce::Component::SafePointer<PianoRoll> (this), g, caselles, temps] (const juce::String& n)
+        {
+            if (jo == nullptr) return;
+            const bool be = ritmesPropis::afegeix (n, g, caselles, temps) != 0;
+            jo->info = be ? "Ritme «"_ca + n.trim() + "» desat: és a «Meus»"_ca : "No s'ha pogut escriure el fitxer dels ritmes"_ca;
+            if (jo->finestraRitmes != nullptr) jo->finestraRitmes->panell->refresca();
+            jo->repaint();
+        });
+    DialegText::mostra (*this, dialegRitme);
 }
 
 //==============================================================================

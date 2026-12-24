@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <memory>
 
 namespace mibase::bateria
 {
@@ -65,6 +66,57 @@ namespace mibase::bateria
             }
             return false;
         }
+
+        /** 1.138: un patró que no és de sèrie, amb els seus textos (PatroBat en té els punters). */
+        struct Meu { PatroPropi d; PatroBat p; };
+        using Llista = std::vector<std::unique_ptr<Meu>>;
+        Llista& elsPropis() { static Llista l; return l; }
+        Llista& elsApresos() { static Llista l; return l; }
+        std::vector<PatroPropi>& dadesPropis() { static std::vector<PatroPropi> v; return v; }
+        const Meu* meu (int num)
+        {
+            for (auto* l : { &elsPropis(), &elsApresos() }) for (auto& m : *l) if (m->d.num == num) return m.get();
+            return nullptr;
+        }
+        void munta (std::vector<PatroPropi> v, Llista& l, std::vector<PatroPropi>& dades)
+        {
+            l.clear();
+            for (auto& x : v)
+            {
+                auto m = std::make_unique<Meu>();
+                m->d = x;
+                auto& d = m->d;
+                m->p = { d.num, d.nom.c_str(), d.ref.c_str(), d.grup.c_str(), d.ajuda.c_str(), {}, d.caselles, d.temps };
+                for (int i = 0; i < numPistesPatro; ++i)
+                {
+                    d.g.p[(size_t) i].resize ((size_t) m->p.llarg(), '-');
+                    m->p.files.push_back ({ etiquetes[i], d.g.p[(size_t) i].c_str() });
+                }
+                for (auto& w : d.vars) if (w) for (auto& s : w->p) s.resize ((size_t) m->p.llarg(), '-');
+                l.push_back (std::move (m));
+            }
+            dades = std::move (v);
+        }
+
+        unsigned capaDeNota (const std::vector<FilaBateria>& files, int to)
+        {
+            for (auto& f : files) if (f.nota == to) return capaDeTipus (f.tipus);
+            for (auto& t : tipus()) if (t.nota == to) return capaDeTipus (t.id);
+            return 0;
+        }
+        /** Fa lloc a [a, fi) a la línia de patrons (els cops no es toquen). */
+        void buidaBlocs (std::vector<BlocBateria>& v, long long a, long long fi)
+        {
+            std::vector<BlocBateria> r;
+            for (auto& b : v)
+            {
+                const long long bf = b.ini + b.dur;
+                if (bf <= a || b.ini >= fi) { r.push_back (b); continue; }
+                if (b.ini < a) { auto x = b; x.dur = a - b.ini; r.push_back (x); }
+                if (bf > fi) { auto x = b; x.ini = fi; x.dur = bf - fi; r.push_back (x); }
+            }
+            v = std::move (r);
+        }
     }
 
     const char* nomCapa (int k)
@@ -84,7 +136,56 @@ namespace mibase::bateria
     const PatroBat* patroBat (int num)
     {
         for (auto& p : patronsBat()) if (p.num == num) return &p;
+        if (const auto* m = meu (num)) return &m->p;
         return nullptr;
+    }
+
+    void posaPropis (std::vector<PatroPropi> v)  { munta (std::move (v), elsPropis(), dadesPropis()); }
+    void posaApresos (std::vector<PatroPropi> v) { std::vector<PatroPropi> cap; munta (std::move (v), elsApresos(), cap); }
+    const std::vector<PatroPropi>& propis() { return dadesPropis(); }
+    std::vector<const PatroBat*> patronsBatTots()
+    {
+        std::vector<const PatroBat*> v;
+        for (auto& p : patronsBat()) v.push_back (&p);
+        for (auto* l : { &elsPropis(), &elsApresos() }) for (auto& m : *l) v.push_back (&m->p);
+        return v;
+    }
+
+    GraellaPatro graellaDeNotes (const std::vector<Nota>& notes, const std::vector<FilaBateria>& files, long long a, int compassos, long long tc, int C)
+    {
+        GraellaPatro g;
+        for (auto& s : g.p) s.assign ((size_t) (C * compassosPatro), '-');
+        compassos = std::clamp (compassos, 1, compassosPatro);
+        if (tc <= 0) return g;
+        auto tipusDe = [&] (int to) -> std::string
+        {
+            for (auto& f : files) if (f.nota == to) return f.tipus;
+            for (auto& t : tipus()) if (t.nota == to) return t.id;
+            return {};
+        };
+        for (auto& n : notes)
+        {
+            const auto k = (long long) std::floor ((double) (n.ini - a) * C / (double) tc + 0.5);   // la casella més propera
+            if (k < 0 || k >= (long long) C * compassos) continue;
+            const auto t = tipusDe (n.to);
+            int pi = -1;
+            char ch = n.vel >= 108 ? 'X' : 'x';
+            if (t == "kick") pi = PKK;
+            else if (t == "snare" || t == "rim" || t == "clap") { pi = PSN; if (n.vel < 55) ch = 'g'; }
+            else if (t == "hihat-obert") { pi = PHH; ch = 'o'; }
+            else if (t.rfind ("hihat", 0) == 0) pi = PHH;
+            else if (t == "ride") pi = PRD;
+            else if (t == "crash") pi = PCR;
+            else if (t == "tom-agut") pi = PT1;
+            else if (t == "tom-greu") pi = PFT;
+            else if (t.rfind ("tom", 0) == 0) pi = PT2;
+            if (pi < 0) continue;   // percussió i altres: un patró no en té
+            auto& on = g.p[(size_t) pi][(size_t) k];
+            if (on == '-' || on == 'g' || ch == 'o' || ch == 'X') on = ch;
+        }
+        for (auto& s : g.p)
+            for (int b = compassos; b < compassosPatro; ++b) copiaCompas (s, b % compassos, b);
+        return g;
     }
 
     const char* nomVariacio (Variacio v)
@@ -148,6 +249,7 @@ namespace mibase::bateria
     GraellaPatro graella (const PatroBat& p, Variacio v)
     {
         // 1.108: les caselles per compàs (C), per temps (B: 4 binari, 3 ternari) i el patró sencer (llargPatro)
+        if (const auto* m = p.num >= primerPropi ? meu (p.num) : nullptr; m != nullptr && m->d.vars[(size_t) v]) return *m->d.vars[(size_t) v];   // 1.138
         const int C = p.caselles, T = std::max (1, p.temps), B = p.perTemps(), llargPatro = p.llarg();
         GraellaPatro g;
         for (auto& s : g.p) s.assign ((size_t) llargPatro, '-');
@@ -410,5 +512,50 @@ namespace mibase::bateria
         std::vector<int> cap;
         midi::ordena (c.notes, cap);
         return posades;
+    }
+
+    int posaBloc (Clip& c, const PatroBat& p, Variacio v, unsigned capes, const std::vector<FilaBateria>& files, long long tc, long long a, long long fi)
+    {
+        capes &= CapaTot;
+        if (tc <= 0 || fi <= a || capes == 0) return 0;
+        auto ambPatro = [&] (long long t) { return std::any_of (c.blocsBat.begin(), c.blocsBat.end(), [t] (const BlocBateria& b) { return t >= b.ini && t < b.ini + b.dur; }); };
+        c.notes.erase (std::remove_if (c.notes.begin(), c.notes.end(), [&] (const Nota& x)
+                       { return x.ini >= a && x.ini < fi && (capaDeNota (files, x.to) & capes) != 0 && (x.patro || ! ambPatro (x.ini)); }), c.notes.end());
+        int posades = 0;
+        const auto amaTick = c.notes.size();
+        for (auto n : notesDePatro (p, v, capes, (int) ((fi - a + tc - 1) / tc), tc, files, a))
+        {
+            if (n.ini >= fi) continue;
+            // un cop fet a mà al mateix lloc mana
+            if (std::any_of (c.notes.begin(), c.notes.begin() + (long) amaTick, [&] (const Nota& x) { return x.to == n.to && std::llabs (x.ini - n.ini) < 60; })) continue;
+            n.patro = true;
+            c.notes.push_back (n);
+            ++posades;
+        }
+        // si no són totes les capes, el que hi havia de les altres continua: el bloc en diu els dos noms
+        std::string nom = p.nom;
+        if (capes != CapaTot)
+            for (auto& b : c.blocsBat)
+                if (b.ini < fi && b.ini + b.dur > a && (b.capes & ~capes) != 0 && b.num != p.num)
+                {
+                    nom = b.nom.substr (0, b.nom.find (" + ")) + " + " + p.nom;
+                    break;
+                }
+        unsigned totes = capes;
+        for (auto& b : c.blocsBat) if (b.ini < fi && b.ini + b.dur > a) totes |= b.capes;
+        buidaBlocs (c.blocsBat, a, fi);
+        c.blocsBat.push_back ({ a, fi - a, p.num, nom, (int) v, totes });
+        std::sort (c.blocsBat.begin(), c.blocsBat.end(), [] (const BlocBateria& x, const BlocBateria& y) { return x.ini < y.ini; });
+        std::vector<int> cap;
+        midi::ordena (c.notes, cap);
+        return posades;
+    }
+
+    void treuBloc (Clip& c, int quin)
+    {
+        if (quin < 0 || quin >= (int) c.blocsBat.size()) return;
+        const auto b = c.blocsBat[(size_t) quin];
+        c.notes.erase (std::remove_if (c.notes.begin(), c.notes.end(), [&] (const Nota& x) { return x.patro && x.ini >= b.ini && x.ini < b.ini + b.dur; }), c.notes.end());
+        c.blocsBat.erase (c.blocsBat.begin() + quin);
     }
 }

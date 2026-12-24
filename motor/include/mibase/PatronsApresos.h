@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "mibase/PatronsBateria.h"
 
 namespace mibase::apres
 {
@@ -30,6 +31,8 @@ namespace mibase::apres
         // 1.120: les parts de la cançó (estrofa, pre-tornada, tornada, pont) són les variacions d'aquell patró
         std::vector<guitarra::Patro> variacionsGuitarra;   // id: «<id del patró>~tornada»...
         std::vector<piano::Patro> variacionsPiano;
+        // 1.138: la bateria de cada cançó (amb les correccions fetes al Lector); les parts de la cançó en són les variacions
+        std::vector<bateria::PatroPropi> bateria;
     };
     /** De totes les cançons analitzades en 4/4 de la biblioteca: un patró per cançó, amb les parts com a variacions.
         Els rasgueigs repetits només surten un cop (el de la primera cançó per títol). Van en carpetes pel ritme

@@ -84,4 +84,17 @@ namespace mibase::guitarra
         }
         return n;
     }
+
+    int posaPerParts (const Projecte& p, Clip& c, const std::vector<TrosPart>& trossos, const std::function<int (Clip&, PartCanco, long long, long long)>& posa)
+    {
+        int n = 0;
+        for (const auto& t : trossos)
+        {
+            if (! t.posa || t.dur <= 0 || posa (c, t.variacio, t.ini, t.ini + t.dur) == 0) continue;
+            ++n;
+            const double final = midi::segons (p, midi::ticks (p, c.pos) + (double) (t.ini + t.dur));
+            if (final > c.fiVisible() + 1.0e-6) c.fi = final - c.pos;
+        }
+        return n;
+    }
 }

@@ -118,6 +118,8 @@ private:
     - insereixAcords(): els generadors (arpegis, rasgueigs…) hi afegiran notes MIDI normals.
     - Carril de baix: ara la velocitat; més endavant els controladors (CC1, CC11, CC64, pitch bend…). */
 class FinestraPatronsFlotant;
+class FinestraRitmesFlotant;
+class DialegText;
 namespace mibase::guitarra { struct TrosPart; }
 
 class PianoRoll : public SeccioEstudi, public juce::DragAndDropTarget, public juce::TooltipClient, private juce::ScrollBar::Listener
@@ -217,7 +219,7 @@ protected:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
 private:
-    enum class Zona { Res, Barra, Octava, Teclat, Regla, Graella, VoraCarril, Carril, Pads, Llista, Blocs, Patrons, Variacions, Rasgueig };
+    enum class Zona { Res, Barra, Octava, Teclat, Regla, Graella, VoraCarril, Carril, Pads, Llista, Blocs, Patrons, Variacions, Rasgueig, PatronsBat };
     enum class Mode { Res, Requadre, Decidint, Mou, DuradaFi, DuradaInici, Dibuixa, Goma, Teclat, Velocitat, LiniaVel, VoraCarril, Regla, Pad, Patro };
     enum class Part { Cos, Inici, Fi };
 
@@ -357,6 +359,20 @@ private:
     // 1.133: la biblioteca de patrons és una finestra que es queda oberta
     std::unique_ptr<FinestraPatronsFlotant> finestraPatrons;
     std::string clauFinestra;
+    // 1.138: la línia de patrons del Drumpad
+    bool liniaRitmes() const;
+    int blocBatA (juce::Point<int> p) const;
+    void pintaRitmes (juce::Graphics& g);
+    void menuRitme (int quin, long long ini, long long dur);
+    juce::String posaRitme (int num, int variacio, unsigned capes, int on);
+    juce::String posaRitmeParts (int num, unsigned capes, const std::vector<mibase::guitarra::TrosPart>& v);
+    void posaRitmeDeixat (const juce::String& descripcio, juce::Point<int> on);
+    void posaRitmeA (int num, int variacio, unsigned capes, long long ini, long long dur, const juce::String& on);
+    void desaRitme (long long ini, long long dur);
+    int blocBatTriat = -1;
+    std::unique_ptr<FinestraRitmesFlotant> finestraRitmes;
+    std::unique_ptr<DialegText> dialegRitme;
+    int eixMou = 0;   // 1.138: 1 = només en el temps, 2 = només amunt i avall (el primer moviment decideix, com els clips)
     std::string clauPatrons() const;
     void segueixFinestraPatrons();
     bool finestraEncaixa() const;
@@ -417,6 +433,7 @@ public:
     /** 0.50: escolta unes notes per la pista de l'editor, cadascuna al seu moment (patrons de bateria), i talla l'escolta. */
     void escoltaNotes (const std::vector<mibase::Nota>& notes) { escoltaRasgueig (notes); }
     void paraEscolta() { aturaEscolta(); }
+    void obreRitmes();   // 1.138: la biblioteca de ritmes de bateria
     int numTriades() const { return (int) triadesNotes.size(); }
     /** Posa uns acords als pads de la pista (per ordre, des de la C) i obre el Chord Pad (0.12). */
     void posaPads (const std::vector<std::string>& acords, const std::string& nom);
