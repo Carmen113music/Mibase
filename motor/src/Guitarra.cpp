@@ -28,7 +28,7 @@ namespace mibase
         {
             case PartCanco::Original:   return "Tal com és el patró";
             case PartCanco::Estrofa:    return piano ? "Més suau, i el baix només al principi i a mig compàs" : "Més buida i suau: fora els cops amunt, el que no cau a temps més fluix";
-            case PartCanco::PreTornada: return piano ? "El baix a cada temps, una mica més fort: empeny cap a la tornada" : "Corxeres avall que empenyen, amb els temps marcats i la força que puja";
+            case PartCanco::PreTornada: return piano ? "El baix a cada temps, una mica més fort: empeny" : "Corxeres avall que empenyen, amb els temps marcats i la força que puja";
             case PartCanco::Tornada:    return piano ? "Plena: acords a tots els temps i el baix en octaves" : "Plena i oberta: els forats s'omplen i el 2 i el 4 van marcats";
             case PartCanco::Pont:       return piano ? "De balada: al principi i a mig compàs, deixant sonar" : "Un cop a cada mig compàs, deixant sonar";
         }

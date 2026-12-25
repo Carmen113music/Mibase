@@ -32,8 +32,9 @@ namespace mibase::guitarra
         auto parts = p.parts;
         std::stable_sort (parts.begin(), parts.end(), [] (const Part& a, const Part& b) { return a.de < b.de; });
         long long lliure = std::max (0LL, tick (inici));
-        for (const auto& x : parts)
+        for (size_t i = 0; i < parts.size(); ++i)
         {
+            const auto& x = parts[i];
             const double s0 = std::max (inici, edicio::segonsDeCompas (p, x.de)), s1 = std::min (topall, edicio::segonsDeCompas (p, x.a));
             if (s1 <= s0) continue;
             TrosPart r;
@@ -45,6 +46,13 @@ namespace mibase::guitarra
             if (r.dur < 60) continue;
             lliure = r.ini + r.dur;
             r.variacio = variacioPerPart (x.nom);
+            // 1.137: un pont entre dues estrofes no empeny cap a cap tornada: el patró tal com és (una «Pre-tornada» sí que empeny)
+            if (r.variacio == PartCanco::PreTornada && (i + 1 >= parts.size() || variacioPerPart (parts[i + 1].nom) != PartCanco::Tornada))
+            {
+                std::string n;
+                for (unsigned char ch : x.nom) n += (char) std::tolower (ch);
+                if (n.rfind ("pre", 0) != 0) r.variacio = PartCanco::Original;
+            }
             v.push_back (r);
         }
         return v;
@@ -70,6 +78,19 @@ namespace mibase::guitarra
                 a = std::max (a, ff);
             }
             if (! posat) continue;
+            ++n;
+            const double final = midi::segons (p, midi::ticks (p, c.pos) + (double) (t.ini + t.dur));
+            if (final > c.fiVisible() + 1.0e-6) c.fi = final - c.pos;
+        }
+        return n;
+    }
+
+    int posaPerParts (const Projecte& p, Clip& c, const std::vector<TrosPart>& trossos, const std::function<int (Clip&, PartCanco, long long, long long)>& posa)
+    {
+        int n = 0;
+        for (const auto& t : trossos)
+        {
+            if (! t.posa || t.dur <= 0 || posa (c, t.variacio, t.ini, t.ini + t.dur) == 0) continue;
             ++n;
             const double final = midi::segons (p, midi::ticks (p, c.pos) + (double) (t.ini + t.dur));
             if (final > c.fiVisible() + 1.0e-6) c.fi = final - c.pos;

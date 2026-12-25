@@ -22,6 +22,7 @@ namespace mibase
         int to = 60;             // 0..127 (60 = C4, el do central)
         int vel = 100;           // 1..127
         int canal = 0;           // 0..15
+        bool patro = false;      // 1.138: l'ha posat un patró de bateria (en canviar de patró es treu; els cops fets a mà es queden)
         bool operator== (const Nota&) const = default;
     };
 
@@ -94,6 +95,17 @@ namespace mibase
         bool operator== (const VeuCompas&) const = default;
     };
 
+    /** 1.138: un patró de bateria posat al clip: diu què hi ha a cada tros (els cops són a Clip::notes, amb Nota::patro). */
+    struct BlocBateria
+    {
+        long long ini = 0, dur = 0;   // ticks des de Clip::pos
+        int num = 0;                  // PatroBat::num
+        std::string nom;              // per ensenyar-lo
+        int variacio = 0;             // bateria::Variacio
+        unsigned capes = 31;          // bateria::Capa
+        bool operator== (const BlocBateria&) const = default;
+    };
+
     /** 0.41: bloc de patró dins d'un clip MIDI: el ritme (rasgueig) d'aquell tros. L'acord no és seu: surt de la
         pista d'Acords (si la pista la segueix) o dels acords del clip. Les notes són normals i es reescriuen soles
         quan canvia l'acord o el patró, tret que el bloc estigui «fix» (retocat a mà). Porta el rasgueig sencer en
@@ -157,6 +169,7 @@ namespace mibase
         std::vector<Nota> notes;
         std::vector<EventMidi> events;
         std::vector<BlocPatro> blocs;   // 0.40: per ordre d'inici, sense trepitjar-se
+        std::vector<BlocBateria> blocsBat;   // 1.138: els patrons de bateria, per ordre i sense solapar-se
         std::vector<AcordClip> acords;  // 0.41: acords posats a mà (si la pista no segueix la pista d'Acords)
         std::vector<AcordClip> acordsFixos;   // 0.48: acords fixats a mà en un clip que segueix la pista d'Acords (manen sobre els de la pista)
         std::vector<VeuCompas> veus;    // 0.61: inversions / posicions CAGED per compàs

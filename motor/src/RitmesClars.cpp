@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <functional>
 
 namespace mibase::lector
 {
@@ -18,7 +19,7 @@ namespace mibase::lector
             for (size_t i = 0; i + 1 < 16; ++i)
             {
                 const double mig = 0.5 * (o[i] + o[i + 1]);
-                if (mig < 0.15 || mig > 0.7) continue;
+                if (mig < 0.15 || mig > 0.85) continue;
                 if (o[i + 1] - o[i] > salt) { salt = o[i + 1] - o[i]; tall = mig; }
             }
             if (salt < 0.2) return 0;
@@ -104,7 +105,11 @@ namespace mibase::lector
                 const int mx = *std::max_element (c.atac.begin(), c.atac.end());
                 if (qui == 0 || mx < 60) continue;   // 200 = el que és fort a la cançó
                 Compas x { k, {} };
-                for (size_t i = 0; i < 16; ++i) x.v[i] = (double) c.atac[i] / mx;
+                // 1.137: respecte del tercer cop més fort (en calen tres), que un accent molt marcat no faci semblar fluixos els altres
+                auto o = c.atac;
+                std::nth_element (o.begin(), o.begin() + 2, o.end(), std::greater<>());
+                const double ref = std::max (1.0, (double) o[2]);
+                for (size_t i = 0; i < 16; ++i) x.v[i] = std::min (1.0, (double) c.atac[i] / ref);
                 perInstrument[qui].push_back (x);
             }
             // el ritme que més es repeteix: els compassos que s'assemblen a un d'ells
@@ -117,14 +122,15 @@ namespace mibase::lector
                     for (auto& x : v) if (semblanca (llavor.v, x.v) >= 0.8) g.push_back (x);
                     if (g.size() > grup.size()) { grup = std::move (g); qui = q; }
                 }
-            if (grup.size() < 4) continue;
+            if (grup.size() < 2) continue;
             Fila tipic {};
             for (size_t i = 0; i < 16; ++i)
             {
                 std::vector<double> m;
                 for (auto& x : grup) m.push_back (x.v[i]);
                 std::nth_element (m.begin(), m.begin() + (long) (m.size() / 2), m.end());
-                tipic[i] = m[m.size() / 2];
+                const double alt = m[m.size() / 2];
+                tipic[i] = m.size() % 2 != 0 ? alt : 0.5 * (alt + *std::max_element (m.begin(), m.begin() + (long) (m.size() / 2)));
             }
             double tall = 0.0;
             const uint16_t cops = copsNets (tipic, tall);
@@ -137,8 +143,9 @@ namespace mibase::lector
                 for (size_t i = 0; i < 16; ++i) dolents += (cops >> i & 1) ? x.v[i] < 0.7 * tall : x.v[i] > 1.3 * tall;
                 if (dolents <= 1) els.push_back (x.k);
             }
-            // prou repetit: quatre compassos o més, i quatre de cada deu dels que sonen (així hi cap un ritme de dos compassos)
-            if (els.size() < 4 || (double) els.size() < 0.4 * sonen) continue;
+            // prou repetit: quatre de cada deu dels que sonen (així hi cap un ritme de dos compassos). 1.137: n'hi ha prou amb dos
+            // compassos si són la meitat de la part (en una de quatre, l'últim sovint canvia); abans en calien quatre
+            if (els.size() < 2 || (double) els.size() < (els.size() < 4 ? 0.5 : 0.4) * sonen) continue;
             // les graelles plenes no ensenyen res (ja són als patrons bàsics) i són el que surt quan es barregen instruments
             const uint16_t m = cops | 1;
             if (std::popcount (m) < 3 || m == 0x5555 || m == 0x1111 || m == 0xffff) continue;

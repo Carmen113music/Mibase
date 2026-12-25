@@ -15,7 +15,7 @@
 #include "PatronsAmagats.h"
 #include "PatronsPreferits.h"
 #include "LlistaPerParts.h"
-#include "FinestraFlotant.h"
+#include "FinestraBiblioteca.h"
 #include "EscGlobal.h"
 #include <mibase/Baix.h>
 #include <mibase/Piano.h>
@@ -301,7 +301,7 @@ public:
         }
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (11.0f));
-        g.drawFittedText ("Arrossega un patró a un compàs de l'editor per posar-l'hi"_ca, z.getX() + 158, btTriar.getY(), z.getWidth() - 158, btTriar.getHeight(), juce::Justification::centredRight, 2, 0.85f);
+        g.drawFittedText ("Arrossega'l a un compàs de l'editor o, a dalt, a una part de color per omplir-la"_ca, z.getX() + 158, btTriar.getY(), z.getWidth() - 158, btTriar.getHeight(), juce::Justification::centredRight, 2, 0.85f);
     }
 
 private:
@@ -329,7 +329,7 @@ private:
         switch (v)
         {
             case mibase::PartCanco::Estrofa: return "Més buit: només les notes que cauen a temps, deixant sonar"_ca;
-            case mibase::PartCanco::PreTornada: return "Corxeres d'arrel que empenyen cap a la tornada"_ca;
+            case mibase::PartCanco::PreTornada: return "Corxeres d'arrel que empenyen"_ca;
             case mibase::PartCanco::Tornada: return "Ple: l'octava als contratemps i l'u marcat"_ca;
             case mibase::PartCanco::Pont: return "Notes llargues: l'arrel i la quinta"_ca;
             default: return "Tal com és el patró. Les notes surten dels acords (arrel, tercera, quinta…)"_ca;
@@ -804,41 +804,10 @@ private:
     bool bucle = false;
 };
 
-/** 1.133: la finestra de la biblioteca de patrons. Es queda oberta i a sobre de Mibase fins que es tanca amb la X. */
-class FinestraPatronsFlotant : public juce::DocumentWindow
+/** 1.133: la finestra de la biblioteca de patrons. */
+class FinestraPatronsFlotant : public FinestraBiblioteca<FinestraPatronsInstrument>
 {
 public:
     FinestraPatronsFlotant (std::unique_ptr<FinestraPatronsInstrument> p, std::function<void()> enTancar)
-        : juce::DocumentWindow ("Biblioteca de patrons", juce::Colour (0xff121316), juce::DocumentWindow::closeButton), panell (p.get()), tancar (std::move (enTancar))
-    {
-        setUsingNativeTitleBar (true);
-        setContentOwned (p.release(), true);
-        setResizable (false, false);
-        const auto& d = preferits::dades();
-        const auto lloc = juce::Rectangle<int> (d.x, d.y, getWidth(), getHeight());
-        // on era l'última vegada, si encara es veu (podria ser d'una pantalla que ja no hi és)
-        bool esVeu = false;
-        for (auto& m : juce::Desktop::getInstance().getDisplays().displays)
-            if (m.userArea.contains (lloc.getPosition()) && m.userArea.getIntersection (lloc).getWidth() > 200) esVeu = true;
-        centreWithSize (getWidth(), getHeight());
-        if (d.x >= 0 && esVeu) setTopLeftPosition (d.x, d.y);
-        else if (auto* f = finestraMibase().getComponent())   // el primer cop, a dalt: que es vegi la línia de patrons de l'editor
-            setTopLeftPosition (f->getScreenBounds().getCentreX() - getWidth() / 2, f->getScreenY() + 40);
-        setVisible (true);
-        panell->grabKeyboardFocus();
-        quedaSobreMibase (*this);
-        posat = true;
-    }
-    ~FinestraPatronsFlotant() override
-    {
-        auto& d = preferits::dades();
-        if (posat && (d.x != getX() || d.y != getY())) { d.x = getX(); d.y = getY(); preferits::desa(); }
-    }
-    void closeButtonPressed() override { juce::MessageManager::callAsync ([t = tancar] { if (t) t(); }); }
-    bool keyPressed (const juce::KeyPress& k) override { return panell->keyPressed (k); }
-    FinestraPatronsInstrument* const panell;
-private:
-    std::function<void()> tancar;
-    bool posat = false;
-    juce::TooltipWindow tips { this, 600 };
+        : FinestraBiblioteca<FinestraPatronsInstrument> ("Biblioteca de patrons", std::move (p), std::move (enTancar)) {}
 };

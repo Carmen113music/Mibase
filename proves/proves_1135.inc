@@ -158,6 +158,32 @@ namespace
             comprova (mira ({}, {}, tocat ({ { 0, 1 }, { 2, 1 }, { 4, 1 }, { 6, 1 }, { 8, 1 }, { 10, 1 }, { 12, 1 }, { 14, 1 } }, mi, 3.0, 4)).empty(), "corxeres seguides: res (ja hi són)");
             comprova (mira ({}, {}, std::vector<float> (N, 0.0f)).empty(), "silenci: res");
 
+            // 1.137: en una part curta n'hi ha prou amb dos compassos, si són la meitat
+            {
+                const std::vector<std::vector<int>> fig { { 0, 6, 10, 14 }, { 0, 4, 6, 12 }, { 0, 2, 8, 14 }, { 0, 3, 8, 11 }, { 0, 6, 8, 10, 12 }, { 0, 4, 10, 12, 14 } };
+                auto parts = [&] (std::vector<int> quins, unsigned soroll)
+                {
+                    std::vector<CopProva> v;
+                    for (int k = 0; k < nC; ++k) for (int s : fig[(size_t) quins[(size_t) k % quins.size()]]) v.push_back ({ k, s, s == 0 ? 1.0 : 0.8 });
+                    std::vector<float> x (N, 0.0f);
+                    tocaAcords (x, fs, v, mi, 3.0, soroll);
+                    const auto d = dadesDeProva ({}, {}, x, fs, nC);
+                    return lt::ritmesClars (d, lt::reconstrueix (d, 0), { { "Estrofa", { (int) quins.size(), 2 * (int) quins.size() } } }).size();   // la segona volta: el primer cop de l'àudio queda tallat
+                };
+                int tres = 0, dos = 0, cap = 0, sis = 0;
+                for (unsigned q = 1; q <= 10; ++q)
+                {
+                    tres += (int) parts ({ 0, 0, 0, 1 }, q);
+                    dos += (int) parts ({ 0, 0, 1, 2 }, q);
+                    cap += (int) parts ({ 0, 1, 2, 3 }, q);
+                    sis += (int) parts ({ 0, 0, 1, 2, 3, 4 }, q);
+                }
+                comprova (tres == 10, "quatre compassos i l'últim canvia: s'aprèn (" + std::to_string (tres) + " de 10)");
+                comprova (dos >= 9, "dos de quatre: s'aprèn (" + std::to_string (dos) + " de 10)");
+                comprova (cap == 0, "tots quatre diferents: res (" + std::to_string (cap) + " de 10)");
+                comprova (sis == 0, "dos de sis: poc clar, res (" + std::to_string (sis) + " de 10)");
+            }
+
             // el processador (6 instruments)
             const std::vector<float> res (N, 0.0f);
             r = mira (sincopa, res, res);

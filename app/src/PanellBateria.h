@@ -4,7 +4,6 @@
 #include "PianoRoll.h"
 #include "Pom.h"
 #include "DialegText.h"
-#include "FinestraPatronsBateria.h"
 #include <mibase/Bateria.h>
 
 /** 0.20: el panell de la columna esquerra quan l'editor actiu és un Drumpad (pista de bateria).
@@ -372,58 +371,12 @@ private:
         });
     }
 
-    /** 0.50: la finestra dels patrons de bateria, a sobre de l'estudi (com els altres editors de patrons). */
+    /** 0.50: la biblioteca de ritmes. 1.138: la porta l'editor, i es queda oberta. */
     void obrePatrons()
     {
         auto* pr = editor ? editor() : nullptr;
         if (pista() == nullptr || pr == nullptr || ! pr->teClip()) { avis ("Obre un clip de bateria (doble clic al clip)"_ca); return; }
-        auto f = std::make_unique<FinestraPatronsBateria>();
-        juce::Component::SafePointer<PanellBateria> jo (this);
-        f->ticksCompas = mibase::midi::ticksPerCompas (estat.projecte);
-        f->msPerTick = 60000.0 / (juce::jmax (20.0, mibase::edicio::tramA (estat.projecte, estat.capcal).tempo) * (double) mibase::ticksPerNegra);
-        f->files = [jo] { auto* t = jo != nullptr ? jo->pista() : nullptr; return t != nullptr ? t->files : std::vector<mibase::FilaBateria>(); };
-        f->onEscolta = [jo] (const std::vector<mibase::Nota>& notes) { if (auto* e = jo != nullptr && jo->editor ? jo->editor() : nullptr) e->escoltaNotes (notes); };
-        f->onAtura = [jo] { if (auto* e = jo != nullptr && jo->editor ? jo->editor() : nullptr) e->paraEscolta(); };
-        f->onPosa = [jo] (const mibase::bateria::PatroBat& p, mibase::bateria::Variacio v, unsigned capes, int on) -> juce::String
-        {
-            return jo != nullptr ? jo->posaPatro (p, v, capes, on) : juce::String();
-        };
-        juce::CallOutBox::launchAsynchronously (std::move (f), cont.localAreaToGlobal (btRitme.getBounds()), nullptr);
-    }
-
-    /** Posa el patró al clip de l'editor: a tot el clip (on = 0) o 4 / 8 compassos des del compàs del capçal. */
-    juce::String posaPatro (const mibase::bateria::PatroBat& p, mibase::bateria::Variacio v, unsigned capes, int on)
-    {
-        namespace bt = mibase::bateria;
-        auto* t = pista();
-        auto* pr = editor ? editor() : nullptr;
-        if (t == nullptr || pr == nullptr || ! pr->teClip()) return "Obre un clip de bateria (doble clic al clip)"_ca;
-        const auto files = t->files;
-        const auto tpc = mibase::midi::ticksPerCompas (estat.projecte);
-        const long long capcal = (long long) std::llround (mibase::midi::ticks (estat.projecte, estat.capcal));
-        int posades = 0;
-        long long compassos = 0;
-        juce::String nomCapes;
-        for (int k = 0; k < bt::numCapes; ++k)
-            if ((capes & (1u << k)) != 0) nomCapes += (nomCapes.isEmpty() ? "" : ", ") + juce::String::fromUTF8 (bt::nomCapa (k)).toLowerCase();
-        const juce::String que = juce::String::fromUTF8 (p.nom) + " (" + juce::String::fromUTF8 (bt::nomVariacio (v)).toLowerCase() + ")";
-        ordre ([&] (mibase::Clip& k, std::vector<int>& sel, long long d, long long a, long long b)
-        {
-            long long ini = a, fi = b;
-            if (on != 0)
-            {
-                // el compàs (de la cançó) on hi ha el capçal, si cau dins del clip
-                const long long c = (long long) std::floor ((double) capcal / (double) tpc) * tpc - d;
-                if (c >= a && c < b) ini = c;
-                else if (c + tpc > a && c < b) ini = a;
-                fi = juce::jmin (b, ini + (on == 1 ? 4 : 8) * tpc);
-            }
-            posades = bt::posaPatro (k, p, v, capes, files, tpc, ini, fi);
-            compassos = (fi - ini + tpc - 1) / tpc;
-            sel.clear();
-        }, "Patró de bateria: "_ca + que + " · " + nomCapes);
-        if (posades == 0) return "No s'ha posat res: la pista no té cap fila per a aquestes capes"_ca;
-        return "Posat: "_ca + que + " · " + nomCapes + " · " + juce::String (compassos) + (compassos == 1 ? " compàs"_ca : " compassos") + ". El que hi havia de les altres capes no s'ha tocat."_ca;
+        pr->obreRitmes();
     }
 
     EstatEstudi& estat;

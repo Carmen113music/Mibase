@@ -652,6 +652,11 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                             for (auto& b : k["acordsClip"])
                                 if (b.is_object() && b.value ("dur", 0LL) > 0 && ! b.value ("acord", std::string()).empty())
                                     c.acords.push_back ({ b.value ("ini", 0LL), b.value ("dur", 0LL), b.value ("acord", std::string()) });
+                        if (k.contains ("blocsBat") && k["blocsBat"].is_array())   // 1.138
+                            for (auto& b : k["blocsBat"])
+                                if (b.is_object() && b.value ("dur", 0LL) > 0)
+                                    c.blocsBat.push_back ({ b.value ("ini", 0LL), b.value ("dur", 0LL), b.value ("num", 0), b.value ("nom", std::string()),
+                                                            std::clamp (b.value ("variacio", 0), 0, 5), b.value ("capes", 31u) & 31u });
                         // Notes: [inici, durada, to, velocitat, canal] (ticks).
                         if (k.contains ("notes") && k["notes"].is_array())
                             for (auto& n : k["notes"])
@@ -664,6 +669,7 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                                 nota.to = std::clamp (n[2].get<int>(), 0, 127);
                                 nota.vel = std::clamp (n[3].get<int>(), 1, 127);
                                 nota.canal = n.size() > 4 && n[4].is_number() ? std::clamp (n[4].get<int>(), 0, 15) : 0;
+                                nota.patro = n.size() > 5 && n[5].is_number() && n[5].get<int>() != 0;   // 1.138
                                 c.notes.push_back (nota);
                             }
                         // Altres esdeveniments: [tick, tipus, número, valor, canal].
@@ -996,7 +1002,17 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
                 {
                     k["midi"] = true;
                     json notes = json::array();
-                    for (auto& n : c.notes) notes.push_back (json::array ({ n.ini, n.dur, n.to, n.vel, n.canal }));
+                    for (auto& n : c.notes)
+                    {
+                        notes.push_back (json::array ({ n.ini, n.dur, n.to, n.vel, n.canal }));
+                        if (n.patro) notes.back().push_back (1);   // 1.138
+                    }
+                    if (! c.blocsBat.empty())
+                    {
+                        json bb = json::array();
+                        for (auto& b : c.blocsBat) bb.push_back ({ { "ini", b.ini }, { "dur", b.dur }, { "num", b.num }, { "nom", b.nom }, { "variacio", b.variacio }, { "capes", b.capes } });
+                        k["blocsBat"] = bb;
+                    }
                     k["notes"] = notes;
                     json events = json::array();
                     for (auto& e : c.events) events.push_back (json::array ({ e.tick, e.tipus, e.num, e.valor, e.canal }));

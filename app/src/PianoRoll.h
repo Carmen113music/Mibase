@@ -118,6 +118,8 @@ private:
     - insereixAcords(): els generadors (arpegis, rasgueigs…) hi afegiran notes MIDI normals.
     - Carril de baix: ara la velocitat; més endavant els controladors (CC1, CC11, CC64, pitch bend…). */
 class FinestraPatronsFlotant;
+class FinestraRitmesFlotant;
+class DialegText;
 namespace mibase::guitarra { struct TrosPart; }
 
 class PianoRoll : public SeccioEstudi, public juce::DragAndDropTarget, public juce::TooltipClient, private juce::ScrollBar::Listener
@@ -217,7 +219,7 @@ protected:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
 private:
-    enum class Zona { Res, Barra, Octava, Teclat, Regla, Graella, VoraCarril, Carril, Pads, Llista, Blocs, Patrons, Variacions, Rasgueig };
+    enum class Zona { Res, Barra, Octava, Teclat, Regla, Graella, VoraCarril, Carril, Pads, Llista, Blocs, Patrons, Variacions, Rasgueig, PatronsBat };
     enum class Mode { Res, Requadre, Decidint, Mou, DuradaFi, DuradaInici, Dibuixa, Goma, Teclat, Velocitat, LiniaVel, VoraCarril, Regla, Pad, Patro };
     enum class Part { Cos, Inici, Fi };
 
@@ -291,7 +293,7 @@ private:
     // A dalt: pads d'acords, llista de rasgueigs i les seves variacions. Sota la regla: els acords que valen
     // (els de la pista d'Acords, o els posats a mà amb els pads). A baix de tot: la línia dels patrons.
     bool modeGuitarra() const;
-    static constexpr int altBlocs = 22, altPatrons = 30, altRasgueig = 38, altFilaLlista = 22;
+    static constexpr int altParts = 16, altBlocs = 22, altPatrons = 30, altRasgueig = 38, altFilaLlista = 22;
     int ampleColumna() const { return juce::jlimit (190, 280, getWidth() / 5); }
     bool titolVariacions() const { return ! ambForma() || formaABarra || zonaVariacions().getWidth() >= 84 + 76 + 84; }
     int ampleLlista() const { return 2 * ampleColumna(); }     // llista + variacions
@@ -357,11 +359,26 @@ private:
     // 1.133: la biblioteca de patrons és una finestra que es queda oberta
     std::unique_ptr<FinestraPatronsFlotant> finestraPatrons;
     std::string clauFinestra;
+    // 1.138: la línia de patrons del Drumpad
+    bool liniaRitmes() const;
+    int blocBatA (juce::Point<int> p) const;
+    void pintaRitmes (juce::Graphics& g);
+    void menuRitme (int quin, long long ini, long long dur);
+    juce::String posaRitme (int num, int variacio, unsigned capes, int on);
+    juce::String posaRitmeParts (int num, unsigned capes, const std::vector<mibase::guitarra::TrosPart>& v);
+    void posaRitmeDeixat (const juce::String& descripcio, juce::Point<int> on);
+    void posaRitmeA (int num, int variacio, unsigned capes, long long ini, long long dur, const juce::String& on);
+    void desaRitme (long long ini, long long dur);
+    int blocBatTriat = -1;
+    std::unique_ptr<FinestraRitmesFlotant> finestraRitmes;
+    std::unique_ptr<DialegText> dialegRitme;
+    int eixMou = 0;   // 1.138: 1 = només en el temps, 2 = només amunt i avall (el primer moviment decideix, com els clips)
     std::string clauPatrons() const;
     void segueixFinestraPatrons();
     bool finestraEncaixa() const;
     juce::String posaPatroParts (const std::string& id, unsigned mans, const std::vector<mibase::guitarra::TrosPart>& v);
-    void posaPatroDeixat (const juce::String& descripcio, int x);
+    void posaPatroDeixat (const juce::String& descripcio, juce::Point<int> on);
+    mibase::BlocPatro blocArrossegat (const std::string& id, long long ini, long long dur) const;
     std::vector<int> cordesDeProva() const;
     int velRasgueig() const;
     Boto btEditaRasgueig { "Editor", dibuix::Icona::Llapis, Boto::Estil::Secundari };
@@ -378,6 +395,13 @@ private:
     void posaForma (mibase::guitarra::Forma f, bool tambeBloc);
     bool ambForma() const { return modeGuitarra() && ! modePiano(); }
     int desplLlista = 0, blocTriat = -1, acordTriat = -1;
+    // 1.137: les parts de la cançó, en color, sota la regla: un patró que s'hi deixa omple tota la part
+    int altPartsEf() const;
+    juce::Rectangle<int> zonaParts() const;
+    bool sobreParts (juce::Point<float> p) const;   // a la regla o a la línia de les parts
+    bool partSota (juce::Point<float> p, mibase::guitarra::TrosPart& t) const;
+    void pintaParts (juce::Graphics& g);
+    void posaPatroAPart (mibase::guitarra::TrosPart t, const std::string& id, bool auto_, const std::function<mibase::BlocPatro (const std::string&, long long, long long)>& fes);
     std::string patroArrossegat;      // id del rasgueig que s'està arrossegant cap a un compàs
     bool arrossegaPatro = false;
     std::array<unsigned, 128> serieEscolta {};   // 0.46: quina encesa de l'escolta té cada nota (0 = apagada)
@@ -409,6 +433,7 @@ public:
     /** 0.50: escolta unes notes per la pista de l'editor, cadascuna al seu moment (patrons de bateria), i talla l'escolta. */
     void escoltaNotes (const std::vector<mibase::Nota>& notes) { escoltaRasgueig (notes); }
     void paraEscolta() { aturaEscolta(); }
+    void obreRitmes();   // 1.138: la biblioteca de ritmes de bateria
     int numTriades() const { return (int) triadesNotes.size(); }
     /** Posa uns acords als pads de la pista (per ordre, des de la C) i obre el Chord Pad (0.12). */
     void posaPads (const std::vector<std::string>& acords, const std::string& nom);
