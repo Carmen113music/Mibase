@@ -11,18 +11,18 @@ namespace mibase::lector
         using Fila = std::array<double, 16>;
 
         /** Els cops d'una fila (bit 0 = la primera setzena), o 0 si no hi ha un salt clar entre els cops i la resta. */
-        uint16_t copsNets (const Fila& v, double& tall)
+        uint16_t copsNets (const Fila& v, double& tall, double minim, double& salt)
         {
             auto o = v;
             std::sort (o.begin(), o.end());
-            double salt = 0.0;
+            salt = 0.0;
             for (size_t i = 0; i + 1 < 16; ++i)
             {
                 const double mig = 0.5 * (o[i] + o[i + 1]);
                 if (mig < 0.15 || mig > 0.85) continue;
                 if (o[i + 1] - o[i] > salt) { salt = o[i + 1] - o[i]; tall = mig; }
             }
-            if (salt < 0.2) return 0;
+            if (salt < minim) return 0;
             uint16_t m = 0;
             for (size_t i = 0; i < 16; ++i) if (v[i] > tall) m |= (uint16_t) (1u << i);
             return m;
@@ -37,19 +37,19 @@ namespace mibase::lector
         }
 
         /** Quin instrument sona sol en aquest compàs: 'g', 'p', '?' (separador de 4) o 0 (més d'un, la resta sola o cap). */
-        char solista (const Reconstruccio& r, size_t k)
+        char solista (const Reconstruccio& r, size_t k, double dbMes)
         {
             if (k >= r.dbAltres.size()) return 0;
             const auto& db = r.dbAltres[k];
             if (db[0] <= -900.0f && db[1] <= -900.0f) return db[2] > -55.0f ? '?' : 0;
             const auto quin = (size_t) (std::max_element (db.begin(), db.end()) - db.begin());
             if (db[quin] < -50.0f) return 0;
-            for (size_t i = 0; i < 3; ++i) if (i != quin && db[i] > db[quin] - 12.0f) return 0;
+            for (size_t i = 0; i < 3; ++i) if (i != quin && db[i] > db[quin] - (float) dbMes) return 0;
             return quin == 0 ? 'g' : quin == 1 ? 'p' : 0;
         }
 
         /** Tots els cops surten del mateix lloc? Un teclat als contratemps d'una guitarra greu té un altre registre. */
-        bool mateixRegistre (const DadesCanco& d, const Analisi& a, const std::vector<int>& compassos, uint16_t cops)
+        bool mateixRegistre (const DadesCanco& d, const Analisi& a, const std::vector<int>& compassos, uint16_t cops, double& ample)
         {
             if (d.altres.buida()) return false;
             const int t0 = temps1 (a);
@@ -72,12 +72,14 @@ namespace mibase::lector
             }
             if (mitjanes.empty()) return false;
             const auto [x, y] = std::minmax_element (mitjanes.begin(), mitjanes.end());
-            return *y - *x <= 12.0;   // un amunt pot sonar una octava més amunt que un avall
+            ample = *y - *x;
+            return ample <= 12.0;   // un amunt pot sonar una octava més amunt que un avall
         }
     }
 
     std::map<std::string, RitmeClar> ritmesClars (const DadesCanco& d, const Reconstruccio& r,
-                                                  const std::vector<std::pair<std::string, std::pair<int, int>>>& seccions)
+                                                  const std::vector<std::pair<std::string, std::pair<int, int>>>& seccions,
+                                                  const CriterisRitme& cr, std::vector<MiradaPart>* mirades)
     {
         std::map<std::string, RitmeClar> res;
         if (r.analisi.tempsPerCompas != 4 || r.analisi.ternari || temps1 (r.analisi) < 0) return res;
@@ -88,6 +90,9 @@ namespace mibase::lector
                 if (r.acomp[(size_t) k].valid) parts[nom].push_back (k);
         for (auto& [nom, compassos] : parts)
         {
+            MiradaPart mp;
+            mp.part = nom;
+            struct Alfinal { std::vector<MiradaPart>* v; MiradaPart& m; ~Alfinal() { if (v != nullptr) v->push_back (m); } } alFinal { mirades, mp };
             struct Compas { int k; Fila v; };
             std::map<char, std::vector<Compas>> perInstrument;
             int sonen = 0;
@@ -98,10 +103,13 @@ namespace mibase::lector
                 for (auto v : c.nivell) mig += v / 200.0 / 16.0;
                 if (mig < 0.15) continue;   // calla
                 ++sonen;
+                ++mp.sonen;
                 // només acords picats: un arpegi, un lead o un pad no és un rasgueig (i si no se sap, no és clar)
                 const char paper = (size_t) k < r.presencia.size() ? r.presencia[(size_t) k].paper : (char) 0;
-                if (paper != paperRasgueig && paper != paperPower) continue;
-                const char qui = solista (r, (size_t) k);
+                ++mp.papers[paper];
+                if (cr.nomesAcords ? paper != paperRasgueig && paper != paperPower : paper == paperCalla) continue;
+                ++mp.ambPaper;
+                const char qui = solista (r, (size_t) k, cr.dbMes);
                 const int mx = *std::max_element (c.atac.begin(), c.atac.end());
                 if (qui == 0 || mx < 60) continue;   // 200 = el que és fort a la cançó
                 Compas x { k, {} };
@@ -111,7 +119,17 @@ namespace mibase::lector
                 const double ref = std::max (1.0, (double) o[2]);
                 for (size_t i = 0; i < 16; ++i) x.v[i] = std::min (1.0, (double) c.atac[i] / ref);
                 perInstrument[qui].push_back (x);
+                ++mp.sols;
             }
+            mp.etapa = mp.sonen == 0 ? EtapaRitme::Calla : mp.ambPaper < 2 ? EtapaRitme::NoAcords : mp.sols < 2 ? EtapaRitme::MesDUn : EtapaRitme::NoRepeteix;
+            if (mirades != nullptr)
+                for (auto& [q, v] : perInstrument)
+                    for (size_t i = 0; i < v.size(); ++i)
+                    {
+                        double millor = -1.0;
+                        for (size_t j = 0; j < v.size(); ++j) if (j != i) millor = std::max (millor, semblanca (v[i].v, v[j].v));
+                        if (v.size() > 1) mp.semblances.push_back (millor);
+                    }
             // el ritme que més es repeteix: els compassos que s'assemblen a un d'ells
             std::vector<Compas> grup;
             char qui = 0;
@@ -119,7 +137,7 @@ namespace mibase::lector
                 for (auto& llavor : v)
                 {
                     std::vector<Compas> g;
-                    for (auto& x : v) if (semblanca (llavor.v, x.v) >= 0.8) g.push_back (x);
+                    for (auto& x : v) if (semblanca (llavor.v, x.v) >= cr.semblanca) g.push_back (x);
                     if (g.size() > grup.size()) { grup = std::move (g); qui = q; }
                 }
             if (grup.size() < 2) continue;
@@ -133,23 +151,30 @@ namespace mibase::lector
                 tipic[i] = m.size() % 2 != 0 ? alt : 0.5 * (alt + *std::max_element (m.begin(), m.begin() + (long) (m.size() / 2)));
             }
             double tall = 0.0;
-            const uint16_t cops = copsNets (tipic, tall);
+            const uint16_t cops = copsNets (tipic, tall, cr.salt, mp.salt);
+            mp.etapa = EtapaRitme::NoNet;
             if (cops == 0) continue;
+            mp.cops = cops;
             // els que el fan de debò: com a molt, un cop que no quadra
             std::vector<int> els;
             for (auto& x : grup)
             {
                 int dolents = 0;
                 for (size_t i = 0; i < 16; ++i) dolents += (cops >> i & 1) ? x.v[i] < 0.7 * tall : x.v[i] > 1.3 * tall;
-                if (dolents <= 1) els.push_back (x.k);
+                if (dolents <= cr.dolents) els.push_back (x.k);
             }
             // prou repetit: quatre de cada deu dels que sonen (així hi cap un ritme de dos compassos). 1.137: n'hi ha prou amb dos
             // compassos si són la meitat de la part (en una de quatre, l'últim sovint canvia); abans en calien quatre
-            if (els.size() < 2 || (double) els.size() < (els.size() < 4 ? 0.5 : 0.4) * sonen) continue;
+            mp.etapa = EtapaRitme::PocRepetit;
+            mp.repetit = sonen > 0 ? (double) els.size() / sonen : 0.0;
+            if (els.size() < 2 || (double) els.size() < (els.size() < 4 ? cr.repetitCurt : cr.repetit) * sonen) continue;
             // les graelles plenes no ensenyen res (ja són als patrons bàsics) i són el que surt quan es barregen instruments
             const uint16_t m = cops | 1;
-            if (std::popcount (m) < 3 || m == 0x5555 || m == 0x1111 || m == 0xffff) continue;
-            if (! mateixRegistre (d, r.analisi, els, cops)) continue;
+            mp.etapa = EtapaRitme::Ple;
+            if (std::popcount (m) < 3 || (! cr.plens && (m == 0x5555 || m == 0x1111 || m == 0xffff))) continue;
+            mp.etapa = EtapaRitme::Registre;
+            if (! mateixRegistre (d, r.analisi, els, cops, mp.registre) && cr.registre) continue;
+            mp.etapa = EtapaRitme::Bo;
             std::vector<CompasAcomp> v;
             for (int k : els) v.push_back (r.acomp[(size_t) k]);
             auto e = estadistiquesAcomp (v, { { "x", { 0, (int) v.size() } } })["x"];

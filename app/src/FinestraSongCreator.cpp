@@ -7,6 +7,7 @@
 #include "EscGlobal.h"
 #include "Tema.h"
 
+#include "Kits.h"
 #include <mibase/BibliotecaCancons.h>
 #include <mibase/EscoltaPart.h>
 #include <mibase/LectorBaix.h>
@@ -3156,6 +3157,9 @@ private:
         m.addSectionHeader ("Internet"_ca);
         m.addItem (12, "Equivalències d'etiquetes (energetic = canyera...)"_ca);
         m.addItem (13, fitxerClauLastfm().loadFileAsString().trim().isEmpty() ? "Clau de Last.fm (opcional)..."_ca : "Clau de Last.fm (posada)..."_ca);
+        m.addSeparator();
+        m.addSectionHeader ("Ritmes apresos"_ca);   // 1.139
+        m.addItem (30, informeEnMarxa ? "S'està fent l'informe..."_ca : "Copia l'informe dels ritmes (per què no se n'aprenen més)"_ca, ! informeEnMarxa);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btBiblioteca), [this, ori, sp = juce::Component::SafePointer<Contingut> (this)] (int r)
         {
             if (sp == nullptr || r <= 0) return;
@@ -3166,6 +3170,7 @@ private:
                 repaint();
             }
             else if (r == 2) triaCarpetaCopies (false);
+            else if (r == 30) informeRitmes();
             else if (r == 3) recuperaCopia();
             else if (r == 4) recuperaParts();
             else if (r == 10) importaBiblioteca();
@@ -4201,6 +4206,62 @@ private:
         }).detach();
     }
 
+    /** 1.139: per què no s'aprenen els ritmes: mira totes les cançons amb les dades desades (sense separar res ni canviar cap
+        fitxa), en segon pla, i en deixa el resum al porta-retalls i a Documents\\Mibase\\InformeRitmes.txt. */
+    void informeRitmes()
+    {
+        auto feina = std::make_shared<std::vector<mibase::cancons::Fitxa>>();
+        for (auto& f : bib.cancons)
+            if (f.analitzada && f.origen.empty())
+            {
+                mibase::cancons::Fitxa x;
+                x.fitxer = f.fitxer; x.meta.titol = f.meta.titol; x.seccions = f.seccions; x.compas = f.compas; x.factorTemps = f.factorTemps;
+                x.desplacamentCompas = f.desplacamentCompas; x.ajustosU = f.ajustosU; x.ancoresU = f.ancoresU;
+                feina->push_back (std::move (x));
+            }
+        if (feina->empty()) { missatge = "Encara no hi ha cap cançó analitzada"_ca; repaint(); return; }
+        informeEnMarxa = true;
+        missatge = "Informe dels ritmes: comença..."_ca;
+        repaint();
+        std::thread ([feina, atura = aturaInternet, sp = juce::Component::SafePointer<Contingut> (this)]
+        {
+            mibase::lector::InformeRitmes inf;
+            for (size_t i = 0; i < feina->size() && ! atura->load(); ++i)
+            {
+                const auto& x = (*feina)[i];
+                auto d = llegeixDadesDe (x.fitxer);
+                if (! d) inf.senseDades();
+                else
+                {
+                    mibase::lector::canviaTempo (*d, x.factorTemps);
+                    mibase::lector::posaMetrica (*d, x.compas);
+                    const auto rc = mibase::lector::reconstrueix (*d, x.desplacamentCompas, ajustosDe (x));
+                    mibase::lector::Seccions sc;
+                    for (auto& t : x.seccions) sc.push_back ({ t.nom, { t.compasIni, t.compasFi } });
+                    if (rc.analisi.correcte) inf.afegeix (x.meta.titol, *d, rc, sc); else inf.senseDades();
+                }
+                if (i % 5 == 0)
+                    juce::MessageManager::callAsync ([sp, i, n = feina->size()]
+                    {
+                        if (sp == nullptr) return;
+                        sp->missatge = "Informe dels ritmes: "_ca + juce::String ((int) i + 1) + " de " + juce::String ((int) n);
+                        sp->repaint();
+                    });
+            }
+            if (atura->load()) return;
+            const auto text = juce::String::fromUTF8 (inf.text().c_str());
+            juce::MessageManager::callAsync ([sp, text]
+            {
+                if (sp == nullptr) return;
+                sp->informeEnMarxa = false;
+                kits::carpeta().getParentDirectory().getChildFile ("InformeRitmes.txt").replaceWithText (text);
+                juce::SystemClipboard::copyTextToClipboard (text);
+                sp->missatge = "Informe dels ritmes copiat: enganxa'l a Claude (Ctrl+V)"_ca;
+                sp->repaint();
+            });
+        }).detach();
+    }
+
     bool refaCompassos (const std::string& fitxer)
     {
         auto* f = bib.busca (fitxer);
@@ -4918,7 +4979,7 @@ private:
     Boto btReanalitzaDisc { "Torna a analitzar el disc", std::nullopt, Boto::Estil::Secundari };   // 1.36
     Boto btAturaAnalisi { "Atura l'anàlisi"_ca, std::nullopt, Boto::Estil::Secundari };   // 1.106
     Boto btBiblioteca { "Biblioteca", dibuix::Icona::FletxaAvall, Boto::Estil::Secundari };          // 1.50
-    bool copiaExternaFeta = false;
+    bool copiaExternaFeta = false, informeEnMarxa = false;
     Boto btEstilNou { "Estil nou...", dibuix::Icona::Mes, Boto::Estil::Secundari };
     Boto btReanomena { "Canvia el nom...", std::nullopt, Boto::Estil::Secundari };
     Boto btEsborraEstil { "Esborra", std::nullopt, Boto::Estil::Secundari };

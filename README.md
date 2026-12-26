@@ -778,6 +778,9 @@ A l'editor, amb **Patrons de guitarra**, **de piano** o **de baix**, clica el no
 - **Posa'l per parts…**: surten les parts de la regla i quina variació anirà a cadascuna. Canvia la que vulguis o destria-la, i **Posa'l**. Els patrons amb cadenat no es toquen, un **Pont** només porta la variació que empeny si després ve una tornada (si no, l'original), el clip s'allarga si cal (sense trepitjar el següent) i un sol **Ctrl+Z** ho desfà tot.
 - **Noms de les parts**: **Estrofa · Pont · Tornada · C**. El Pont és la part d'abans de la tornada (abans «Pre-tornada») i la C és la part diferent (abans «Pont»). El so i els projectes antics no canvien. En crear o canviar una part a la regla hi ha els noms fets: Intro, Estrofa, Pont, Tornada, C, Solo, Interludi, Final, D, E i F.
 
+### Informe dels ritmes apresos (1.139)
+- Al **Song Creator**, botó **Biblioteca** (a baix) → **Copia l'informe dels ritmes**. Mira totes les cançons amb el que ja té desat (no torna a separar res ni canvia cap fitxa) i diu per què se n'aprenen tan pocs. En acabar queda copiat, a punt per enganxar, i també a `Documents\Mibase\InformeRitmes.txt`. No tanquis el Song Creator mentre ho fa.
+
 ### Bateria: línia de patrons i ritmes teus (1.138)
 
 - **Línia «Patrons» al Drumpad**, a sota de les files: ensenya quin ritme hi ha a cada tros. **Doble clic** obre la biblioteca de ritmes; en un ritme ja posat, tries un altre ritme i **Posa'l a la pista** el canvia (amb «Bloc triat» encès).
@@ -900,6 +903,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.139.0** — **Informe dels ritmes apresos** (Song Creator → Biblioteca): diu per què es descarta el ritme de cada cançó i quants n'hi hauria afluixant cada condició, per ajustar-ho amb cançons de debò. El que s'aprèn no canvia encara.
 - **1.138.0** — **Bateria amb patrons a la vista**: línia de patrons al Drumpad (canviar el ritme, la variació, treure'l o desar-lo com a teu), biblioteca de ritmes que es queda oberta, amb preferits, recents, meus i apresos, i arrossegar un ritme a un compàs o a tota una part. Els ritmes de bateria del Lector surten a «Apresos» amb les correccions. **Notes en carril**: en moure notes amunt o avall no perden mai la posició en el temps, ni s'allarguen si les agafes per la vora.
 - **1.137.0** — **Patrons a tota una part d'un sol cop**: a l'editor surten les parts de la cançó en color i, si hi deixes un patró, omple tota la part. **Aprendre patrons**: n'hi ha prou que el ritme es repeteixi en dos compassos si són la meitat de la part (abans, quatre), i un accent molt marcat ja no fa que es perdin els altres cops; les cançons es tornen a revisar soles. Un Pont que no va seguit d'una tornada porta el patró original.
 - **1.136.0** — **Song Creator**: al Lector, els discs surten tancats: d'entrada només es veuen els noms dels grups, i clicant-ne un surten els seus discs.
