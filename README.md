@@ -778,6 +778,16 @@ A l'editor, amb **Patrons de guitarra**, **de piano** o **de baix**, clica el no
 - **Posa'l per parts…**: surten les parts de la regla i quina variació anirà a cadascuna. Canvia la que vulguis o destria-la, i **Posa'l**. Els patrons amb cadenat no es toquen, un **Pont** només porta la variació que empeny si després ve una tornada (si no, l'original), el clip s'allarga si cal (sense trepitjar el següent) i un sol **Ctrl+Z** ho desfà tot.
 - **Noms de les parts**: **Estrofa · Pont · Tornada · C**. El Pont és la part d'abans de la tornada (abans «Pre-tornada») i la C és la part diferent (abans «Pont»). El so i els projectes antics no canvien. En crear o canviar una part a la regla hi ha els noms fets: Intro, Estrofa, Pont, Tornada, C, Solo, Interludi, Final, D, E i F.
 
+### Aprendre un ritme o un arpegi de la teva guitarra (1.140 i 1.141)
+
+1. Posa el tempo de la cançó i **grava la guitarra amb el clic**: quatre compassos o més amb el mateix ritme (també val una guitarra ja gravada, si va amb el tempo del projecte).
+2. Clica el clip i, a la dreta (**Info → Clip triat**), **Aprèn el ritme o l'arpegi**. Si el clip té ritmes diferents, marca abans amb el requadre el tros que vols, amb el clip triat.
+3. S'obre l'editor de rasgueigs amb el ritme (d'un o de dos compassos), els accents i els silencis. **Escolta'l**, retoca'l i **Desa'l**: queda a la biblioteca de patrons, a **Meus**.
+
+El sentit dels cops (avall o amunt) no se sent: Mibase el posa segons el lloc del compàs i es gira a l'editor. Ha de sonar **només la guitarra**. De moment, sense tresets ni notes mortes.
+
+**Arpegis (1.141):** el mateix botó. Mibase veu tot sol si toques nota a nota i, a la fila **Dit**, posa quin dit toca cada nota: **p** (corda greu), **p2** (la següent), **i**, **m** i **a** (les tres agudes). Així l'arpegi segueix qualsevol acord. Va millor amb guitarra neta, sense efectes i amb acords coneguts (un per compàs o per mig compàs).
+
 ### Informe dels ritmes apresos (1.139)
 - Al **Song Creator**, botó **Biblioteca** (a baix) → **Copia l'informe dels ritmes**. Mira totes les cançons amb el que ja té desat (no torna a separar res ni canvia cap fitxa) i diu per què se n'aprenen tan pocs. En acabar queda copiat, a punt per enganxar, i també a `Documents\Mibase\InformeRitmes.txt`. No tanquis el Song Creator mentre ho fa.
 
@@ -903,6 +913,8 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.141.0** — **Aprèn també els arpegis**: el botó «Aprèn el ritme o l'arpegi» veu si toques nota a nota i posa el dit de cada nota, d'un o de dos compassos.
+- **1.140.0** — **Aprèn el ritme de la teva guitarra**: d'un clip gravat amb el clic en surt el rasgueig, a punt per escoltar, retocar i desar com a patró teu (Info → Clip triat → Aprèn el ritme de guitarra).
 - **1.139.0** — **Informe dels ritmes apresos** (Song Creator → Biblioteca): diu per què es descarta el ritme de cada cançó i quants n'hi hauria afluixant cada condició, per ajustar-ho amb cançons de debò. El que s'aprèn no canvia encara.
 - **1.138.0** — **Bateria amb patrons a la vista**: línia de patrons al Drumpad (canviar el ritme, la variació, treure'l o desar-lo com a teu), biblioteca de ritmes que es queda oberta, amb preferits, recents, meus i apresos, i arrossegar un ritme a un compàs o a tota una part. Els ritmes de bateria del Lector surten a «Apresos» amb les correccions. **Notes en carril**: en moure notes amunt o avall no perden mai la posició en el temps, ni s'allarguen si les agafes per la vora.
 - **1.137.0** — **Patrons a tota una part d'un sol cop**: a l'editor surten les parts de la cançó en color i, si hi deixes un patró, omple tota la part. **Aprendre patrons**: n'hi ha prou que el ritme es repeteixi en dos compassos si són la meitat de la part (abans, quatre), i un accent molt marcat ja no fa que es perdin els altres cops; les cançons es tornen a revisar soles. Un Pont que no va seguit d'una tornada porta el patró original.
