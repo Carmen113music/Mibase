@@ -16,6 +16,7 @@
 #include "FinestraProgres.h"
 #include "FeinaAnalisi.h"   // 1.130
 #include "PanellsMaster.h"
+#include <mibase/AprenRitme.h>
 #include <mibase/DeteccioAcords.h>
 #include "CarregaPreses.h"
 #include "EstatEstudi.h"
@@ -199,6 +200,8 @@ private:
     void menuElastic (juce::Component& boto);
     /** 0.87: escolta el clip d'àudio i en posa els acords a la pista d'Acords (els dubtosos, marcats). */
     void treuAcords (const mibase::Clip& c, const juce::String& nom);
+    void aprenRitme (int pista, int clip);   // 1.140
+    void mostraRitmeApres (const mibase::guitarra::RitmeApres& r, double tempo);
     // 0.24: solo dels editors.
     std::string pistaEditor() const;
     void commutaSoloEditor();

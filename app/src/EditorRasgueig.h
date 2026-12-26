@@ -180,6 +180,9 @@ public:
         return mibase::guitarra::fesPropi (nom.getText().trim().toStdString(), compas, selPas.getTriat() == 1 ? 240 : 480, passos, forma, variacioDe);
     }
 
+    /** 1.140: el missatge de sota la graella. */
+    void posaAvis (const juce::String& t) { avis = t; repaint(); }
+
     /** 0.53: el patró triat a l'editor (per oferir «Desa com a variació de…»). */
     void posaArrel (const std::string& id, const std::string& nomPatro) { arrel = id; nomArrel = nomPatro; }
 
@@ -439,7 +442,7 @@ private:
         switch (fila)
         {
             case 0:
-                switch (p.cop)
+                switch (sentit (p))   // 1.141.1: el polze avall, els altres dits amunt
                 {
                     case Cop::Avall:    return juce::String::fromUTF8 ("\xe2\x86\x93");
                     case Cop::Amunt:    return juce::String::fromUTF8 ("\xe2\x86\x91");

@@ -81,6 +81,13 @@ namespace mibase::guitarra
                                  // a la segona corda que sona (powerchords, Mi, La, Re oberts…); si no, és un cop normal.
         bool operator== (const Pas&) const = default;
     };
+    /** 1.141.1: cap on va la mà, per ensenyar-ho: el polze sempre avall; índex, mitjà, anular i pessic, sempre amunt.
+        (El so no en depèn: amb dits, cada nota ja se sap de quina corda és.) */
+    inline Cop sentit (const Pas& p)
+    {
+        const bool amunt = p.dit == Dit::I || p.dit == Dit::M || p.dit == Dit::A || p.dit == Dit::Pluck;
+        return p.dit == Dit::Cap || p.cop == Cop::Res || p.cop == Cop::Silenci ? p.cop : amunt ? Cop::Amunt : Cop::Avall;
+    }
     /** Un ritme de rasgueig: una fila de passos iguals (corxeres o semicorxeres) que es repeteix. */
     struct Patro
     {
