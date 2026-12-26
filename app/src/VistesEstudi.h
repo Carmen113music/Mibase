@@ -477,6 +477,7 @@ public:
     explicit PanellPista (EstatEstudi& e);
     std::function<void()> onDuplica, onTreu;
     std::function<void (juce::Component&)> onElastic;   // 0.86: el menú d'Elastic Audio del clip triat
+    std::function<void()> onAprenRitme;                   // 1.140
     std::function<void()> onAcords;                       // 0.87: els acords del clip triat a la pista d'Acords
 
     void paint (juce::Graphics& g) override;
@@ -489,6 +490,7 @@ private:
     Boto btDuplica { "Duplica", std::nullopt, Boto::Estil::Secundari };
     Boto btTreu { "Treu", std::nullopt, Boto::Estil::Secundari };
     Boto btElastic { "Elastic Audio", dibuix::Icona::Elastic, Boto::Estil::Secundari };   // 0.86
+    Boto btRitme { "Aprèn el ritme de guitarra"_ca, std::nullopt, Boto::Estil::Secundari };   // 1.140
     Boto btAcords { "Treu els acords", std::nullopt, Boto::Estil::Secundari };            // 0.87
     // ---- 0.87: la pista triada i les seves notes ----
     juce::TextEditor notes;
