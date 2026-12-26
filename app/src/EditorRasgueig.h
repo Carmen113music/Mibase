@@ -442,7 +442,7 @@ private:
         switch (fila)
         {
             case 0:
-                switch (p.cop)
+                switch (sentit (p))   // 1.141.1: el polze avall, els altres dits amunt
                 {
                     case Cop::Avall:    return juce::String::fromUTF8 ("\xe2\x86\x93");
                     case Cop::Amunt:    return juce::String::fromUTF8 ("\xe2\x86\x91");

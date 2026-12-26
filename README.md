@@ -913,6 +913,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.141.1** — A l'editor de rasgueigs, les fletxes dels arpegis surten com es toquen: el polze (p, p2) avall i els dits i, m, a amunt. El so no canvia.
 - **1.141.0** — **Aprèn també els arpegis**: el botó «Aprèn el ritme o l'arpegi» veu si toques nota a nota i posa el dit de cada nota, d'un o de dos compassos.
 - **1.140.0** — **Aprèn el ritme de la teva guitarra**: d'un clip gravat amb el clic en surt el rasgueig, a punt per escoltar, retocar i desar com a patró teu (Info → Clip triat → Aprèn el ritme de guitarra).
 - **1.139.0** — **Informe dels ritmes apresos** (Song Creator → Biblioteca): diu per què es descarta el ritme de cada cançó i quants n'hi hauria afluixant cada condició, per ajustar-ho amb cançons de debò. El que s'aprèn no canvia encara.

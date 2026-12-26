@@ -103,6 +103,11 @@ namespace
                 const auto r = apren (grava ({ de ("f07") }, { "Am", "F", "C", "G" }, 8, g), g);
                 comprova (r.bo && r.arpegi && text (r.patro.passos).size() == 8, "amb pessics: " + text (r.patro.passos));
             }
+            {
+                std::string fl;
+                for (auto& q : gt::llegeixPassos ("[p] [i] [m] [a] [p2] [pl] [pc] . D U")) fl += gt::sentit (q) == gt::Cop::Avall ? 'D' : gt::sentit (q) == gt::Cop::Amunt ? 'U' : '.';
+                comprova (fl == "DUUUDUD.DU", "el polze avall i els dits amunt: " + fl);
+            }
             for (auto* id : { "folk", "r01", "r05", "v01", "k01", "k09", "k20", "m01" })
             {
                 if (gt::patro (id) == nullptr) continue;

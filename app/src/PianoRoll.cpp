@@ -3113,7 +3113,8 @@ void PianoRoll::menuCop (const CasellaRasgueig& c)
 {
     using namespace mibase::guitarra;
     const bool hi = c.pas.cop != Cop::Res || c.pas.dit != Dit::Cap;
-    const bool avall = c.pas.cop == Cop::Avall || c.pas.cop == Cop::MutAvall, amunt = c.pas.cop == Cop::Amunt || c.pas.cop == Cop::MutAmunt;
+    const auto cap = sentit (c.pas);
+    const bool avall = cap == Cop::Avall || cap == Cop::MutAvall, amunt = cap == Cop::Amunt || cap == Cop::MutAmunt;
     const bool mut = c.pas.cop == Cop::MutAvall || c.pas.cop == Cop::MutAmunt;
     juce::PopupMenu m;
     m.addSectionHeader ("Aquest cop (només en aquest compàs)"_ca);
