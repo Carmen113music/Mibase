@@ -5,6 +5,7 @@
 #include <bit>
 #include <cmath>
 #include <map>
+#include <set>
 
 namespace mibase::guitarra
 {
@@ -89,7 +90,189 @@ namespace mibase::guitarra
             return r;
         }
 
-        struct Compas { uint32_t cops = 0; std::array<double, 16> db {}; std::array<bool, 16> callat {}; };
+        struct Compas
+        {
+            uint32_t cops = 0;
+            std::array<double, 16> db {};
+            std::array<bool, 16> callat {};
+            std::array<std::vector<int>, 16> notes;   // 1.141: les que comencen a sonar a cada cop
+            std::array<int, 16> quantes {};           // 1.141: comptant també les fluixes (per distingir-ho d'un rasgueig)
+            std::array<Pas, 16> dits;                 // 1.141: amb quin dit (només als arpegis)
+            bool arpegi = false;
+        };
+
+        // ---- 1.141: arpegis ----
+
+        /** Les notes que comencen a sonar en un cop: el que hi ha de nou a l'espectre respecte de just abans (les cordes que ja
+            sonaven no compten). «abans» i «despres»: segons fins al cop anterior i fins al següent. */
+        std::vector<int> notesNoves (const std::vector<float>& x, double fs, double t, double abans, double despres, int& quantes)
+        {
+            constexpr int N = 16384;
+            static const fft::FFT f (N);
+            const double llarg = std::clamp (std::min (abans, despres) - 0.015, 0.06, 0.2);
+            const int L = std::min (N, (int) (llarg * fs));
+            auto espectre = [&] (double ini)
+            {
+                std::vector<fft::C> z ((size_t) N);
+                const long long i0 = std::llround (ini * fs);
+                for (int i = 0; i < L; ++i)
+                {
+                    const long long j = i0 + i;
+                    if (j >= 0 && j < (long long) x.size()) z[(size_t) i] = { x[(size_t) j] * (0.5f - 0.5f * std::cos (6.2831853f * (float) i / (float) L)), 0.0f };
+                }
+                f.fa (z.data(), false);
+                std::vector<float> m ((size_t) N / 2);
+                for (size_t b = 0; b < m.size(); ++b) m[b] = std::hypot (z[b].r, z[b].i);
+                return m;
+            };
+            auto d = espectre (t + 0.008);
+            const auto v = espectre (t - 0.012 - llarg);
+            const auto sencer = d;   // la fonamental pot coincidir amb un harmònic d'una corda que ja sonava
+            for (size_t b = 0; b < d.size(); ++b) d[b] = std::max (0.0f, d[b] - v[b]);
+            auto pic = [&] (const std::vector<float>& d, double hz, double cents)
+            {
+                const double k = std::pow (2.0, cents / 1200.0);
+                const auto a = (size_t) std::max (1.0, std::floor (hz / k * N / fs)), b = std::min (d.size() - 1, (size_t) std::ceil (hz * k * N / fs));
+                float m = 0.0f;
+                for (size_t i = a; i <= b; ++i) m = std::max (m, d[i]);
+                return (double) m;
+            };
+            std::vector<int> r;
+            double primera = 0.0;
+            for (int volta = 0; volta < 6; ++volta)
+            {
+                int millor = -1;
+                double punts = 0.0;
+                for (int n = 38; n <= 86; ++n)
+                {
+                    const double hz = 440.0 * std::pow (2.0, (n - 69) / 12.0);
+                    double p = 0.0, fort = 0.0;
+                    const double un = pic (d, hz, 30.0), base = pic (sencer, hz, 30.0);
+                    for (int h = 1; h <= 8 && hz * h < 5000.0; ++h)
+                    {
+                        const double a = h == 1 ? un : pic (d, hz * h, 30.0);
+                        p += a * (hz + 27.0) / (hz * h + 320.0);
+                        if (h <= 3) fort = std::max (fort, a);
+                    }
+                    if (base < 0.15 * fort) continue;   // sense fonamental: és l'octava de sota d'una altra
+                    if (p > punts) { punts = p; millor = n; }
+                }
+                if (millor < 0 || (volta > 0 && punts < 0.2 * primera)) break;
+                if (volta == 0) primera = punts;
+                quantes = volta + 1;
+                if (volta == 0 || (punts >= 0.45 * primera && (int) r.size() == volta)) r.push_back (millor);
+                // fora la nota i els seus harmònics (amb l'ample de la finestra)
+                const double hz = 440.0 * std::pow (2.0, (millor - 69) / 12.0);
+                for (int h = 1; h <= 20 && hz * h < 0.45 * fs; ++h)
+                {
+                    const double ample = std::max (2.2 / llarg, hz * h * 0.02);
+                    const auto a = (size_t) std::max (0.0, (hz * h - ample) * N / fs), b = std::min (d.size() - 1, (size_t) ((hz * h + ample) * N / fs));
+                    for (size_t i = a; i <= b; ++i) d[i] *= 0.05f;
+                }
+            }
+            std::sort (r.begin(), r.end());
+            return r;
+        }
+
+        /** Totes les posicions que es fan servir per saber de quina corda ve cada nota. */
+        struct PosicioProva { std::vector<int> notes; double prior = 0.0; };
+        const std::vector<PosicioProva>& posicionsProva()
+        {
+            static const auto v = []
+            {
+                std::vector<PosicioProva> r;
+                static const char* const arrels[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+                static const std::pair<const char*, double> tipus[] = { { "", 0.3 }, { "m", 0.3 }, { "7", 0.15 }, { "m7", 0.15 }, { "maj7", 0.15 },
+                                                                        { "sus4", 0.1 }, { "sus2", 0.1 }, { "add9", 0.1 } };
+                for (auto* a : arrels)
+                    for (auto& [t, pes] : tipus)
+                    {
+                        const auto ac = harmonia::llegeixAcord (std::string (a) + t);
+                        const auto sempre = notes (ac, Forma::Oberts);
+                        if (sempre.size() >= 4) r.push_back ({ sempre, pes + 0.4 });
+                        for (auto& q : posicionsCaged (ac))
+                            if (const auto n = q.pos.notes(); n.size() >= 4 && n != sempre) r.push_back ({ n, pes });
+                    }
+                return r;
+            }();
+            return v;
+        }
+
+        /** Quin dit toca les cordes que sonen alhora en un cop. */
+        Pas ditDe (const std::vector<int>& tocades, const std::vector<int>& pos)
+        {
+            const int n = (int) pos.size();
+            uint32_t cordes = 0;
+            for (int t : tocades)
+            {
+                int c = 0;
+                for (int s = 1; s < n; ++s) if (std::abs (pos[(size_t) s] - t) < std::abs (pos[(size_t) c] - t)) c = s;
+                cordes |= 1u << c;
+            }
+            Pas p;
+            p.cop = Cop::Avall;
+            const int quantes = std::popcount (cordes);
+            if (quantes >= 4) return p;   // un rasgueig enmig de l'arpegi
+            if (quantes >= 2) { p.dit = (cordes & 1u) ? Dit::PolzeAcord : Dit::Pluck; return p; }
+            const int c = std::countr_zero (cordes), dalt = n - 1 - c;
+            p.dit = c == 0 ? Dit::P : dalt == 0 ? Dit::A : dalt == 1 ? Dit::M : dalt == 2 ? Dit::I : Dit::P2;
+            return p;
+        }
+
+        /** Una lectura possible d'un tros de compàs: els dits i quantes notes explica l'acord. */
+        struct Lectura { std::array<Pas, 16> dits; double punts = 0.0; int explica = 0; };
+
+        /** Les lectures d'un tros de compàs, de la millor a la pitjor (només les que hi queden a prop). */
+        std::vector<Lectura> lectures (const Compas& q, int de, int fins)
+        {
+            std::vector<int> totes;
+            for (int i = de; i < fins; ++i) if (q.cops >> i & 1u) totes.insert (totes.end(), q.notes[(size_t) i].begin(), q.notes[(size_t) i].end());
+            std::vector<Lectura> r;
+            if (totes.empty()) { r.push_back ({ q.dits }); return r; }
+            const int greu = *std::min_element (totes.begin(), totes.end());
+            const int agut = *std::max_element (totes.begin(), totes.end());
+            std::vector<std::pair<double, const PosicioProva*>> v;
+            for (auto& p : posicionsProva())
+            {
+                int k = 0;
+                for (int t : totes) k += std::find (p.notes.begin(), p.notes.end(), t) != p.notes.end();
+                v.push_back ({ k + p.prior + (p.notes.front() == greu ? 0.8 : 0.0) + (p.notes.back() == agut ? 0.3 : 0.0), &p });
+            }
+            std::stable_sort (v.begin(), v.end(), [] (auto& a, auto& b) { return a.first > b.first; });
+            for (auto& [x, p] : v)
+            {
+                if (x < v.front().first - 1.6 || r.size() >= 24) break;
+                Lectura l { q.dits, x, 0 };
+                for (int t : totes) l.explica += std::find (p->notes.begin(), p->notes.end(), t) != p->notes.end();
+                for (int i = de; i < fins; ++i)
+                    if ((q.cops >> i & 1u) && ! q.notes[(size_t) i].empty()) l.dits[(size_t) i] = ditDe (q.notes[(size_t) i], p->notes);
+                if (std::none_of (r.begin(), r.end(), [&] (const Lectura& y) { return y.dits == l.dits; })) r.push_back (l);
+            }
+            return r;
+        }
+
+        /** Quants cops fan el mateix dit en dues lectures. */
+        int coincideixen (uint32_t ca, const Lectura& a, uint32_t cb, const Lectura& b)
+        {
+            int n = 0;
+            for (int i = 0; i < 16; ++i) n += (ca >> i & cb >> i & 1u) && a.dits[(size_t) i].dit == b.dits[(size_t) i].dit;
+            return n;
+        }
+
+        /** Mitges diferències entre dos compassos. */
+        int diferencia (const Compas& a, const Compas& b)
+        {
+            int d = 2 * std::popcount (a.cops ^ b.cops);
+            if (a.arpegi && b.arpegi)
+                for (int i = 0; i < 16; ++i) 
+                {
+                    // un pessic que a l'altre compàs surt com una sola nota només compta la meitat
+                    const auto x = a.dits[(size_t) i].dit, y = b.dits[(size_t) i].dit;
+                    auto pessic = [] (Dit q) { return q == Dit::Pluck || q == Dit::PolzeAcord; };
+                    if ((a.cops >> i & b.cops >> i & 1u) && x != y) d += pessic (x) || pessic (y) ? 1 : 2;
+                }
+            return d;
+        }
 
         /** El grup més gran de fragments de «per» compassos que fan (gairebé) el mateix. Torna els inicis. */
         std::vector<int> grupMesGran (const std::map<int, Compas>& cs, int per, int parell)
@@ -111,10 +294,10 @@ namespace mibase::guitarra
                     int d = 0, cops = 0;
                     for (int q = 0; q < per; ++q)
                     {
-                        d += std::popcount (cs.at (s + q).cops ^ cs.at (k + q).cops);
+                        d += diferencia (cs.at (s + q), cs.at (k + q));
                         cops += std::popcount (cs.at (s + q).cops);
                     }
-                    if (d <= std::max (1, cops / 5)) { g.push_back (k); dif += d; }
+                    if (d <= (cs.at (s).arpegi ? std::max (2, cops / 2) : 2 * std::max (1, cops / 5))) { g.push_back (k); dif += d; }
                 }
                 if (g.size() > millor.size() || (g.size() == millor.size() && dif < millorDif)) { millor = g; millorDif = dif; }
             }
@@ -149,13 +332,14 @@ namespace mibase::guitarra
         const auto tr0 = edicio::tramA (p, 0.5 * (de + fins));
         const int passos = tr0.den > 0 ? tr0.num * 16 / tr0.den : 16;
         if (passos < 4 || passos > 16) return no ("Aquest compàs encara no es pot aprendre.");
-        struct Lloc { double u = 0.0; double db = 0.0; };   // u: setzenes des del compàs 0
+        struct Lloc { double u = 0.0; double db = 0.0; size_t cop = 0; };   // u: setzenes des del compàs 0
         std::vector<Lloc> llocs;
-        for (auto& k : cops)
+        for (size_t kc = 0; kc < cops.size(); ++kc)
         {
+            const auto& k = cops[kc];
             const auto tr = edicio::tramA (p, t0 + k.t);
             if (tr.num != tr0.num || tr.den != tr0.den) continue;
-            llocs.push_back ({ edicio::compasDeSegons (p, t0 + k.t) * passos, k.db });
+            llocs.push_back ({ edicio::compasDeSegons (p, t0 + k.t) * passos, k.db, kc });
         }
         if (llocs.size() < 3) return no ("No s'hi senten prou cops.");
         auto fase = [&] (double pas, double& llarg)
@@ -178,7 +362,12 @@ namespace mibase::guitarra
             const long long s = corxeres ? 2 * std::llround ((l.u - retard) / 2.0) : std::llround (l.u - retard);
             const int k = (int) std::floor ((double) s / passos), i = (int) (s - (long long) k * passos);
             auto& q = cs[k];
-            if (! (q.cops >> i & 1u) || l.db > q.db[(size_t) i]) q.db[(size_t) i] = l.db;
+            if (! (q.cops >> i & 1u) || l.db > q.db[(size_t) i])
+            {
+                q.db[(size_t) i] = l.db;
+                const double t = cops[l.cop].t;
+                q.notes[(size_t) i] = notesNoves (x, a.fs, t, l.cop > 0 ? t - cops[l.cop - 1].t : 1.0, l.cop + 1 < cops.size() ? cops[l.cop + 1].t - t : 1.0, q.quantes[(size_t) i]);
+            }
             q.cops |= 1u << i;
         }
         // només els compassos sencers
@@ -207,6 +396,69 @@ namespace mibase::guitarra
             }
         }
 
+        // 1.141: un arpegi? Gairebé tots els cops són d'una o dues notes, n'hi ha de diferents i lliguen amb un acord
+        {
+            int solts = 0, tots = 0;
+            double notesTotes = 0.0, explicades = 0.0, variades = 0.0;
+            auto prova = cs;
+            std::map<int, std::vector<Lectura>> possibles;
+            for (auto& [k, q] : prova)
+            {
+                std::set<int> dif;
+                for (int i = 0; i < passos; ++i)
+                {
+                    if (! (q.cops >> i & 1u)) continue;
+                    const auto& n = q.notes[(size_t) i];
+                    ++tots;
+                    solts += ! n.empty() && q.quantes[(size_t) i] <= 2;
+                    notesTotes += (double) n.size();
+                    dif.insert (n.begin(), n.end());
+                }
+                variades += dif.size() >= 3;
+                q.arpegi = true;
+                auto un = lectures (q, 0, passos), a1 = lectures (q, 0, passos / 2), b1 = lectures (q, passos / 2, passos);
+                if (a1[0].explica + b1[0].explica >= un[0].explica + 2)   // canvia d'acord a mig compàs
+                {
+                    un.clear();
+                    for (auto& m : a1) for (auto& n : b1)
+                    {
+                        Lectura l = m;
+                        std::copy (n.dits.begin() + passos / 2, n.dits.end(), l.dits.begin() + passos / 2);
+                        l.punts += n.punts;
+                        l.explica += n.explica;
+                        un.push_back (l);
+                    }
+                    std::stable_sort (un.begin(), un.end(), [] (auto& x1, auto& y1) { return x1.punts > y1.punts; });
+                    if (un.size() > 24) un.resize (24);
+                }
+                explicades += un[0].explica;
+                possibles[k] = std::move (un);
+            }
+            // de les lectures possibles de cada compàs, la que més es repeteix als altres
+            auto tria = [&] (int k, const Lectura& ref, uint32_t cops) -> std::pair<double, const Lectura*>
+            {
+                std::pair<double, const Lectura*> m { -1.0, nullptr };
+                for (auto& l : possibles[k])
+                    if (const double x2 = l.punts + 0.5 * coincideixen (prova[k].cops, l, cops, ref); x2 > m.first) m = { x2, &l };
+                return m;
+            };
+            const Lectura* model = nullptr;
+            uint32_t copsModel = 0;
+            double suma = -1.0;
+            for (auto& [k, v] : possibles)
+                for (auto& l : v)
+                {
+                    double x2 = 0.0;
+                    for (auto& [z, w] : possibles) x2 += tria (z, l, prova[k].cops).first;
+                    if (x2 > suma) { suma = x2; model = &l; copsModel = prova[k].cops; }
+                }
+            for (auto& [k, q] : prova) if (const auto* l = tria (k, *model, copsModel).second) q.dits = l->dits;
+            r.solts = tots > 0 ? (double) solts / tots : 0.0;
+            r.lliga = notesTotes > 0.0 ? explicades / notesTotes : 0.0;
+            r.arpegi = r.solts >= 0.65 && r.lliga >= 0.6 && variades >= 0.6 * (double) cs.size();
+            if (r.arpegi) cs = std::move (prova);
+        }
+
         const auto g1 = grupMesGran (cs, 1, 0);
         auto g2 = grupMesGran (cs, 2, 0);
         if (const auto h = grupMesGran (cs, 2, 1); h.size() > g2.size()) g2 = h;
@@ -221,6 +473,7 @@ namespace mibase::guitarra
 
         std::vector<bool> cop ((size_t) (per * passos)), callat ((size_t) (per * passos));
         std::vector<double> db ((size_t) (per * passos), -120.0), forces;
+        std::vector<Pas> dits ((size_t) (per * passos));
         for (int q = 0; q < per; ++q)
             for (int i = 0; i < passos; ++i)
             {
@@ -236,6 +489,10 @@ namespace mibase::guitarra
                 cop[j] = 2 * v.size() > g.size() || (g.size() == 2 && v.size() == 1 && g[0] == g.front() && (cs.at (g.front() + q).cops >> i & 1u));
                 callat[j] = 2 * mut > g.size();
                 if (cop[j]) { db[j] = quantil (v, 0.5); forces.push_back (db[j]); }
+                if (! r.arpegi || ! cop[j]) continue;
+                std::map<Dit, int> vots;   // el dit que surt més vegades en aquest lloc
+                for (int k : g) if (const auto& m = cs.at (k + q); m.cops >> i & 1u) ++vots[m.dits[(size_t) i].dit];
+                dits[j].dit = std::max_element (vots.begin(), vots.end(), [] (auto& a1, auto& b1) { return a1.second < b1.second; })->first;
             }
         if (forces.size() < 2) return no ("El ritme no surt prou clar.");
 
@@ -253,12 +510,23 @@ namespace mibase::guitarra
                 s.cop = (j / (size_t) pas) % 2 == 0 ? Cop::Avall : Cop::Amunt;
                 s.accent = db[j] > mig + 4.0;
                 s.suau = db[j] < mig - 6.0;
+                if (r.arpegi)   // els baixos ja sonen més forts: només compta el que destaca entre els del seu costat
+                {
+                    auto baix = [] (Dit d) { return d == Dit::P || d == Dit::P2 || d == Dit::PolzeAcord; };
+                    std::vector<double> costat;
+                    for (size_t z = 0; z < cop.size(); ++z) if (cop[z] && baix (dits[z].dit) == baix (dits[j].dit)) costat.push_back (db[z]);
+                    const double m = quantil (costat, 0.5);
+                    s.cop = Cop::Avall;
+                    s.dit = dits[j].dit;
+                    s.accent = db[j] > m + 5.0;
+                    s.suau = db[j] < m - 8.0;
+                }
                 sona = true;
             }
             else if (sona && callat[j]) { s.cop = Cop::Silenci; sona = false; }
             v.push_back (s);
         }
-        r.patro = fesPropi ("Ritme de guitarra", std::to_string (tr0.num) + "/" + std::to_string (tr0.den), ambSetzenes ? 240 : 480, v, Forma::Oberts, {});
+        r.patro = fesPropi (r.arpegi ? "Arpegi de guitarra" : "Ritme de guitarra", std::to_string (tr0.num) + "/" + std::to_string (tr0.den), ambSetzenes ? 240 : 480, v, Forma::Oberts, {});
         r.patro.id.clear();   // encara no és cap patró desat
         r.bo = true;
         return r;

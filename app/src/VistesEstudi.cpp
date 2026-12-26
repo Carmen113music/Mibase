@@ -4585,7 +4585,7 @@ PanellPista::PanellPista (EstatEstudi& e) : SeccioEstudi (e)
     btAcords.setTooltip ("Escolta el clip i posa'n els acords a la pista d'Acords (els dubtosos surten amb un «?»). També pots arrossegar el clip a la pista d'Acords."_ca);
     btAcords.onClick = [this] { if (onAcords) onAcords(); };
     addChildComponent (btRitme);   // 1.140
-    btRitme.setTooltip ("Una guitarra gravada amb el clic: en treu el rasgueig i l'obre a l'editor per retocar-lo i desar-lo. Si has marcat un tros amb el requadre, només escolta aquell tros."_ca);
+    btRitme.setTooltip ("Una guitarra gravada amb el clic: en treu el rasgueig o l'arpegi i l'obre a l'editor per retocar-lo i desar-lo. Si has marcat un tros amb el requadre, només escolta aquell tros."_ca);
     btRitme.onClick = [this] { if (onAprenRitme) onAprenRitme(); };
     // 0.87: notes de la pista triada
     addAndMakeVisible (notes);

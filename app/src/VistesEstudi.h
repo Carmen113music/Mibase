@@ -490,7 +490,7 @@ private:
     Boto btDuplica { "Duplica", std::nullopt, Boto::Estil::Secundari };
     Boto btTreu { "Treu", std::nullopt, Boto::Estil::Secundari };
     Boto btElastic { "Elastic Audio", dibuix::Icona::Elastic, Boto::Estil::Secundari };   // 0.86
-    Boto btRitme { "Aprèn el ritme de guitarra"_ca, std::nullopt, Boto::Estil::Secundari };   // 1.140
+    Boto btRitme { "Aprèn el ritme o l'arpegi"_ca, std::nullopt, Boto::Estil::Secundari };   // 1.140
     Boto btAcords { "Treu els acords", std::nullopt, Boto::Estil::Secundari };            // 0.87
     // ---- 0.87: la pista triada i les seves notes ----
     juce::TextEditor notes;

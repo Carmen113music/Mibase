@@ -12,7 +12,10 @@
 
     Es busquen els cops, es posen a la graella de la cançó (descomptant l'avançament o el retard de tota la presa), es
     comparen els compassos entre ells i es queda el que més es repeteix (d'un o de dos compassos). El sentit (avall o amunt)
-    no se sent: es posa segons el lloc del compàs, com es toca normalment, i es corregeix a l'editor. */
+    no se sent: es posa segons el lloc del compàs, com es toca normalment, i es corregeix a l'editor.
+
+    1.141: també arpegis. De cada cop es miren les notes que comencen a sonar; si gairebé sempre és una de sola, es busca la
+    posició d'acord de cada compàs (o mig compàs) que les explica i de la corda en surt el dit (P, P2, I, M, A). */
 namespace mibase::guitarra
 {
     struct RitmeApres
@@ -22,6 +25,8 @@ namespace mibase::guitarra
         Patro patro;             // sense nom definitiu
         int compassos = 0;       // compassos sencers amb cops
         int iguals = 0;          // quants fan aquest ritme
+        bool arpegi = false;     // 1.141: nota a nota (els passos porten el dit) i no pas rasguejat
+        double solts = 0.0, lliga = 0.0;   // 1.141: 0..1, cops d'una o dues notes i notes que són d'un acord
         double precisio = 0.0;   // 0..1: com van de clavats els cops a la graella
     };
     /** «a»: el so del clip (sense Elastic Audio: si n'hi ha, el so estirat i el clip sense punts). «de» i «fins» en segons

@@ -4914,7 +4914,7 @@ void PantallaEstudi::aprenRitme (int pista, int clip)
         e->de = juce::jmax (e->de, estat.rang.t0);
         e->fins = juce::jmin (e->fins, estat.rang.t1);
     }
-    if (! comencaFeina ("Aprendre un ritme de guitarra"_ca)) return;
+    if (! comencaFeina ("Aprendre un ritme o un arpegi de guitarra"_ca)) return;
     feinaAnalisi->posa ("Escoltant «"_ca + nom + "»"_ca, {}, 0.0);
     auto* fe = feinaAnalisi.get();
     fe->llanca ([fe, x = e.get(), nom]
@@ -4948,7 +4948,8 @@ void PantallaEstudi::mostraRitmeApres (const mibase::guitarra::RitmeApres& r, do
     }
     auto ed = std::make_unique<EditorRasgueig> (&r.patro);
     ed->posaAvis ("Surt en "_ca + juce::String (r.iguals) + " de "_ca + juce::String (r.compassos) + (r.compassos == 1 ? " compàs"_ca : " compassos"_ca)
-                  + ". El sentit de les fletxes no se sent: gira les que calgui."_ca);
+                  + (r.arpegi ? ". Arpegi: el dit surt de la nota; canvia els que calgui a «Dit»."_ca
+                              : ". El sentit de les fletxes no se sent: gira les que calgui."_ca));
     ed->msPerTick = 60000.0 / (juce::jmax (20.0, tempo) * (double) mibase::ticksPerNegra);
     juce::Component::SafePointer<PantallaEstudi> jo (this);
     ed->onEscolta = [jo, tempo] (const gt::Patro& p)
