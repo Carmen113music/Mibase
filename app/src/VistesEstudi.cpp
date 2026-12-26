@@ -4584,6 +4584,9 @@ PanellPista::PanellPista (EstatEstudi& e) : SeccioEstudi (e)
     addChildComponent (btAcords);   // 0.87
     btAcords.setTooltip ("Escolta el clip i posa'n els acords a la pista d'Acords (els dubtosos surten amb un «?»). També pots arrossegar el clip a la pista d'Acords."_ca);
     btAcords.onClick = [this] { if (onAcords) onAcords(); };
+    addChildComponent (btRitme);   // 1.140
+    btRitme.setTooltip ("Una guitarra gravada amb el clic: en treu el rasgueig i l'obre a l'editor per retocar-lo i desar-lo. Si has marcat un tros amb el requadre, només escolta aquell tros."_ca);
+    btRitme.onClick = [this] { if (onAprenRitme) onAprenRitme(); };
     // 0.87: notes de la pista triada
     addAndMakeVisible (notes);
     notes.setMultiLine (true, true);
@@ -4646,6 +4649,7 @@ void PanellPista::changeListenerCallback (juce::ChangeBroadcaster*)
         const auto* c = estat.clipUnicTriat();   // 0.86: només per a un clip d'àudio
         btElastic.setVisible (c != nullptr && ! c->midi && ! c->esAcord() && ! c->presa.empty());
         btAcords.setVisible (btElastic.isVisible());
+        btRitme.setVisible (btElastic.isVisible());
     }
     {
         // 0.87: si ha canviat la pista triada, es desen les notes de l'anterior i es mostren les de la nova
@@ -4683,9 +4687,10 @@ void PanellPista::resized()
         btElastic.setBounds (fila.removeFromLeft (fila.getWidth() / 2 - 5));
         fila.removeFromLeft (10);
         btAcords.setBounds (fila);
+        btRitme.setBounds (getLocalBounds().reduced (18, 16).withTrimmedTop (314).withHeight (32));   // 1.140
     }
     // 0.87: la pista triada: títol i 4 línies d'informació, i a sota les notes (0.92: targetes separades i el teclat)
-    yPista = 16 + (btElastic.isVisible() ? 320 : 280) + 18;
+    yPista = 16 + (btElastic.isVisible() ? 352 : 280) + 18;
     {
         int notesY = yPista + 30 + 4 * 22 + 6;
         if (const auto* tp = estat.pista (estat.pistaTriada); tp != nullptr && mibase::esMidi (*tp) && tp->segueixAcords) notesY += 22;   // 0.92.1: la línia «Acords»
@@ -4852,7 +4857,7 @@ void PanellPista::paint (juce::Graphics& g)
         }
         r = r.withTop (fiPista + 14);
     }
-    else r.removeFromTop (btElastic.isVisible() ? 330 : 290);
+    else r.removeFromTop (btElastic.isVisible() ? 362 : 290);
     if (r.getHeight() < 80) return;
     dibuix::pintaEtiquetaSeccio (g, "Eines", r.removeFromTop (20));
     const char* linies[] = {

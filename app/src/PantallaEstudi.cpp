@@ -13,6 +13,7 @@
 #include "Inserts.h"
 #include "EditorEnLinia.h"
 #include "PanellsMaster.h"
+#include "EditorRasgueig.h"   // 1.140 (després de PianoRoll.h)
 #include "CreadorPistes.h"   // 1.79
 
 using namespace mibase;
@@ -554,6 +555,10 @@ PantallaEstudi::PantallaEstudi (const juce::File& f, const Projecte& p, juce::Pr
     panell.onDuplica = [this] { duplica(); };
     panell.onTreu = [this] { treu(); };
     panell.onElastic = [this] (juce::Component& b) { menuElastic (b); };   // 0.86
+    panell.onAprenRitme = [this]   // 1.140
+    {
+        if (estat.triats.size() == 1) aprenRitme (estat.triats[0].pista, estat.triats[0].clip);
+    };
     panell.onAcords = [this]   // 0.87
     {
         if (estat.triats.size() != 1) return;
@@ -4881,6 +4886,100 @@ void PantallaEstudi::treuAcords (const mibase::Clip& c0, const juce::String& nom
         if (aturada) { estat.info = "Acords: aturat, no s'ha tocat res"_ca; estat.avisa(); }
         else posaAcordsTrobats (e->trobats, nom);
     });
+}
+
+// 1.140: el rasgueig d'una guitarra gravada, a punt per retocar-lo i desar-lo a «Els meus rasgueigs»
+void PantallaEstudi::aprenRitme (int pista, int clip)
+{
+    const auto* k = estat.clip ({ pista, clip });
+    if (k == nullptr) return;
+    const auto ia = audioPreses.find (k->presa);
+    if (k->midi || ia == audioPreses.end() || ia->second == nullptr)
+    {
+        estat.info = "Aquest clip no té l'àudio carregat"_ca;
+        estat.avisa();
+        return;
+    }
+    const auto* s = ed::presa (estat.projecte, k->presa);
+    const auto nom = s != nullptr ? dibuix::utf8 (s->nom) : juce::String();
+    struct Estat { mibase::Projecte p; mibase::Clip c; std::shared_ptr<const mibase::AudioPresa> so; double de = 0.0, fins = 0.0; mibase::guitarra::RitmeApres r; };
+    auto e = std::make_shared<Estat>();
+    e->p = estat.projecte;
+    e->c = *k;
+    e->so = ia->second;
+    e->de = k->iniciVisible();
+    e->fins = k->fiVisible();
+    if (estat.rang.actiu && pista >= estat.rang.pistaDe && pista <= estat.rang.pistaFins)
+    {
+        e->de = juce::jmax (e->de, estat.rang.t0);
+        e->fins = juce::jmin (e->fins, estat.rang.t1);
+    }
+    if (! comencaFeina ("Aprendre un ritme de guitarra"_ca)) return;
+    feinaAnalisi->posa ("Escoltant «"_ca + nom + "»"_ca, {}, 0.0);
+    auto* fe = feinaAnalisi.get();
+    fe->llanca ([fe, x = e.get(), nom]
+    {
+        if (mibase::elastic::actiu (x->c))
+        {
+            fe->posa ("Estirant l'àudio"_ca, "«"_ca + nom + "» té Elastic Audio"_ca, 0.0);
+            x->so = mibase::elastic::renderitza (*x->so, x->c.warp, x->c.elastic);
+            x->c.warp.clear();
+            if (x->so == nullptr) { x->r.perQue = "No s'ha pogut estirar l'àudio."; return; }
+        }
+        x->r = mibase::guitarra::aprenRitme (x->p, x->c, *x->so, x->de, x->fins, [&] (double f)
+            { return fe->posa ("Buscant els cops"_ca, "«"_ca + nom + "»"_ca, f); });
+    },
+    [this, e]
+    {
+        const bool aturada = feinaAnalisi->aturada();
+        feinaAnalisi.reset();
+        if (aturada) { estat.info = "Ritme: aturat, no s'ha tocat res"_ca; estat.avisa(); return; }
+        mostraRitmeApres (e->r, ed::tramA (e->p, e->de).tempo);
+    });
+}
+
+void PantallaEstudi::mostraRitmeApres (const mibase::guitarra::RitmeApres& r, double tempo)
+{
+    namespace gt = mibase::guitarra;
+    if (! r.bo)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "No s'ha pogut aprendre el ritme"_ca, dibuix::utf8 (r.perQue));
+        return;
+    }
+    auto ed = std::make_unique<EditorRasgueig> (&r.patro);
+    ed->posaAvis ("Surt en "_ca + juce::String (r.iguals) + " de "_ca + juce::String (r.compassos) + (r.compassos == 1 ? " compàs"_ca : " compassos"_ca)
+                  + ". El sentit de les fletxes no se sent: gira les que calgui."_ca);
+    ed->msPerTick = 60000.0 / (juce::jmax (20.0, tempo) * (double) mibase::ticksPerNegra);
+    juce::Component::SafePointer<PantallaEstudi> jo (this);
+    ed->onEscolta = [jo, tempo] (const gt::Patro& p)
+    {
+        if (jo == nullptr) return;
+        gt::Opcions o;
+        o.tempo = tempo;
+        const auto notes = gt::rasgueja (gt::notes (mibase::harmonia::llegeixAcord ("Am"), p.forma), p, (long long) p.passos.size() * p.pasTicks, o);
+        jo->servei.escoltaSo (gt::sonaCordes (notes, tempo, 44100.0));
+    };
+    ed->onAtura = [jo] { if (jo != nullptr) jo->servei.escoltaSo (nullptr); };
+    ed->onDesa = [jo] (const gt::Patro& p)
+    {
+        auto v = gt::propis();
+        std::erase_if (v, [&] (const gt::Patro& x) { return x.id == p.id; });
+        v.insert (v.begin(), p);
+        gt::posaPropis (v);
+        const bool desat = rasgueigs::desa();
+        if (jo == nullptr) return;
+        jo->estat.info = desat ? "Rasgueig desat: «"_ca + dibuix::utf8 (p.nom) + "». És a la biblioteca de patrons, a «Meus»"_ca
+                               : "No s'ha pogut desar el fitxer dels rasgueigs"_ca;
+        jo->estat.avisa();
+    };
+    ed->onEsborra = [] (const std::string& id)
+    {
+        auto v = gt::propis();
+        std::erase_if (v, [&] (const gt::Patro& x) { return x.id == id; });
+        gt::posaPropis (v);
+        rasgueigs::desa();
+    };
+    juce::CallOutBox::launchAsynchronously (std::move (ed), getScreenBounds().withSizeKeepingCentre (4, 4), nullptr);
 }
 
 void PantallaEstudi::posaAcordsTrobats (const std::vector<mibase::acordsAudio::AcordTrobat>& trobats, const juce::String& nom)
