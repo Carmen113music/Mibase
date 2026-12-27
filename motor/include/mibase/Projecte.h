@@ -255,6 +255,10 @@ namespace mibase
         double sustain = 0.5;    // 0 (s'apaga de seguida en deixar la nota) … 1 (queda sonant)
         int octava = 0;          // -2 … +2
         double afina = 0.0;      // cents, -50 … +50
+        // 1.143: com està afinada la guitarra dels patrons (no toca el so: canvia quines notes fan els acords)
+        int afinacio = 0;        // guitarra::Afinacions: 0 normal, 1 Re obert (D A D F# A D)
+        int celleta = 0;         // 0 … 11
+        bool exacte = false;     // Re obert: l'acord exacte d'entrada (si no, el de cordes a l'aire)
         bool operator== (const ParamsGuitarra&) const = default;
     };
 

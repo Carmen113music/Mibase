@@ -781,6 +781,15 @@ A l'editor, amb **Patrons de guitarra**, **de piano** o **de baix**, clica el no
 - **Posa'l per parts…**: surten les parts de la regla i quina variació anirà a cadascuna. Canvia la que vulguis o destria-la, i **Posa'l**. Els patrons amb cadenat no es toquen, un **Pont** només porta la variació que empeny si després ve una tornada (si no, l'original), el clip s'allarga si cal (sense trepitjar el següent) i un sol **Ctrl+Z** ho desfà tot.
 - **Noms de les parts**: **Estrofa · Pont · Tornada · C**. El Pont és la part d'abans de la tornada (abans «Pre-tornada») i la C és la part diferent (abans «Pont»). El so i els projectes antics no canvien. En crear o canviar una part a la regla hi ha els noms fets: Intro, Estrofa, Pont, Tornada, C, Solo, Interludi, Final, D, E i F.
 
+### Re obert i celleta (1.143)
+
+- Al Piano Roll, pestanya **Patrons de guitarra**, botó dels acords (**Oberts**): a sota hi ha l'**afinació** (Normal o **Re obert**, D A D F# A D) i la **celleta**. També és a la finestra de la guitarra virtual. Val per a tota la pista i es desa amb la cançó.
+- **Celleta**: amb Re obert, el menú diu quina va millor per a la tonalitat de la cançó.
+- **Acords amb cordes a l'aire** (d'entrada): deixen sonar les cordes, i de vegades l'acord agafa una nota de més (Em com a Em7, C com a Cadd9). Amb **Acords exactes**, només les notes de l'acord. Els botons (−)(+) de cada compàs passen per totes les posicions, amb els trasts escrits.
+- **Ressonància**: una corda a l'aire que també ho és a l'acord següent segueix sonant fins que es torna a tocar. El rasgueig és una mica més obert.
+- **El màstil** de la guitarra virtual ensenya l'afinació, la celleta, la posició de l'acord (rodones buides) i les cordes que sonen (plenes). Els trasts de l'acord es compten des de la celleta.
+- Encara no: «Aprèn el ritme o l'arpegi» només entén l'afinació normal.
+
 ### Aprendre un ritme o un arpegi de la teva guitarra (1.140 i 1.141)
 
 1. Posa el tempo de la cançó i **grava la guitarra amb el clic**: quatre compassos o més amb el mateix ritme (també val una guitarra ja gravada, si va amb el tempo del projecte).
@@ -916,6 +925,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.143.0** — **Re obert (D A D F# A D) i celleta** als patrons de guitarra, a cada pista: posicions pròpies amb cordes a l'aire (o exactes), cordes que ressonen d'un acord a l'altre i el màstil amb la posició de l'acord. Amb l'afinació normal no canvia res.
 - **1.142.0** — **Guitar Rack: 68 presets de guitarristes i cançons** en sis carpetes noves (U2, Radiohead, Led Zeppelin, Bon Jovi, Two Door Cinema Club i Guitarristes). Els presets d'abans no canvien.
 - **1.141.1** — A l'editor de rasgueigs, les fletxes dels arpegis surten com es toquen: el polze (p, p2) avall i els dits i, m, a amunt. El so no canvia.
 - **1.141.0** — **Aprèn també els arpegis**: el botó «Aprèn el ritme o l'arpegi» veu si toques nota a nota i posa el dit de cada nota, d'un o de dos compassos.

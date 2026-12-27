@@ -1,5 +1,6 @@
 #include "DeixaAlExtractor.h"
 #include "PianoRoll.h"
+#include "MenuAfinacio.h"
 #include "ColorsParts.h"
 #include "EditorRasgueig.h"
 #include "EditorBaix.h"
@@ -3272,7 +3273,8 @@ int PianoRoll::velRasgueig() const { return juce::jmax (30, velNova.getValor() -
 std::vector<int> PianoRoll::cordesDeProva() const
 {
     if (! notesPadPremut.empty()) return notesPadPremut;
-    return guitarra::notes (harmonia::llegeixAcord (ambForma() && formaGuitarra != guitarra::Forma::Oberts ? "A" : "C"), ambForma() ? formaGuitarra : guitarra::Forma::Oberts);
+    const auto af = afinat();
+    return guitarra::notes (harmonia::llegeixAcord (ambForma() && formaGuitarra != guitarra::Forma::Oberts ? "A" : af.quina == 1 ? "D" : "C"), ambForma() ? formaGuitarra : guitarra::Forma::Oberts, af);
 }
 
 std::vector<const guitarra::Patro*> PianoRoll::patronsLlista() const
@@ -3478,6 +3480,8 @@ juce::String PianoRoll::textVeu (const std::string& acord, int pas, long long ti
     guitarra::Forma f = formaGuitarra;
     if (const auto* c = clip())
         for (const auto& bl : c->blocs) if (tick >= bl.ini && tick < bl.ini + bl.dur) { f = guitarra::llegeixForma (bl.forma); break; }
+    if (const auto af = afinat(); ! af.normal())   // 1.143: els trasts, vistos des de la celleta
+        return juce::String (guitarra::posicioPas (a, f, pas, af).pos.text());
     const auto pc = guitarra::posicioCaged (a, f, pas);
     if (pc.forma >= '3' && pc.forma <= '6') return juce::String::charToString ((juce::juce_wchar) pc.forma) + "a corda"_ca;
     return pc.forma != 0 ? "forma "_ca + juce::String::charToString ((juce::juce_wchar) pc.forma) : "posició "_ca + juce::String (pas);
@@ -4085,9 +4089,16 @@ void PianoRoll::menuForma()
     static const char* const ajuda[] = { "el rasgueig de sempre", "fonamental i quinta: per a la distorsió", "fonamental i octava, a les cordes greus", "fonamental i octava, una octava més amunt" };
     for (int k = 0; k < guitarra::numFormes; ++k)
         m.addItem (1 + k, juce::String::fromUTF8 (guitarra::nomForma ((guitarra::Forma) k)) + juce::String::fromUTF8 ("  (") + juce::String::fromUTF8 (ajuda[k]) + ")", true, (int) formaGuitarra == k);
+    // 1.143: l'afinació de la guitarra d'aquesta pista
+    const auto af = afinat();
+    m.addSeparator();
+    menuAfinacio::omple (m, af, estat.projecte);
     juce::Component::SafePointer<PianoRoll> jo (this);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btForma), [jo] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btForma), [jo, af] (int r)
     {
+        if (jo == nullptr) return;
+        const auto n = menuAfinacio::tria (r, af);
+        if (! (n == af)) { jo->posaAfinat (n); return; }
         if (jo != nullptr && r >= 1 && r <= guitarra::numFormes) jo->posaForma ((guitarra::Forma) (r - 1), true);
     });
 }
@@ -4096,7 +4107,30 @@ juce::String PianoRoll::textForma (bool llarg) const
 {
     auto t = llarg ? "Acords: "_ca + juce::String::fromUTF8 (guitarra::nomForma (formaGuitarra)).toLowerCase()
                    : juce::String::fromUTF8 (guitarra::nomForma (formaGuitarra));
+    const auto af = afinat();   // 1.143
+    if (af.quina == 1) t << " · Re obert"_ca;
+    if (af.celleta > 0) t << " · C"_ca << af.celleta;
     return t;
+}
+
+guitarra::Afinat PianoRoll::afinat() const
+{
+    const auto* t = const_cast<PianoRoll*> (this)->pista();
+    return t != nullptr && ! esKit (*t) ? guitarra::afinatDe (*t) : guitarra::Afinat {};
+}
+
+void PianoRoll::posaAfinat (const guitarra::Afinat& af)
+{
+    auto* t = pista();
+    if (t == nullptr) return;
+    estat.desfes.abans (estat.projecte);
+    t->guitarra.afinacio = af.quina;
+    t->guitarra.celleta = af.celleta;
+    t->guitarra.exacte = af.exacte;
+    estat.canviat ("Afinació de la guitarra: "_ca + menuAfinacio::text (af));
+    notesPadPremut.clear();
+    actualitzaControlsPads();
+    repaint();
 }
 
 void PianoRoll::posaOctavaGuitarra (int o)
@@ -4420,8 +4454,8 @@ std::vector<int> PianoRoll::notesDelPad (int i) const
 
 std::vector<int> PianoRoll::notesAcordPad (const harmonia::AcordPad& a) const
 {
-    if (ambForma()) return guitarra::notes (a, formaGuitarra);   // 0.49: oberts, powerchords o octaves
-    if (padsGuitarra()) return guitarra::notes (a);   // 0.29: la posició de guitarra (sempre a la seva octava real)
+    if (ambForma()) return guitarra::notes (a, formaGuitarra, afinat());   // 0.49: oberts, powerchords o octaves
+    if (padsGuitarra()) return guitarra::notes (a, guitarra::Forma::Oberts, afinat());   // 0.29: la posició de guitarra (sempre a la seva octava real)
     return harmonia::notesPad (a, octavaPads.getValor(), (harmonia::Voicing) voicingPads.getTriat());
 }
 

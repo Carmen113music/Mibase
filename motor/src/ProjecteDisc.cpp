@@ -509,6 +509,9 @@ namespace mibase::disc
                     t.guitarra.sustain = std::clamp (g.value ("sustain", 0.5), 0.0, 1.0);
                     t.guitarra.octava = std::clamp (g.value ("octava", 0), -2, 2);
                     t.guitarra.afina = std::clamp (g.value ("afina", 0.0), -50.0, 50.0);
+                    t.guitarra.afinacio = g.value ("afinacio", std::string()) == "reobert" ? 1 : 0;   // 1.143
+                    t.guitarra.celleta = std::clamp (g.value ("celleta", 0), 0, 11);
+                    t.guitarra.exacte = g.value ("exacte", false);
                 }
                 if (e.contains ("sampler") && e["sampler"].is_object())
                 {
@@ -1061,8 +1064,13 @@ if (k.contains ("blocs") && k["blocs"].is_array())   // 0.40
             if (! t.escalaTeclat) pista["escalaTeclat"] = false;
             if (t.modeEscala >= 0) pista["modeEscala"] = t.modeEscala;
             if (! (t.guitarra == ParamsGuitarra()))   // 0.44
+            {
                 pista["guitarra"] = { { "volumDb", t.guitarra.volumDb }, { "to", t.guitarra.to }, { "atac", t.guitarra.atac },
                                       { "sustain", t.guitarra.sustain }, { "octava", t.guitarra.octava }, { "afina", t.guitarra.afina } };
+                if (t.guitarra.afinacio == 1) pista["guitarra"]["afinacio"] = "reobert";   // 1.143
+                if (t.guitarra.celleta != 0) pista["guitarra"]["celleta"] = t.guitarra.celleta;
+                if (t.guitarra.exacte) pista["guitarra"]["exacte"] = true;
+            }
             if (esSampler (t))
             {
                 const auto& x = t.sampler;
