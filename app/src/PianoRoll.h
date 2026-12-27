@@ -389,6 +389,8 @@ private:
     mibase::guitarra::Forma formaGuitarra = mibase::guitarra::Forma::Oberts;
     bool formaABarra = true;
     void menuForma();
+    mibase::guitarra::Afinat afinat() const;   // 1.143: l'afinació i la celleta de la pista
+    void posaAfinat (const mibase::guitarra::Afinat& af);
     int octavaGuitarra = 0;           // 0.66: els patrons de guitarra, una octava més amunt (+1)
     void posaOctavaGuitarra (int o);
     juce::String textForma (bool llarg) const;

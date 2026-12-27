@@ -61,6 +61,33 @@ namespace mibase::guitarra
     /** La posició «pas» passos amunt (+) o avall (−) des de la de sempre, en cicle (0 = la de sempre). */
     PosicioCaged posicioCaged (const harmonia::AcordPad& a, Forma f, int pas);
 
+    // ---- 1.143: altres afinacions i celleta ----
+    /** Com està afinada la guitarra d'una pista. A les Posicio, el trast 0 és la corda a l'aire (o a la celleta). */
+    struct Afinat
+    {
+        int quina = 0;           // 0 normal, 1 Re obert (D A D F# A D)
+        int celleta = 0;
+        bool exacte = false;     // Re obert: d'entrada l'acord exacte; si no, el que deixa sonar cordes a l'aire
+        bool normal() const noexcept { return quina == 0 && celleta == 0; }
+        /** Les cordes a l'aire (amb la celleta), de la 6a a la 1a. */
+        std::array<int, numCordes> cordes() const;
+        bool operator== (const Afinat&) const = default;
+    };
+    inline constexpr int numAfinacions = 2;
+    const char* nomAfinacio (int quina);          // «Normal», «Re obert (D A D F# A D)»
+    Afinat afinatDe (const Pista& t);
+    std::vector<int> notes (const Posicio& p, const Afinat& af);
+    /** Les posicions de l'acord pujant pel mànec; «0» és la d'entrada (la que surt amb pas 0). */
+    std::vector<PosicioCaged> posicions (const harmonia::AcordPad& a, Forma f, const Afinat& af, int* entrada = nullptr);
+    PosicioCaged posicioPas (const harmonia::AcordPad& a, Forma f, int pas, const Afinat& af);
+    std::vector<int> notes (const harmonia::AcordPad& a, Forma f, const Afinat& af, int pas = 0);
+    /** Totes les notes de la posició són de l'acord, i hi són les que cal. */
+    bool esExacta (const harmonia::AcordPad& a, const Posicio& p, const Afinat& af);
+    /** La celleta que fa servir millor les cordes a l'aire en aquesta tonalitat (0..11; tònica 0 = Do). */
+    int celletaProposada (int tonica, bool menor, int quina);
+    /** La posició que toca un clip en un moment (ticks del clip). Diu si n'hi ha. */
+    bool posicioA (const Projecte& p, const Pista& t, const Clip& c, long long tick, Posicio& pos, std::string& acord);
+
     // ---- Rasgueig ----
     enum class Cop { Res, Silenci, Avall, Amunt, MutAvall, MutAmunt };
     /** 0.32: com es toca el cop (a més de la direcció). */
@@ -174,7 +201,7 @@ namespace mibase::guitarra
     // ---- 0.45: el màstil de la guitarra virtual ----
     struct LlocMastil { int corda = 0; int trast = 0; int to = 0; };   // corda 0 = la sisena (la greu); trast 0 = a l'aire
     /** On es tocarien aquestes notes (les que sonen alhora) en una guitarra amb l'afinació normal. */
-    std::vector<LlocMastil> alMastil (std::vector<int> tons);
+    std::vector<LlocMastil> alMastil (std::vector<int> tons, const Afinat& af = {});
 
     // ---- 0.41: blocs de patró que llegeixen els acords ----
     struct Tram { long long ini = 0, fi = 0; std::string acord; bool fix = false;   // fix (0.48): fixat a mà al clip
@@ -191,10 +218,10 @@ namespace mibase::guitarra
     Patro patroDeBloc (const BlocPatro& b);
     /** Les notes d'un bloc amb aquests acords (ticks del clip). El rasgueig no torna a començar a cada acord:
         segueix el seu ritme i canvia de notes on canvia l'acord. On no hi ha acord, silenci. */
-    std::vector<Nota> notesBloc (const BlocPatro& b, const std::vector<Tram>& acords, double tempo);
+    std::vector<Nota> notesBloc (const BlocPatro& b, const std::vector<Tram>& acords, double tempo, const Afinat& af = {});
     /** Torna a escriure les notes d'un bloc (treu les que comencen dins seu i talla les que hi entren sonant).
         Torna si ha canviat alguna cosa. */
-    bool escriuBloc (Clip& c, int quin, const std::vector<Tram>& acords, double tempo);
+    bool escriuBloc (Clip& c, int quin, const std::vector<Tram>& acords, double tempo, const Afinat& af = {});
     /** 0.47: el pedal (CC64) d'un bloc de piano amb aquests acords (ticks del clip). Buit si no és de piano. */
     std::vector<EventMidi> pedalBloc (const BlocPatro& b, const std::vector<Tram>& acords);
     /** Posa un bloc: els que trepitja s'escurcen o desapareixen, i les notes d'aquell tros s'esborren (les noves

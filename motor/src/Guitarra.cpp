@@ -4,6 +4,7 @@
 #include "mibase/Edicio.h"
 #include <nlohmann/json.hpp>
 #include <map>
+#include <set>
 #include <algorithm>
 #include <memory>
 #include <cstdint>
@@ -529,6 +530,261 @@ namespace mibase::guitarra
         for (size_t i = 0; i < v.size(); ++i) if (v[i].pos == deSempre) { i0 = (int) i; break; }
         const int n = (int) v.size();
         return v[(size_t) (((i0 + pas) % n + n) % n)];
+    }
+
+    // ---- 1.143: altres afinacions i celleta ----
+    const char* nomAfinacio (int quina) { return quina == 1 ? "Re obert (D A D F# A D)" : "Normal (E A D G B E)"; }
+    std::array<int, numCordes> Afinat::cordes() const
+    {
+        auto r = quina == 1 ? std::array<int, numCordes> { 38, 45, 50, 54, 57, 62 } : afinacio;
+        for (auto& x : r) x += celleta;
+        return r;
+    }
+    Afinat afinatDe (const Pista& t) { return { std::clamp (t.guitarra.afinacio, 0, numAfinacions - 1), std::clamp (t.guitarra.celleta, 0, 11), t.guitarra.exacte }; }
+    std::vector<int> notes (const Posicio& p, const Afinat& af)
+    {
+        const auto c = af.cordes();
+        std::vector<int> r;
+        for (size_t s = 0; s < numCordes; ++s) if (p.trast[s] >= 0) r.push_back (c[s] + p.trast[s]);
+        return r;
+    }
+
+    namespace
+    {
+        /** L'acord que veuen els dits: el que sona, menys la celleta. */
+        harmonia::AcordPad senseCelleta (harmonia::AcordPad a, int celleta)
+        {
+            if (a.buit() || celleta == 0) return a;
+            a.arrel = pc (a.arrel - celleta);
+            if (a.baix >= 0) a.baix = pc (a.baix - celleta);
+            return a;
+        }
+        /** Els acords de Re obert que es fan servir més (vistos des de la celleta): la primera de cada línia és la d'entrada,
+            amb cordes a l'aire que de vegades hi afegeixen una nota (Em → Em7, C → Cadd9…). */
+        struct Obert1 { const char* acord; std::vector<const char*> pos; };
+        const std::vector<Obert1>& reObert()
+        {
+            static const std::vector<Obert1> v = {
+                { "D", { "000000", "000354", "12-12-12-12-12-12" } }, { "Dsus2", { "002302" } }, { "Dmaj7", { "000040" } }, { "D7", { "000030" } }, { "Dsus4", { "000100" } }, { "D6", { "000020" } }, { "Dm", { "000303" } },
+                { "Em", { "222120", "222122" } }, { "Em7", { "222120" } }, { "F#m", { "444304", "444344" } }, { "F", { "333300", "333333" } },
+                { "G", { "020120", "555500", "555555" } }, { "Gmaj7", { "555000", "554555" } }, { "Gm", { "x10110" } },
+                { "A", { "x02342", "777700", "777777" } }, { "A7", { "x02142" } }, { "Asus4", { "x02300" } }, { "Asus2", { "x02322" } },
+                { "Am", { "x02332" } }, { "Am7", { "x02132" } }, { "Bm", { "x20020", "999899" } }, { "Bm7", { "x20000" } }, { "C", { "x32130", "x32132" } } };
+            return v;
+        }
+        bool exactaRel (const harmonia::AcordPad& a, const Posicio& p, const std::array<int, numCordes>& aire)
+        {
+            const auto iv = intervals (a);
+            bool es[12] = {}, te[12] = {};
+            for (int i : iv) es[pc (a.arrel + i)] = true;
+            if (a.baix >= 0) es[pc (a.baix)] = true;
+            for (size_t s = 0; s < numCordes; ++s)
+                if (p.trast[s] >= 0) { const int n = pc (aire[s] + p.trast[s]); if (! es[n]) return false; te[n] = true; }
+            for (size_t k = 0; k < iv.size(); ++k) if (! te[pc (a.arrel + iv[k])] && ! (iv.size() > 3 && iv[k] == 7) && ! (iv.size() > 4 && iv[k] == 2)) return false;
+            return ! p.buida();
+        }
+        /** Les posicions exactes que es poden tocar: cada corda a l'aire (si és de l'acord) o entre «base» i base + 3. */
+        std::vector<Posicio> cercaObert (const harmonia::AcordPad& a, const std::array<int, numCordes>& aire)
+        {
+            bool es[12] = {};
+            for (int i : intervals (a)) es[pc (a.arrel + i)] = true;
+            const int baix = a.baix >= 0 ? a.baix : a.arrel;
+            es[pc (baix)] = true;
+            std::vector<Posicio> r;
+            for (int base = 1; base <= 12; ++base)
+            {
+                Posicio millor;
+                double punts = 1.0e9;
+                std::array<std::vector<int>, numCordes> op;
+                for (size_t s = 0; s < numCordes; ++s)
+                {
+                    op[s].assign (1, -1);
+                    if (es[pc (aire[s])]) op[s].push_back (0);
+                    for (int t = base; t <= base + 3; ++t) if (es[pc (aire[s] + t)]) op[s].push_back (t);
+                }
+                std::array<size_t, numCordes> k {};
+                for (;;)
+                {
+                    Posicio p;
+                    int primera = -1, ultima = -1, quantes = 0, trepitjades = 0, mn = 99, mx = 0, aireN = 0;
+                    bool forat = false, unisso = false;
+                    std::set<int> sonen;
+                    for (size_t s = 0; s < numCordes; ++s)
+                    {
+                        const int t = p.trast[s] = op[s][k[s]];
+                        if (t < 0) continue;
+                        if (primera < 0) primera = (int) s;
+                        if (ultima >= 0 && (int) s != ultima + 1) forat = true;
+                        ultima = (int) s;
+                        ++quantes;
+                        unisso = ! sonen.insert (aire[s] + t).second || unisso;
+                        if (t == 0) ++aireN; else { ++trepitjades; mn = std::min (mn, t); mx = std::max (mx, t); }
+                    }
+                    int dits = trepitjades;
+                    if (aireN == 0 && trepitjades > 0) { dits = 1; for (int t : p.trast) dits += t > mn; }
+                    if (quantes >= 4 && ! forat && dits <= 4 && pc (aire[(size_t) primera] + p.trast[(size_t) primera]) == pc (baix) && exactaRel (a, p, aire))
+                    {
+                        const double x = -3.0 * quantes + 1.5 * dits - 1.0 * aireN + (unisso ? 5.0 : 0.0) + (trepitjades > 0 && mx - mn >= 3 ? 4.0 : 0.0);
+                        if (x < punts - 1e-9) { punts = x; millor = p; }
+                    }
+                    int s = numCordes - 1;
+                    while (s >= 0 && ++k[(size_t) s] >= op[(size_t) s].size()) k[(size_t) s--] = 0;
+                    if (s < 0) break;
+                }
+                if (! millor.buida() && std::find (r.begin(), r.end(), millor) == r.end()) r.push_back (millor);
+            }
+            return r;
+        }
+        /** La posició amb la primera (i la segona) corda a l'aire, si la nota que hi afegeix hi queda bé (9a, 6a; en els
+            menors, 7a i 4a) i no fa un semitò amb cap altra. */
+        Posicio ambAire (const harmonia::AcordPad& a, const Posicio& p, const std::array<int, numCordes>& aire)
+        {
+            const auto iv = intervals (a);
+            const bool menor = std::find (iv.begin(), iv.end(), 3) != iv.end();
+            auto be = [&] (const Posicio& q)
+            {
+                for (size_t s = 4; s < numCordes; ++s)
+                {
+                    if (q.trast[s] != 0) continue;
+                    const int i = pc (aire[s] - a.arrel);
+                    const bool hiEs = std::find (iv.begin(), iv.end(), i) != iv.end();
+                    if (! hiEs && ! (i == 2 || (menor ? i == 10 || i == 5 : i == 9))) return false;
+                    for (size_t z = 0; z < numCordes; ++z)
+                        if (z != s && q.trast[z] >= 0) if (const int d = pc (aire[z] + q.trast[z] - aire[s]); d == 1 || d == 11) return false;
+                }
+                bool te[12] = {};
+                for (size_t z = 0; z < numCordes; ++z) if (q.trast[z] >= 0) te[pc (aire[z] + q.trast[z])] = true;
+                for (int i : iv) if (i != 7 && ! te[pc (a.arrel + i)]) return false;
+                return true;
+            };
+            for (int quines : { 3, 1, 2 })
+            {
+                auto q = p;
+                if (quines & 1) q.trast[5] = 0;
+                if (quines & 2) q.trast[4] = 0;
+                if (! (q == p) && p.trast[4] >= 0 && p.trast[5] >= 0 && be (q)) return q;
+            }
+            return {};
+        }
+    }
+
+    bool esExacta (const harmonia::AcordPad& a, const Posicio& p, const Afinat& af) { return exactaRel (a, p, af.cordes()); }
+
+    std::vector<PosicioCaged> posicions (const harmonia::AcordPad& acord, Forma f, const Afinat& af, int* entrada)
+    {
+        if (entrada != nullptr) *entrada = 0;
+        std::vector<PosicioCaged> v;
+        if (acord.buit()) return v;
+        const auto a = senseCelleta (acord, af.celleta);
+        const auto aire = Afinat { af.quina, 0, false }.cordes();
+        auto troba = [&] (const Posicio& p) { for (size_t i = 0; i < v.size(); ++i) if (v[i].pos == p) return (int) i; return 0; };
+        if (af.quina == 0)
+        {
+            v = posicionsCaged (a, f);
+            if (entrada != nullptr) *entrada = troba (posicio (a, f));
+            return v;
+        }
+        Posicio primera, exacta;
+        auto afegeix = [&] (const Posicio& p, char forma)
+        {
+            if (p.buida()) return;
+            for (int t : p.trast) if (t > 15) return;
+            for (auto& x : v) if (x.pos == p) return;
+            v.push_back ({ p, forma });
+            if (primera.buida()) primera = p;
+        };
+        const int arrel = pc (a.arrel);
+        if (f != Forma::Oberts)
+        {
+            // powerchords i octaves: la segona corda és la que queda més a prop
+            const int des = f == Forma::Power ? 7 : 12;
+            for (int c = f == Forma::OctavesAgudes ? 2 : 0; c <= 3; ++c)
+            {
+                const int t = pc (arrel - aire[(size_t) c]);
+                Posicio millor;
+                int lluny = 5;
+                for (int s = c + 1; s < numCordes; ++s)
+                    if (const int t2 = t + des - (aire[(size_t) s] - aire[(size_t) c]); t2 >= 0 && std::abs (t2 - t) < lluny)
+                    {
+                        lluny = std::abs (t2 - t);
+                        millor = {};
+                        millor.trast[(size_t) c] = t;
+                        millor.trast[(size_t) s] = t2;
+                    }
+                afegeix (millor, (char) ('6' - c));
+            }
+            std::stable_sort (v.begin(), v.end(), [] (const PosicioCaged& x, const PosicioCaged& y) { return altura (x.pos) < altura (y.pos); });
+            // d'entrada, la que té la fonamental a la corda més greu sense passar del trast 6
+            primera = {};
+            for (char c : { '6', '5', '4', '3' }) for (auto& x : v) if (primera.buida() && x.forma == c && *std::max_element (x.pos.trast.begin(), x.pos.trast.end()) <= 7) primera = x.pos;
+        }
+        else
+        {
+            if (a.baix < 0 || a.baix == a.arrel)
+            {
+                auto net = a;
+                net.inversio = 0; net.baix = -1;
+                for (auto& o : reObert())
+                    if (harmonia::llegeixAcord (o.acord[0] ? o.acord : "") == net)
+                        for (auto* t : o.pos) afegeix (llegeixPosicio (t), 0);
+            }
+            const auto trobades = cercaObert (a, aire);
+            if (primera.buida() && ! trobades.empty())
+                for (auto& p : trobades) if (*std::max_element (p.trast.begin(), p.trast.end()) <= 7) if (const auto q = ambAire (a, p, aire); ! q.buida()) { afegeix (q, 0); break; }
+            for (auto& p : trobades) afegeix (p, 0);
+            for (auto& x : v) if (exacta.buida() && exactaRel (a, x.pos, aire)) exacta = x.pos;
+            std::stable_sort (v.begin(), v.end(), [] (const PosicioCaged& x, const PosicioCaged& y) { return altura (x.pos) < altura (y.pos); });
+        }
+        if (entrada != nullptr) *entrada = troba (af.exacte && ! exacta.buida() ? exacta : primera);
+        return v;
+    }
+
+    PosicioCaged posicioPas (const harmonia::AcordPad& a, Forma f, int pas, const Afinat& af)
+    {
+        if (af.normal()) return pas == 0 ? PosicioCaged { posicio (a, f), 0 } : posicioCaged (a, f, pas);
+        // es demana moltes vegades seguides (cada canvi del projecte): es recorda
+        static thread_local std::map<std::string, std::pair<std::vector<PosicioCaged>, int>> memoria;
+        const auto clau = harmonia::textPad (a) + "|" + std::to_string (a.inversio) + "|" + std::to_string ((int) f) + "|" + std::to_string (af.quina) + "|" + std::to_string (af.celleta) + (af.exacte ? "e" : "");
+        auto it = memoria.find (clau);
+        if (it == memoria.end())
+        {
+            if (memoria.size() > 600) memoria.clear();
+            int e = 0;
+            auto v = posicions (a, f, af, &e);
+            it = memoria.emplace (clau, std::make_pair (std::move (v), e)).first;
+        }
+        const auto& [v, e] = it->second;
+        const int n = (int) v.size();
+        return n == 0 ? PosicioCaged {} : v[(size_t) (((e + pas) % n + n) % n)];
+    }
+
+    std::vector<int> notes (const harmonia::AcordPad& a, Forma f, const Afinat& af, int pas)
+    {
+        const auto p = posicioPas (a, f, pas, af).pos;
+        return p.buida() ? notes (a, f) : notes (p, af);
+    }
+
+    int celletaProposada (int tonica, bool menor, int quina)
+    {
+        const int t = pc (tonica + (menor ? 3 : 0));   // la major del mateix to
+        if (quina != 1) return 0;
+        return std::min (pc (t - 2), pc (t - 7));      // tocant en Re o en Sol
+    }
+
+    bool posicioA (const Projecte& p, const Pista& t, const Clip& c, long long tick, Posicio& pos, std::string& acord)
+    {
+        for (const auto& b : c.blocs)
+        {
+            if (tick < b.ini || tick >= b.ini + b.dur || ! b.tipus.empty() || b.silenciat) continue;
+            for (const auto& a : acordsDe (p, t, c))
+                if (tick >= a.ini && tick < a.fi)
+                {
+                    pos = posicioPas (harmonia::llegeixAcord (a.acord), llegeixForma (b.forma), a.pas, afinatDe (t)).pos;
+                    acord = a.acord;
+                    return ! pos.buida();
+                }
+        }
+        return false;
     }
 
     int veuDe (const Clip& c, long long ini)
@@ -1224,12 +1480,12 @@ namespace mibase::guitarra
         return r;
     }
 
-    std::vector<LlocMastil> alMastil (std::vector<int> tons)
+    std::vector<LlocMastil> alMastil (std::vector<int> tons, const Afinat& af)
     {
         // Afinació normal: Mi La Re Sol Si Mi. Es busca la posició més baixa on totes les notes caben en quatre
         // trasts (o a l'aire), cada una en una corda diferent i de greu a aguda.
-        static constexpr int aire[6] = { 40, 45, 50, 55, 59, 64 };
-        static constexpr int maxTrast = 19;
+        const auto aire = af.cordes();
+        const int maxTrast = 19 - af.celleta;
         for (auto& t : tons)
         {
             while (t < aire[0]) t += 12;
@@ -1249,7 +1505,7 @@ namespace mibase::guitarra
                     bool posada = false;
                     for (; corda < 6 && ! posada; ++corda)
                     {
-                        const int trast = to - aire[corda];
+                        const int trast = to - aire[(size_t) corda];
                         if (trast == 0 || (trast >= std::max (1, base) && trast <= base + 3)) { r.push_back ({ corda, trast, to }); posada = true; }
                     }
                     if (! posada) break;
@@ -1260,7 +1516,7 @@ namespace mibase::guitarra
         r.clear();
         for (int to : tons)
             for (int corda = 5; corda >= 0; --corda)
-                if (to >= aire[corda]) { r.push_back ({ corda, to - aire[corda], to }); break; }
+                if (to >= aire[(size_t) corda]) { r.push_back ({ corda, to - aire[(size_t) corda], to }); break; }
         return r;
     }
 
@@ -1493,7 +1749,36 @@ namespace mibase::guitarra
         return r;
     }
 
-    std::vector<Nota> notesBloc (const BlocPatro& b, const std::vector<Tram>& acords, double tempo)
+    namespace
+    {
+        /** 1.143: en MIDI, dues cordes amb la mateixa nota es tapen. Si comencen (gairebé) alhora en queda una, una mica més
+            forta; si no, la que sonava s'acaba on comença la nova. */
+        void senseUnissons (std::vector<Nota>& v)
+        {
+            std::stable_sort (v.begin(), v.end(), [] (const Nota& x, const Nota& y) { return x.ini < y.ini; });
+            std::map<int, size_t> sona;
+            std::vector<Nota> r;
+            for (const auto& n : v)
+            {
+                if (const auto it = sona.find (n.to); it != sona.end())
+                {
+                    auto& q = r[it->second];
+                    if (n.ini - q.ini < 90 && q.ini + q.dur > n.ini)
+                    {
+                        q.dur = std::max (q.dur, n.ini + n.dur - q.ini);
+                        q.vel = std::min (127, std::max (q.vel, n.vel) + 5);
+                        continue;
+                    }
+                    if (q.ini + q.dur > n.ini) q.dur = n.ini - q.ini;
+                }
+                sona[n.to] = r.size();
+                r.push_back (n);
+            }
+            v = std::move (r);
+        }
+    }
+
+    std::vector<Nota> notesBloc (const BlocPatro& b, const std::vector<Tram>& acords, double tempo, const Afinat& af)
     {
         std::vector<Nota> r;
         if (b.silenciat) return r;   // 1.124: hi és, però no sona
@@ -1551,12 +1836,27 @@ namespace mibase::guitarra
             return r;
         }
         const auto p = patroDeBloc (b);
-        for (const auto& a : acords)
+        // 1.143: una corda a l'aire que també ho és a l'acord que ve segueix sonant fins que es torna a tocar
+        auto finsOnSona = [&] (size_t i, int to, long long y)
         {
+            if (af.quina == 0) return y;
+            const auto aire = af.cordes();
+            auto lliure = [&] (const Tram& t, int s) { return posicioPas (harmonia::llegeixAcord (t.acord), p.forma, t.pas, af).pos.trast[(size_t) s] == 0; };
+            for (int s = 0; s < numCordes; ++s)
+            {
+                if (aire[(size_t) s] != to || ! lliure (acords[i], s)) continue;
+                for (size_t j = i + 1; j < acords.size() && acords[j].ini <= y + 10 && acords[j].ini < bf && lliure (acords[j], s); ++j) y = std::min (bf, acords[j].fi);
+                break;
+            }
+            return y;
+        };
+        for (size_t ia = 0; ia < acords.size(); ++ia)
+        {
+            const auto& a = acords[ia];
             const long long x = std::max (bi, a.ini), y = std::min (bf, a.fi);
             if (y - x < 10) continue;
-            auto cordes = notes (harmonia::llegeixAcord (a.acord), p.forma);   // 0.49: oberts, powerchords o octaves
-            if (a.pas != 0)   // 0.61: una altra posició CAGED
+            auto cordes = ! af.normal() ? notes (harmonia::llegeixAcord (a.acord), p.forma, af, a.pas) : notes (harmonia::llegeixAcord (a.acord), p.forma);   // 0.49: oberts, powerchords o octaves
+            if (a.pas != 0 && af.normal())   // 0.61: una altra posició CAGED
                 if (const auto pc = posicioCaged (harmonia::llegeixAcord (a.acord), p.forma, a.pas).pos; ! pc.buida()) cordes = pc.notes();
             if (cordes.empty()) continue;
             if (p.passos.empty())
@@ -1567,14 +1867,16 @@ namespace mibase::guitarra
             Opcions o;
             o.vel = b.vel; o.tempo = tempo; o.variacio = b.variacio; o.llavor = b.llavor;
             o.exacte = b.retocat; o.pasSo = b.pasSo;   // 1.134
+            if (af.quina != 0) o.msPerCorda = 13.0;    // 1.143: el rasgueig més obert, que se sentin les cordes
             for (auto n : rasgueja (cordes, p, b.dur, o))   // tot el bloc amb aquest acord; se'n queda el seu tros
             {
                 n.ini += bi;
                 if (! delTros (n.ini, x, y)) continue;
-                n.dur = std::min (n.dur, y - n.ini);
+                n.dur = std::min (n.dur, finsOnSona (ia, n.to, y) - n.ini);
                 if (n.dur > 0) r.push_back (n);
             }
         }
+        if (af.quina != 0) senseUnissons (r);   // 1.143
         if (b.octava != 0)   // 0.66: una octava més amunt (o avall)
             for (auto& n : r) n.to = std::clamp (n.to + 12 * b.octava, 0, 127);
         return r;
@@ -1605,7 +1907,7 @@ namespace mibase::guitarra
         return r;
     }
 
-    bool escriuBloc (Clip& c, int quin, const std::vector<Tram>& acords, double tempo)
+    bool escriuBloc (Clip& c, int quin, const std::vector<Tram>& acords, double tempo, const Afinat& af)
     {
         if (quin < 0 || quin >= (int) c.blocs.size()) return false;
         const auto b = c.blocs[(size_t) quin];
@@ -1615,7 +1917,7 @@ namespace mibase::guitarra
         std::erase_if (nou.notes, [&] (const Nota& n) { return n.ini >= b.ini && n.ini < b.ini + b.dur; });
         for (auto& n : nou.notes)
             if (n.ini < b.ini && n.ini + n.dur > b.ini) n.dur = b.ini - n.ini;   // el que venia sonant s'apaga aquí
-        afegeix (nou, notesBloc (b, acords, tempo), 0);
+        afegeix (nou, notesBloc (b, acords, tempo, af), 0);
         { std::vector<int> cap; midi::ordena (nou.notes, cap); }
         // 0.47: el pedal (CC64) del bloc també és seu: es treu el que hi havia al seu tros i s'hi posa el del patró.
         auto esPedal = [&] (const EventMidi& e) { return e.tipus == 0xB0 && e.num == 64 && e.tick >= b.ini && e.tick < b.ini + b.dur; };
@@ -1796,7 +2098,7 @@ namespace mibase::guitarra
                 }
                 const double tempo = edicio::tramA (p, c.pos).tempo;
                 for (int i = 0; i < (int) c.blocs.size(); ++i)
-                    if (! c.blocs[(size_t) i].fix) canvi = escriuBloc (c, i, acords, tempo) || canvi;
+                    if (! c.blocs[(size_t) i].fix) canvi = escriuBloc (c, i, acords, tempo, afinatDe (t)) || canvi;
             }
         }
         return canvi;

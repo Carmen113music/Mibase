@@ -6,6 +6,7 @@
 #include "Pom.h"
 #include "Guitarres.h"
 #include "Plugins.h"
+#include "MenuAfinacio.h"
 #include <mibase/Guitarra.h>
 #include <mibase/Midi.h>
 
@@ -14,11 +15,13 @@ class PanellGuitarra : public juce::Component, private juce::ChangeListener, pri
 public:
     PanellGuitarra (EstatEstudi& e, std::string idPista) : estat (e), id (std::move (idPista))
     {
-        setSize (700, 560 + altMastil + 10);
+        setSize (700, 602 + altMastil + 10);
         startTimerHz (25);   // 0.45: el màstil segueix les notes que sonen
-        for (auto* b : { &btGuitarra, &btSo }) { addAndMakeVisible (b); b->setMidaText (13.5f); }
+        for (auto* b : { &btGuitarra, &btSo, &btAfinacio }) { addAndMakeVisible (b); b->setMidaText (13.5f); }
         btGuitarra.onClick = [this] { menuGuitarra(); };
         btSo.onClick = [this] { menuSo(); };
+        btAfinacio.setTooltip ("Com està afinada la guitarra: canvia les posicions dels acords dels patrons d'aquesta pista i el màstil"_ca);
+        btAfinacio.onClick = [this] { menuAfina(); };   // 1.143
         struct Def { Pom* p; double mibase::ParamsGuitarra::* camp; const char* ajuda; };
         const Def defs[] = {
             { &volum, &mibase::ParamsGuitarra::volumDb, "Volum de la guitarra (doble clic: 0 dB)" },
@@ -53,6 +56,8 @@ public:
         btGuitarra.setBounds (r.removeFromTop (34));
         r.removeFromTop (8);
         btSo.setBounds (r.removeFromTop (34));
+        r.removeFromTop (8);
+        btAfinacio.setBounds (r.removeFromTop (34));
         r.removeFromTop (26);
         Pom* fila1[] = { &volum, &to, &atac }, * fila2[] = { &sustain, &octava, &afina };
         for (auto* fila : { fila1, fila2 })
@@ -126,6 +131,14 @@ private:
     void timerCallback() override
     {
         auto ara = notesAra();
+        // 1.143: amb una altra afinació o celleta, la posició que hi posa el patró (on va cada dit)
+        mibase::guitarra::Posicio pos;
+        std::string acord;
+        if (const auto* t = pista(); t != nullptr && ! mibase::guitarra::afinatDe (*t).normal())
+            for (auto& c : t->clips)
+                if (c.midi && ! c.mut && estat.capcal >= c.iniciVisible() && estat.capcal < c.fiVisible()
+                    && mibase::guitarra::posicioA (estat.projecte, *t, c, (long long) (mibase::midi::ticks (estat.projecte, estat.capcal) - mibase::midi::ticks (estat.projecte, c.pos)), pos, acord)) break;
+        if (! (pos == posMastil) || acord != acordMastil) { posMastil = pos; acordMastil = acord; repaint (zonaMastil()); }
         if (ara != notesMastil) { notesMastil = std::move (ara); repaint (zonaMastil()); }
     }
 
@@ -155,20 +168,54 @@ private:
             g.setColour (n == 0 ? juce::Colour (0xffe8e2d0) : juce::Colour (0xff9a9a9a).withAlpha (0.8f));
             g.fillRect (juce::Rectangle<float> (xTrast (n) - (n == 0 ? 2.0f : 0.8f), m.getY(), n == 0 ? 4.0f : 1.6f, m.getHeight()));
         }
-        static const char* const noms[6] = { "E", "A", "D", "G", "B", "e" };
+        const auto af = pista() != nullptr ? mibase::guitarra::afinatDe (*pista()) : mibase::guitarra::Afinat {};
+        static const char* const normals[6] = { "E", "A", "D", "G", "B", "e" };
+        static const char* const reObert[6] = { "D", "A", "D", "F#", "A", "d" };
+        const auto* noms = af.quina == 1 ? reObert : normals;
+        if (af.celleta > 0)   // la celleta: una barra al seu trast (els números dels trasts són els de la guitarra)
+        {
+            const float x = (xTrast (af.celleta - 1) + xTrast (af.celleta)) * 0.5f;
+            g.setColour (juce::Colour (0xffb8bcc4));
+            g.fillRoundedRectangle (juce::Rectangle<float> (9.0f, m.getHeight() + 6.0f).withCentre ({ x, m.getCentreY() }), 3.0f);
+        }
         for (int c = 0; c < 6; ++c)
         {
             g.setColour (juce::Colour (0xffc9c2ad).withAlpha (0.9f));
             g.fillRect (juce::Rectangle<float> (m.getX(), yCorda (c) - (c < 3 ? 1.1f : 0.6f), m.getWidth(), c < 3 ? 2.2f : 1.2f));
             g.setColour (tema::suau);
             g.setFont (dibuix::mono (10.5f));
-            g.drawText (noms[c], juce::Rectangle<float> ((float) z.getX() + 4.0f, yCorda (c) - 7.0f, 16.0f, 14.0f), juce::Justification::centred);
+            g.drawText (noms[c], juce::Rectangle<float> ((float) z.getX() + 2.0f, yCorda (c) - 7.0f, 20.0f, 14.0f), juce::Justification::centred);
         }
         // Les notes que sonen
-        for (auto& l : mibase::guitarra::alMastil (notesMastil))
+        auto xNota = [&] (int trast)   // el trast, comptat des de la celleta
         {
-            if (l.trast > numTrasts) continue;
-            const float x = l.trast == 0 ? m.getX() - 14.0f : (xTrast (l.trast - 1) + xTrast (l.trast)) * 0.5f;
+            const int n = trast + af.celleta;
+            return n == 0 ? m.getX() - 14.0f : (xTrast (n - 1) + xTrast (n)) * 0.5f;
+        };
+        auto llocs = mibase::guitarra::alMastil (notesMastil, af);
+        if (! posMastil.buida())   // 1.143: la posició sencera (rodones buides) i, plenes, les cordes que sonen
+        {
+            const auto aire = af.cordes();
+            std::vector<mibase::guitarra::LlocMastil> v;
+            auto queden = notesMastil;
+            const int oct = pista() != nullptr ? 12 * pista()->guitarra.octava : 0;
+            for (int s = 0; s < 6; ++s)
+            {
+                const int t = posMastil.trast[(size_t) s], to = aire[(size_t) s] + t + oct;
+                if (t < 0 || t + af.celleta > numTrasts) continue;
+                g.setColour (tema::accent.withAlpha (0.75f));
+                g.drawEllipse (juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ xNota (t), yCorda (s) }), 1.6f);
+                if (const auto it = std::find (queden.begin(), queden.end(), to); it != queden.end()) { v.push_back ({ s, t, to }); queden.erase (it); }
+            }
+            if (queden.empty()) llocs = std::move (v);
+            g.setColour (tema::text);
+            g.setFont (dibuix::lletra (12.0f, true));
+            g.drawText (dibuix::utf8 (acordMastil) + "   " + juce::String (posMastil.text()), juce::Rectangle<float> (m.getX(), (float) z.getY() + 2.0f, m.getWidth(), 15.0f), juce::Justification::centredRight);
+        }
+        for (auto& l : llocs)
+        {
+            if (l.trast + af.celleta > numTrasts) continue;
+            const float x = xNota (l.trast);
             const auto c = juce::Rectangle<float> (18.0f, 18.0f).withCentre ({ x, yCorda (l.corda) });
             g.setColour (tema::accent);
             g.fillEllipse (c);
@@ -180,6 +227,8 @@ private:
         }
     }
     std::vector<int> notesMastil;
+    mibase::guitarra::Posicio posMastil;   // 1.143
+    std::string acordMastil;
     mibase::Pista* pista()
     {
         for (auto& t : estat.projecte.pistes) if (t.id == id) return &t;
@@ -201,6 +250,7 @@ private:
         btGuitarra.setButtonText (juce::String::fromUTF8 ("Guitarra: ") + (es ? guitarres::part (t->instrument, false) : juce::String::fromUTF8 ("cap")));
         btSo.setButtonText (juce::String::fromUTF8 ("So: ") + (es ? guitarres::part (t->instrument, true) : juce::String::fromUTF8 ("—")));
         btSo.setEnabled (es);
+        btAfinacio.setButtonText ("Afinació: "_ca + (t != nullptr ? menuAfinacio::text (mibase::guitarra::afinatDe (*t)) : juce::String()));
         repaint();
     }
 
@@ -244,6 +294,26 @@ private:
         });
     }
 
+    void menuAfina()   // 1.143
+    {
+        const auto* t = pista();
+        if (t == nullptr) return;
+        const auto af = mibase::guitarra::afinatDe (*t);
+        juce::PopupMenu m;
+        menuAfinacio::omple (m, af, estat.projecte);
+        juce::Component::SafePointer<PanellGuitarra> jo (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btAfinacio), [jo, af] (int r)
+        {
+            if (jo == nullptr || r <= 0) return;
+            const auto n = menuAfinacio::tria (r, af);
+            auto* q = jo->pista();
+            if (n == af || q == nullptr) return;
+            jo->estat.desfes.abans (jo->estat.projecte);
+            q->guitarra.afinacio = n.quina; q->guitarra.celleta = n.celleta; q->guitarra.exacte = n.exacte;
+            jo->estat.canviat ("Afinació de la guitarra: "_ca + menuAfinacio::text (n));
+        });
+    }
+
     void menuSo()
     {
         mibase::gm::RefSf2 ara;
@@ -282,6 +352,7 @@ private:
     std::string id;
     Boto btGuitarra { "Guitarra", std::nullopt, Boto::Estil::Secundari };
     Boto btSo { "So", std::nullopt, Boto::Estil::Secundari };
+    Boto btAfinacio { "Afinació"_ca, std::nullopt, Boto::Estil::Secundari };   // 1.143
     Pom volum { "Volum", -24.0, 6.0, 0.0, true, [] (double v) { return (v > 0.05 ? "+" : "") + juce::String (v, 1) + " dB"; } };
     Pom to { "To", 0.0, 1.0, 1.0, false, [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + " %"; } };
     Pom atac { "Atac", -1.0, 1.0, 0.0, true, [] (double v) { return std::abs (v) < 0.02 ? juce::String ("normal") : (v > 0 ? juce::String::fromUTF8 ("fort ") : juce::String::fromUTF8 ("suau ")) + juce::String (juce::roundToInt (std::abs (v) * 100.0)); } };
