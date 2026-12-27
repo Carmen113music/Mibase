@@ -201,6 +201,10 @@ private:
     /** 0.87: escolta el clip d'àudio i en posa els acords a la pista d'Acords (els dubtosos, marcats). */
     void treuAcords (const mibase::Clip& c, const juce::String& nom);
     void aprenRitme (int pista, int clip);   // 1.140
+public:
+    /** 1.144: un àudio a una pista nova, al cursor. Torna l'error (buit si ha anat bé). */
+    juce::String portaGuitarra (const juce::File& f);
+private:
     void mostraRitmeApres (const mibase::guitarra::RitmeApres& r, double tempo);
     // 0.24: solo dels editors.
     std::string pistaEditor() const;

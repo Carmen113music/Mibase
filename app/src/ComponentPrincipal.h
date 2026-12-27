@@ -313,6 +313,11 @@ private:
             if (estudi == nullptr) return "Obre o crea un projecte i torna a prémer «Passa a pistes»"_ca;
             mostra (Capcalera::Pantalla::Estudi);
             return estudi->passaDelCreador (r);
+        },
+        [this] (const juce::File& f) -> juce::String   // 1.144: la guitarra separada, a una pista
+        {
+            if (estudi == nullptr) return "Obre o crea un projecte i torna a prémer «Porta-la a una pista»"_ca;
+            return estudi->portaGuitarra (f);
         });
         // 1.117: el Creador recorda el que hi has fet, dins el projecte obert
         creadorDeProjecte = estudi != nullptr;

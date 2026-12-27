@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <limits>
 #include <map>
+#include <memory>
 #include <set>
 
 namespace mibase::guitarra
@@ -305,31 +307,69 @@ namespace mibase::guitarra
         }
     }
 
+    GraellaRitme graellaDeCompassos (std::vector<double> inicis, int num, int den)
+    {
+        GraellaRitme g;
+        g.num = num; g.den = den;
+        if (inicis.size() < 2) inicis = { 0.0, 2.0 };
+        auto v = std::make_shared<const std::vector<double>> (std::move (inicis));
+        g.compasDe = [v] (double t)
+        {
+            // fora dels compassos que se saben, com el primer o l'últim
+            const auto it = std::upper_bound (v->begin(), v->end(), t);
+            const size_t k = (size_t) std::clamp<long long> ((it - v->begin()) - 1, 0, (long long) v->size() - 2);
+            return (double) k + (t - (*v)[k]) / std::max (1e-6, (*v)[k + 1] - (*v)[k]);
+        };
+        g.segonsDe = [v] (double c)
+        {
+            const size_t k = (size_t) std::clamp<long long> ((long long) std::floor (c), 0, (long long) v->size() - 2);
+            return (*v)[k] + (c - (double) k) * ((*v)[k + 1] - (*v)[k]);
+        };
+        return g;
+    }
+
     RitmeApres aprenRitme (const Projecte& p, const Clip& c, const AudioPresa& a, double de, double fins, const std::function<bool (double)>& progres)
     {
         RitmeApres r;
-        auto no = [&] (const char* t) { r.perQue = t; return r; };
         de = std::max (de, c.iniciVisible());
         fins = std::min (fins, c.fiVisible());
-        if (a.fs <= 0.0 || a.longitud <= 0 || fins - de < 0.5) return no ("El tros és massa curt.");
-
+        if (a.fs <= 0.0 || a.longitud <= 0 || fins - de < 0.5) { r.perQue = "El tros és massa curt."; return r; }
         // 0,1 s de més a cada banda (si el clip en té): un cop una mica avançat al primer temps també compta
         const double marge = 0.1;
         const long long i0 = std::clamp ((long long) std::llround ((std::max (de - marge, c.iniciVisible()) - c.pos) * a.fs), 0LL, a.longitud);
         const long long i1 = std::clamp ((long long) std::llround ((std::min (fins + marge, c.fiVisible()) - c.pos) * a.fs), i0, a.longitud);
-        // una mica de silenci davant, perquè un cop just a l'inici també sigui una pujada
-        const long long davant = std::llround (0.1 * a.fs);
-        std::vector<float> x ((size_t) (davant + i1 - i0), 0.0f);
+        std::vector<float> x ((size_t) (i1 - i0), 0.0f);
         for (int ch = 0; ch < a.canals; ++ch)
-            for (long long i = i0; i < i1; ++i) x[(size_t) (davant + i - i0)] += a.dades[ch][(size_t) i] / (float) std::max (1, a.canals);
-        const double t0 = c.pos + (double) (i0 - davant) / a.fs;
+            for (long long i = i0; i < i1; ++i) x[(size_t) (i - i0)] += a.dades[ch][(size_t) i] / (float) std::max (1, a.canals);
+        const auto tr0 = edicio::tramA (p, 0.5 * (de + fins));
+        GraellaRitme g;
+        g.num = tr0.num; g.den = tr0.den;
+        g.compasDe = [&] (double t)
+        {
+            const auto tr = edicio::tramA (p, t);   // un tros amb un altre compàs no compta
+            return tr.num != tr0.num || tr.den != tr0.den ? std::numeric_limits<double>::quiet_NaN() : edicio::compasDeSegons (p, t);
+        };
+        g.segonsDe = [&] (double k) { return edicio::segonsDeCompas (p, k); };
+        return aprenRitme (x, a.fs, c.pos + (double) i0 / a.fs, de, fins, g, progres);
+    }
+
+    RitmeApres aprenRitme (const std::vector<float>& so, double fs, double inici, double de, double fins, const GraellaRitme& g0, const std::function<bool (double)>& progres)
+    {
+        RitmeApres r;
+        auto no = [&] (const char* t) { r.perQue = t; return r; };
+        if (fs <= 0.0 || so.empty() || fins - de < 0.5) return no ("El tros és massa curt.");
+        // una mica de silenci davant, perquè un cop just a l'inici també sigui una pujada
+        const long long davant = std::llround (0.1 * fs);
+        std::vector<float> x ((size_t) davant, 0.0f);
+        x.insert (x.end(), so.begin(), so.end());
+        const double t0 = inici - (double) davant / fs;
         std::vector<double> nivell;
         double salt = 0.005;
-        const auto cops = escoltaCops (x, a.fs, nivell, salt, progres);
+        const auto cops = escoltaCops (x, fs, nivell, salt, progres);
         if (cops.size() < 3) return no ("No s'hi senten prou cops.");
 
         // On cau cada cop, en setzenes des del començament del seu compàs
-        const auto tr0 = edicio::tramA (p, 0.5 * (de + fins));
+        const auto& tr0 = g0;
         const int passos = tr0.den > 0 ? tr0.num * 16 / tr0.den : 16;
         if (passos < 4 || passos > 16) return no ("Aquest compàs encara no es pot aprendre.");
         struct Lloc { double u = 0.0; double db = 0.0; size_t cop = 0; };   // u: setzenes des del compàs 0
@@ -337,9 +377,9 @@ namespace mibase::guitarra
         for (size_t kc = 0; kc < cops.size(); ++kc)
         {
             const auto& k = cops[kc];
-            const auto tr = edicio::tramA (p, t0 + k.t);
-            if (tr.num != tr0.num || tr.den != tr0.den) continue;
-            llocs.push_back ({ edicio::compasDeSegons (p, t0 + k.t) * passos, k.db, kc });
+            const double compas = g0.compasDe (t0 + k.t);
+            if (! std::isfinite (compas)) continue;
+            llocs.push_back ({ compas * passos, k.db, kc });
         }
         if (llocs.size() < 3) return no ("No s'hi senten prou cops.");
         auto fase = [&] (double pas, double& llarg)
@@ -366,14 +406,14 @@ namespace mibase::guitarra
             {
                 q.db[(size_t) i] = l.db;
                 const double t = cops[l.cop].t;
-                q.notes[(size_t) i] = notesNoves (x, a.fs, t, l.cop > 0 ? t - cops[l.cop - 1].t : 1.0, l.cop + 1 < cops.size() ? cops[l.cop + 1].t - t : 1.0, q.quantes[(size_t) i]);
+                q.notes[(size_t) i] = notesNoves (x, fs, t, l.cop > 0 ? t - cops[l.cop - 1].t : 1.0, l.cop + 1 < cops.size() ? cops[l.cop + 1].t - t : 1.0, q.quantes[(size_t) i]);
             }
             q.cops |= 1u << i;
         }
         // només els compassos sencers
         std::erase_if (cs, [&] (const auto& q)
         {
-            const double ini = edicio::segonsDeCompas (p, q.first), fi = edicio::segonsDeCompas (p, q.first + 1), m = 0.1 * (fi - ini);
+            const double ini = g0.segonsDe (q.first), fi = g0.segonsDe (q.first + 1), m = 0.1 * (fi - ini);
             return ini < de - m || fi > fins + m || std::popcount (q.second.cops) < 2;
         });
         r.compassos = (int) cs.size();
@@ -383,7 +423,7 @@ namespace mibase::guitarra
         {
             auto db = [&] (double pas)
             {
-                const double t = edicio::segonsDeCompas (p, k + (pas + retard) / passos) - t0;
+                const double t = g0.segonsDe (k + (pas + retard) / passos) - t0;
                 const auto j = std::llround (t / salt);
                 return j >= 0 && j < (long long) nivell.size() ? nivell[(size_t) j] : -120.0;
             };

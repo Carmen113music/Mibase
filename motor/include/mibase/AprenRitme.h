@@ -33,6 +33,19 @@ namespace mibase::guitarra
         de la línia de temps. «progres» pot tornar false per parar. */
     RitmeApres aprenRitme (const Projecte& p, const Clip& c, const AudioPresa& a, double de, double fins,
                            const std::function<bool (double)>& progres = {});
+    /** 1.144: el mateix amb els compassos que es diguin (els d'una cançó del Lector: cada compàs dura el que dura). */
+    struct GraellaRitme
+    {
+        int num = 4, den = 4;
+        std::function<double (double)> compasDe;    // segons → compàs, amb decimals
+        std::function<double (double)> segonsDe;    // el contrari
+    };
+    /** «x»: el so en mono; «t0»: a quin segon comença. */
+    RitmeApres aprenRitme (const std::vector<float>& x, double fs, double t0, double de, double fins, const GraellaRitme& g,
+                           const std::function<bool (double)>& progres = {});
+    /** La graella d'una cançó a partir d'on comença cada compàs (segons; com a mínim, dos). */
+    GraellaRitme graellaDeCompassos (std::vector<double> inicis, int num, int den);
+
     /** Un so de guitarra senzill per escoltar el patró a l'editor quan no hi ha cap pista que el pugui tocar. */
     std::shared_ptr<bateria::Mostra> sonaCordes (const std::vector<Nota>& notes, double tempo, double fs);
 }

@@ -34,6 +34,7 @@ target_sources(Mibase PRIVATE
     src/FinestraSubBass.cpp
     src/FinestraFont.cpp
     src/FinestraSongCreator.cpp
+    src/FinestraGuitarraSola.cpp
     src/FinestraExtractor.cpp
     src/FinestraVisible.cpp
     src/FinestraAfinador.cpp

@@ -14,6 +14,7 @@
 #include "EditorEnLinia.h"
 #include "PanellsMaster.h"
 #include "EditorRasgueig.h"   // 1.140 (després de PianoRoll.h)
+#include "FinestraGuitarraSola.h"   // 1.144
 #include "CreadorPistes.h"   // 1.79
 
 using namespace mibase;
@@ -4940,6 +4941,15 @@ void PantallaEstudi::aprenRitme (int pista, int clip)
 
 void PantallaEstudi::mostraRitmeApres (const mibase::guitarra::RitmeApres& r, double tempo)
 {
+    juce::Component::SafePointer<PantallaEstudi> jo (this);
+    obreRitmeApres (r, tempo, getScreenBounds(),
+                    [jo] (std::shared_ptr<const mibase::bateria::Mostra> m) { if (jo != nullptr) jo->servei.escoltaSo (std::move (m)); },
+                    [jo] (const juce::String& t) { if (jo != nullptr) { jo->estat.info = t; jo->estat.avisa(); } });
+}
+
+void obreRitmeApres (const mibase::guitarra::RitmeApres& r, double tempo, juce::Rectangle<int> area,
+                     std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta, std::function<void (const juce::String&)> avisa)
+{
     namespace gt = mibase::guitarra;
     if (! r.bo)
     {
@@ -4951,27 +4961,24 @@ void PantallaEstudi::mostraRitmeApres (const mibase::guitarra::RitmeApres& r, do
                   + (r.arpegi ? ". Arpegi: el dit surt de la nota; canvia els que calgui a «Dit»."_ca
                               : ". El sentit de les fletxes no se sent: gira les que calgui."_ca));
     ed->msPerTick = 60000.0 / (juce::jmax (20.0, tempo) * (double) mibase::ticksPerNegra);
-    juce::Component::SafePointer<PantallaEstudi> jo (this);
-    ed->onEscolta = [jo, tempo] (const gt::Patro& p)
+    ed->onEscolta = [escolta, tempo] (const gt::Patro& p)
     {
-        if (jo == nullptr) return;
+        if (! escolta) return;
         gt::Opcions o;
         o.tempo = tempo;
         const auto notes = gt::rasgueja (gt::notes (mibase::harmonia::llegeixAcord ("Am"), p.forma), p, (long long) p.passos.size() * p.pasTicks, o);
-        jo->servei.escoltaSo (gt::sonaCordes (notes, tempo, 44100.0));
+        escolta (gt::sonaCordes (notes, tempo, 44100.0));
     };
-    ed->onAtura = [jo] { if (jo != nullptr) jo->servei.escoltaSo (nullptr); };
-    ed->onDesa = [jo] (const gt::Patro& p)
+    ed->onAtura = [escolta] { if (escolta) escolta (nullptr); };
+    ed->onDesa = [avisa] (const gt::Patro& p)
     {
         auto v = gt::propis();
         std::erase_if (v, [&] (const gt::Patro& x) { return x.id == p.id; });
         v.insert (v.begin(), p);
         gt::posaPropis (v);
         const bool desat = rasgueigs::desa();
-        if (jo == nullptr) return;
-        jo->estat.info = desat ? "Rasgueig desat: «"_ca + dibuix::utf8 (p.nom) + "». És a la biblioteca de patrons, a «Meus»"_ca
-                               : "No s'ha pogut desar el fitxer dels rasgueigs"_ca;
-        jo->estat.avisa();
+        if (avisa) avisa (desat ? "Rasgueig desat: «"_ca + dibuix::utf8 (p.nom) + "». És a la biblioteca de patrons, a «Meus»"_ca
+                                : "No s'ha pogut desar el fitxer dels rasgueigs"_ca);
     };
     ed->onEsborra = [] (const std::string& id)
     {
@@ -4980,7 +4987,14 @@ void PantallaEstudi::mostraRitmeApres (const mibase::guitarra::RitmeApres& r, do
         gt::posaPropis (v);
         rasgueigs::desa();
     };
-    juce::CallOutBox::launchAsynchronously (std::move (ed), getScreenBounds().withSizeKeepingCentre (4, 4), nullptr);
+    juce::CallOutBox::launchAsynchronously (std::move (ed), area.withSizeKeepingCentre (4, 4), nullptr);
+}
+
+juce::String PantallaEstudi::portaGuitarra (const juce::File& f)
+{
+    const int abans = estat.numPistes();
+    importa (juce::StringArray (f.getFullPathName()), -1, estat.capcal);
+    return estat.numPistes() > abans ? juce::String() : "No s'ha pogut posar a cap pista"_ca;
 }
 
 void PantallaEstudi::posaAcordsTrobats (const std::vector<mibase::acordsAudio::AcordTrobat>& trobats, const juce::String& nom)
