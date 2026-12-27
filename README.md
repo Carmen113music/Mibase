@@ -534,6 +534,9 @@ Un tècnic de mescla que escolta cada pista i la mescla sencera, i et diu què n
 - **29 presets** (veus, guitarres, baix, bateria, teclats i sintes, busos, màster, extrem) i els teus, com als altres efectes. Tot es pot automatitzar.
 
 ### Guitar Rack de Mibase, l'estudi de guitarra (1.5)
+- **Presets de guitarristes i cançons (1.142)**: obre els presets del rack i tria una carpeta: **U2** (11), **Radiohead** (15), **Led Zeppelin** (9), **Bon Jovi** (6), **Two Door Cinema Club** (6) o **Guitarristes** (21: Gilmour, Hendrix, Marr, Cobain, Frusciante, Shields…). Són **aproximacions** fetes amb els amplis i pedals de Mibase, no còpies del disc: la guitarra, la pastilla i la mà també hi compten. Punts de partida per retocar i desar com a teus.
+  - Els ecos amb punt (The Edge) **segueixen el tempo de la cançó**. Els que van en mil·lisegons s'ajusten al pedal.
+  - Alguns porten un pedal **apagat** per a la tornada (My Iron Lung, Come As You Are): encén-lo o automatitza'l. Els de wah, Whammy i volum s'han de moure o automatitzar.
 - **+ Efecte → Guitar Rack (Mibase)**: un ampli, una pantalla amb micròfons i una pedalera amb cables, com un equip de debò. Tot processa el so (DSP propi, sense mostres ni IR de ningú). Els noms dels models són de Mibase; cada un diu en quin equip real s'inspira.
 - **Amplis (19)**: britànics (Plexi, JCM800, JCM900, JCM2000, AC30, Hiwatt), americans (Twin, Deluxe, Bassman, Super Reverb, Dual Rectifier, Mark IIC+, 5150, SLO-100) i moderns (Powerball, VH4, Ecstasy, Rockerverb, 5150 III). Cada un amb els seus poms (no tots tenen els mateixos: Volume en lloc de Gain, Cut, Graphic V, Resonance, Depth…), els seus canals, l'interruptor del model (Bright, Boost, Tight, Tone Shift), Power i el llum pilot. A dins: etapes de vàlvula a ×4, pila de tons feta amb els components de cada marca, etapa de potència amb «sag» i presence. Els poms es giren amb el ratolí (doble clic: el valor de sempre).
 - **Pantalla**: 9 caixes (4x12, 2x12, 1x12, 4x10), 6 altaveus (Vintage 30, Greenback, Creamback, G12H, Jensen, EVM12L) i 4 micròfons (57, 421, cinta 121, condensador 87). Clica la pantalla: arrossega els micròfons sobre el con (al centre, brillant; a la vora, fosc; avall, més lluny), angle, segon micròfon amb **Mescla B** i **Sala**.
@@ -913,6 +916,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.142.0** — **Guitar Rack: 68 presets de guitarristes i cançons** en sis carpetes noves (U2, Radiohead, Led Zeppelin, Bon Jovi, Two Door Cinema Club i Guitarristes). Els presets d'abans no canvien.
 - **1.141.1** — A l'editor de rasgueigs, les fletxes dels arpegis surten com es toquen: el polze (p, p2) avall i els dits i, m, a amunt. El so no canvia.
 - **1.141.0** — **Aprèn també els arpegis**: el botó «Aprèn el ritme o l'arpegi» veu si toques nota a nota i posa el dit de cada nota, d'un o de dos compassos.
 - **1.140.0** — **Aprèn el ritme de la teva guitarra**: d'un clip gravat amb el clic en surt el rasgueig, a punt per escoltar, retocar i desar com a patró teu (Info → Clip triat → Aprèn el ritme de guitarra).
