@@ -790,6 +790,15 @@ A l'editor, amb **Patrons de guitarra**, **de piano** o **de baix**, clica el no
 - **El màstil** de la guitarra virtual ensenya l'afinació, la celleta, la posició de l'acord (rodones buides) i les cordes que sonen (plenes). Els trasts de l'acord es compten des de la celleta.
 - Encara no: «Aprèn el ritme o l'arpegi» només entén l'afinació normal.
 
+### Guitarra sola: aprendre el ritme o l'arpegi d'una cançó (1.144)
+1. Obre el **Lector de cançons** i tria una cançó. Amb el **botó dret** sobre una part (Intro, Estrofa, Pont...) tria **«Separa la guitarra d'aquesta part...»**, o prem el botó **«Guitarra sola»** (a dalt hi pots triar una altra part o **Tota la cançó**).
+2. Prem **«Separa la guitarra»**. Ho fa el processador amb el model de 6 instruments (si no el tens, Mibase t'ofereix de baixar-lo, uns 53 MB, un sol cop). Surt el percentatge i quant falta, i es pot aturar.
+3. **«Escolta-la»** (o Espai). Arrossega sobre l'ona per triar només uns compassos; doble clic els torna a triar tots.
+4. **«Aprèn el ritme o l'arpegi»** obre l'editor de rasgueigs amb el que ha tret dels compassos triats: retoca'l i prem **Desa**. És a **Meus**.
+5. **«Porta-la a una pista»** posa la guitarra dels compassos triats en una pista nova del projecte, al cursor.
+
+Les guitarres separades es guarden (les 30 últimes, a `Documents\Mibase\Song Creator\Guitarres`): el segon cop surten a l'instant. Si hi ha dues guitarres surten juntes, i pot quedar-hi algun rastre d'altres instruments. La cançó ha de ser a la mateixa carpeta que quan es va analitzar.
+
 ### Aprendre un ritme o un arpegi de la teva guitarra (1.140 i 1.141)
 
 1. Posa el tempo de la cançó i **grava la guitarra amb el clic**: quatre compassos o més amb el mateix ritme (també val una guitarra ja gravada, si va amb el tempo del projecte).
@@ -925,6 +934,7 @@ Només el motor i les proves (qualsevol sistema, sense JUCE): `cmake -B build -D
 ## Historial de versions
 *(el més recent a dalt)*
 
+- **1.144.0** — **Guitarra sola** al Lector: separa la guitarra d'una part o de tota la cançó, escolta-la, aprèn-ne el ritme o l'arpegi i porta-la a una pista del projecte.
 - **1.143.0** — **Re obert (D A D F# A D) i celleta** als patrons de guitarra, a cada pista: posicions pròpies amb cordes a l'aire (o exactes), cordes que ressonen d'un acord a l'altre i el màstil amb la posició de l'acord. Amb l'afinació normal no canvia res.
 - **1.142.0** — **Guitar Rack: 68 presets de guitarristes i cançons** en sis carpetes noves (U2, Radiohead, Led Zeppelin, Bon Jovi, Two Door Cinema Club i Guitarristes). Els presets d'abans no canvien.
 - **1.141.1** — A l'editor de rasgueigs, les fletxes dels arpegis surten com es toquen: el polze (p, p2) avall i els dits i, m, a amunt. El so no canvia.

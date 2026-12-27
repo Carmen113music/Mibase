@@ -1,4 +1,5 @@
 #include "FinestraSongCreator.h"
+#include "FinestraGuitarraSola.h"
 
 #include "Controls.h"
 #include "DialegText.h"
@@ -1339,6 +1340,7 @@ public:
     std::function<void (const juce::String&)> onCanvi;   // s'ha canviat alguna cosa (es desa)
     std::function<void()> onReanalitza;
     std::function<void()> onEditaEstructura;   // 1.87
+    std::function<void (int)> onGuitarraSola;   // 1.144 (-1: tota la cançó)
     std::function<void (int)> onDesplaca;
     std::function<void (const std::string&)> onCompas;   // 1.99: «» = el que trobi el Lector
     std::function<void (double)> onTempo;                // 1.102: «x2» (2) o «/2» (0,5)
@@ -1359,7 +1361,7 @@ public:
         vistaRitmes.setScrollBarsShown (false, false);   // 1.97.1: es veu sencera (es desplaça tota la fitxa)
         vistaRitmes.setScrollBarThickness (10);
         addChildComponent (vistaRitmes);
-        for (auto* b : { &btEstils, &btAfegeixEtiqueta, &btDoble, &btMeitat, &btPrimerTemps, &btCompas, &btTon, &btReferencia, &btRevisada, &btReanalitza, &btDesaBateria, &btEditaEstructura })
+        for (auto* b : { &btEstils, &btAfegeixEtiqueta, &btDoble, &btMeitat, &btPrimerTemps, &btCompas, &btTon, &btReferencia, &btRevisada, &btReanalitza, &btDesaBateria, &btEditaEstructura, &btGuitarraSola })
         {
             b->setMidaText (12.5f);
             addAndMakeVisible (b);
@@ -1404,6 +1406,8 @@ public:
         btRevisada.onClick = [this] { if (auto* f = fitxa()) { f->revisada = btRevisada.getToggleState(); canviat (f->revisada ? "Revisada" : "Torna a estar per revisar"); } };
         btReanalitza.onClick = [this] { if (onReanalitza) onReanalitza(); };
         btEditaEstructura.onClick = [this] { if (onEditaEstructura) onEditaEstructura(); };   // 1.87
+        btGuitarraSola.onClick = [this] { if (onGuitarraSola) onGuitarraSola (seccioSonant && seccioSonant() >= 0 ? seccioSonant() : 0); };   // 1.144
+        btGuitarraSola.setTooltip ("Separa la guitarra d'una part o de tota la cançó, escolta-la sola i aprèn-ne el ritme o l'arpegi"_ca);
         btEditaEstructura.setTooltip ("Obre l'editor d'estructura: l'ona de la cançó, els compassos i les parts, per escoltar-la i corregir-la a mà"_ca);
         btPrimerTemps.setTooltip ("Si els compassos han quedat desplaçats (les parts comencen mig compàs abans o després), mou on cau l'u i torna a analitzar la cançó"_ca);
         btPrimerTemps.onClick = [this] { menuPrimerTemps(); };
@@ -1496,7 +1500,7 @@ public:
         g.setColour (tema::suau);
         g.setFont (dibuix::lletra (11.0f, true));
         const int total = f->energia.empty() ? 1 : (int) f->energia.size();
-        g.drawText ("ESTRUCTURA (" + juce::String (total) + " COMPASSOS) \xc2\xb7 CLIC A UNA PART PER CANVIAR-LA"_ca,
+        g.drawText ("ESTRUCTURA (" + juce::String (total) + " COMPASSOS)",
                     zEstructura.withHeight (16), juce::Justification::centredLeft);
         const auto franja = zonaFranja();
         g.setColour (juce::Colour (0xff121216));
@@ -1907,6 +1911,7 @@ public:
         r.removeFromTop (8);
         zEstructura = r;
         btEditaEstructura.setBounds (r.getRight() - btEditaEstructura.ampladaIdeal(), r.getY() - 6, btEditaEstructura.ampladaIdeal(), 24);   // 1.87
+        btGuitarraSola.setBounds (btEditaEstructura.getX() - 6 - btGuitarraSola.ampladaIdeal(), btEditaEstructura.getY(), btGuitarraSola.ampladaIdeal(), 24);
     }
 
     // 1.56: el límit entre dues parts seguides que hi ha sota el ratolí (índex de la part de l'esquerra), o -1
@@ -2376,6 +2381,7 @@ private:
         // 1.64: el nom que té ara (la lletra només diu quines parts s'assemblen)
         m.addSectionHeader (S (s.nom) + " (" + juce::String::charToString ((juce::juce_wchar) s.lletra) + ") \xc2\xb7 compassos "_ca + juce::String (s.compasIni + 1) + "-" + juce::String (s.compasFi));
         m.addItem (70, seccioSonant && seccioSonant() == i ? "Atura" : "Escolta aquesta part");   // 1.49
+        m.addItem (71, "Separa la guitarra d'aquesta part..."_ca, f->analitzada && f->origen.empty());   // 1.144
         m.addSeparator();
         for (int k = 0; k < 8; ++k) m.addItem (1 + k, juce::String::fromUTF8 (nomsParts[k]), true, s.nom == nomsParts[k]);
         m.addSeparator();
@@ -2408,6 +2414,7 @@ private:
             auto& sc = f->seccions;
             if (r == 50) { nomesAquesta = ! nomesAquesta; menuSeccio (i); return; }
             if (r == 70) { if (onEscolta) onEscolta (i); return; }
+            if (r == 71) { if (onGuitarraSola) onGuitarraSola (i); return; }
             if (r == 60 && i > 0)
             {
                 sc[(size_t) i - 1].compasFi = sc[(size_t) i].compasFi;
@@ -2453,6 +2460,7 @@ private:
     Boto btReferencia { "Referència"_ca, std::nullopt, Boto::Estil::Tecla };
     Boto btRevisada { "Revisada", std::nullopt, Boto::Estil::Tecla };
     Boto btReanalitza { "Torna a analitzar", std::nullopt, Boto::Estil::Secundari };
+    Boto btGuitarraSola { "Guitarra sola", std::nullopt, Boto::Estil::Secundari };   // 1.144
     Boto btEditaEstructura { "Edita l'estructura", dibuix::Icona::Llapis, Boto::Estil::Primari };   // 1.87
     Boto btDesaBateria { "Desa la bateria", std::nullopt, Boto::Estil::Secundari };   // 1.51
     juce::TextEditor edEtiquetes, edBpm;
@@ -2471,6 +2479,7 @@ class FinestraSongCreator::Contingut : public juce::Component, private juce::Tim
 public:
     // 1.49: per fer sonar l'«Escolta» (el servei d'àudio; nullptr atura)
     std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta;
+    std::function<juce::String (const juce::File&)> guitarraAPista;   // 1.144
     void posaPassaAPistes (std::function<juce::String (const mibase::creador::Proposta&)> f) { crear.onPassaAPistes = std::move (f); }   // 1.79
     std::string sessio() const { return crear.sessio(); }   // 1.117
     void posaSessio (const std::string& t) { crear.posaSessio (t); }
@@ -2584,6 +2593,7 @@ public:
             missatge = que; desa(); llistaCancons.repaint(); llistaDiscs.repaint(); repaint();
         };
         fitxa.onEditaEstructura = [this] { obreEditorEstructura(); };   // 1.87
+        fitxa.onGuitarraSola = [this] (int i) { obreGuitarraSola (i); };   // 1.144
         fitxa.onReanalitza = [this]
         {
             if (auto* f = bib.busca (cancoTriada); f != nullptr && ! f->origen.empty())
@@ -3458,6 +3468,20 @@ private:
     }
 
     // ---- Escolta (1.49) ---------------------------------------------------------------------------------------------
+    // 1.144: la guitarra sola d'una part (o de tota la cançó)
+    void obreGuitarraSola (int i)
+    {
+        const auto* f = bib.busca (cancoTriada);
+        if (f == nullptr) return;
+        aturaEscolta();
+        FinestraGuitarraSola::Connexions c;
+        c.escolta = escolta;
+        c.aPista = guitarraAPista;
+        c.enTancar = [sp = juce::Component::SafePointer<Contingut> (this)] { if (sp != nullptr) sp->guitarraSola = nullptr; };
+        guitarraSola = nullptr;
+        guitarraSola = std::make_unique<FinestraGuitarraSola> (*f, i, std::move (c));
+    }
+
     void aturaEscolta()
     {
         ++generacioEscolta;
@@ -3472,6 +3496,7 @@ private:
         if (f == nullptr || i < 0 || i >= (int) f->seccions.size()) return;
         if (! forca && sonantSeccio == i && sonantFitxer == cancoTriada) { aturaEscolta(); missatge = {}; repaint(); return; }
         aturaEscolta();
+        if (guitarraSola != nullptr) guitarraSola->jaNoSona();   // 1.144
         const bool orig = fitxa.escOriginal, bat = fitxa.escBateria, bx = fitxa.escBaix;
         if (! orig && ! bat && ! bx) { missatge = "Tria què vols escoltar: l'original, la bateria o el baix"_ca; repaint(); return; }
         if (! orig && f->bateria.empty() && f->baix.empty())
@@ -4971,6 +4996,7 @@ private:
     Boto btSeparador { "Separa els instruments", std::nullopt, Boto::Estil::Tecla };   // 1.34
     std::unique_ptr<juce::URL::DownloadTask> baixada;
     std::unique_ptr<OientBaixada> oient;
+    std::unique_ptr<FinestraGuitarraSola> guitarraSola;   // 1.144
     int percentBaixada = -1;
     juce::String darrerDispositiu;   // 1.37: amb què s'ha separat l'última cançó i quant ha trigat
     juce::File baixantA;
@@ -4998,7 +5024,8 @@ private:
 // =====================================================================================================================
 FinestraSongCreator::FinestraSongCreator (Pestanya inicial, std::function<void()> enTancar,
                                           std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta,
-                                          std::function<juce::String (const mibase::creador::Proposta&)> passaAPistes)
+                                          std::function<juce::String (const mibase::creador::Proposta&)> passaAPistes,
+                                          std::function<juce::String (const juce::File&)> guitarraAPista)
     : juce::DocumentWindow ("Song Creator", tema::fons, juce::DocumentWindow::closeButton | juce::DocumentWindow::minimiseButton),
       tancar (std::move (enTancar))
 {
@@ -5006,6 +5033,7 @@ FinestraSongCreator::FinestraSongCreator (Pestanya inicial, std::function<void()
     contingut = new Contingut();
     contingut->escolta = std::move (escolta);
     contingut->posaPassaAPistes (std::move (passaAPistes));   // 1.79
+    contingut->guitarraAPista = std::move (guitarraAPista);   // 1.144
     setContentOwned (contingut, true);
     setResizable (true, false);
     setResizeLimits (1000, 600, 4000, 3000);

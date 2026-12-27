@@ -21,7 +21,8 @@ public:
     /** «escolta»: fa sonar un so pel servei d'àudio (1.49: l'«Escolta» de cada part; nullptr atura). */
     FinestraSongCreator (Pestanya inicial, std::function<void()> enTancar,
                          std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> escolta,
-                         std::function<juce::String (const mibase::creador::Proposta&)> passaAPistes = {});   // 1.79
+                         std::function<juce::String (const mibase::creador::Proposta&)> passaAPistes = {},   // 1.79
+                         std::function<juce::String (const juce::File&)> guitarraAPista = {});   // 1.144
     ~FinestraSongCreator() override;
 
     void mostraPestanya (Pestanya p);
