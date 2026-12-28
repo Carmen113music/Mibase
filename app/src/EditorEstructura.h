@@ -41,6 +41,7 @@ public:
         double factorTemps = 1.0;
         mibase::tap::Nodes tempsTap;
         std::string compas;
+        std::vector<double> talls;   // 1.146: on torna a començar l'u
     };
     struct Resultat
     {
@@ -54,6 +55,7 @@ public:
         double factorTemps = 1.0;   // 1.106.3: si el tempo fix és el doble, la meitat, ×3/2 o ×2/3 dels temps, s'han refet els temps
         mibase::tap::Nodes tempsTap;   // 1.145: els temps picats (buit: els del Lector)
         double bpm = 0.0;
+        std::vector<double> talls;   // 1.146
     };
 
     std::function<void (std::shared_ptr<mibase::bateria::Mostra>)> escolta;   // nullptr: atura
@@ -73,6 +75,7 @@ public:
             for (auto& a : dades.ajustos) if (a.cap >= 0.0) banderetes.push_back (a.cap);   // 1.88: les banderetes desades
         bpmGraella = dades.bpmGraella;
         tempsTap = dades.tempsTap;
+        talls = dades.talls;
         factorCanvi = dades.factorTemps;
         // 1.89: el tempo (amb decimals)
         edBpm.setJustification (juce::Justification::centred);
@@ -241,15 +244,34 @@ public:
             const double a = compassos[(size_t) k], b = compassos[(size_t) k + 1];
             const int x = xDe (a);
             if (xDe (b) < zOna.getX() || x > zOna.getRight()) continue;
+            if (partit (k)) { g.setColour (tema::guitarra.withAlpha (0.16f)); g.fillRect (x, zOna.getY(), xDe (b) - x, zOna.getHeight()); }   // 1.146
             g.setColour (tema::linia2);
             g.drawVerticalLine (x, (float) zOna.getY(), (float) zOna.getBottom());
             if (pxCompas() > 40.0)
             {
                 g.setColour (tema::linia.withAlpha (0.7f));
-                for (int j = 1; j < dades.tempsPerCompas; ++j) g.drawVerticalLine (xDe (a + (b - a) * j / (double) dades.tempsPerCompas), (float) zOna.getY(), (float) zOna.getBottom());
+                const auto te = tempsDe (k);
+                for (size_t j = 1; j < te.size(); ++j) g.drawVerticalLine (xDe (te[j]), (float) zOna.getY(), (float) zOna.getBottom());
             }
         }
         pintaOna (g);
+        // 1.146: on torna a començar l'u, i què queda al compàs partit
+        for (double t : talls)
+        {
+            const int x = xDe (t);
+            g.setColour (tema::guitarra);
+            g.fillRect (x, zOna.getY(), 2, zOna.getHeight());
+            juce::Path p;
+            p.addTriangle ((float) x + 2.0f, (float) zOna.getY() + 16.0f, (float) x + 14.0f, (float) zOna.getY() + 22.0f, (float) x + 2.0f, (float) zOna.getY() + 28.0f);
+            g.fillPath (p);
+        }
+        g.setFont (dibuix::lletra (11.5f, true));
+        for (int k = 0; k < n; ++k)
+            if (partit (k))
+            {
+                g.setColour (tema::guitarra);
+                g.drawText (nomPartit (k), xDe (compassos[(size_t) k + 1]) - 104, zOna.getBottom() - 20, 100, 16, juce::Justification::centredRight, false);
+            }
         // les banderetes de l'u
         for (double t : banderetes)
         {
@@ -284,7 +306,7 @@ public:
         g.setFont (dibuix::lletra (11.5f));
         g.drawFittedText ("Espai: escolta / atura \xc2\xb7 clic a l'ona: mou el capçal \xc2\xb7 arrossega a l'ona: tria compassos i posa-hi el nom "_ca
                           "\xc2\xb7 clic a una part: tria-la (Supr l'esborra; I, E, P, T, C, S, N, F li canvien el nom) \xc2\xb7 arrossega els límits "_ca
-                          "\xc2\xb7 T (mentre sona): TAP a cada temps, començant per l'u \xc2\xb7 U: bandereta de l'u al capçal (o botó dret a l'ona) \xc2\xb7 \xe2\x86\x90 \xe2\x86\x92: un compàs \xc2\xb7 roda: desplaça; Ctrl+roda: zoom \xc2\xb7 Ctrl+Z: desfés"_ca,
+                          "\xc2\xb7 T (mentre sona): TAP a cada temps, començant per l'u \xc2\xb7 U: bandereta de l'u \xc2\xb7 M: aquí torna a començar l'u, després de mig compàs o d'un temps mort (o botó dret a l'ona) \xc2\xb7 \xe2\x86\x90 \xe2\x86\x92: un compàs \xc2\xb7 roda: desplaça; Ctrl+roda: zoom \xc2\xb7 Ctrl+Z: desfés"_ca,
                           zAjuda, juce::Justification::centredLeft, 2, 0.9f);
     }
 
@@ -357,6 +379,7 @@ public:
             repaint();
             return;
         }
+        if (const int i = tallA (p); i >= 0 && ! e.mods.isPopupMenu()) { tallArrossegat = i; tallMogut = false; return; }   // 1.146
         if (zOna.contains (p) || zRegla.contains (p))
         {
             if (e.mods.isPopupMenu()) { menuOna (tDe (p.x)); return; }
@@ -369,6 +392,15 @@ public:
         if (limitArrossegat >= 0)
         {
             mibase::estructura::mouLimit (parts, limitArrossegat, compasA (e.x, true));
+            repaint();
+            return;
+        }
+        if (tallArrossegat >= 0)   // 1.146
+        {
+            if (! tallMogut && std::abs (e.getDistanceFromDragStartX()) < 3) return;
+            if (! tallMogut) desaPerDesfer();
+            tallMogut = true;
+            talls[(size_t) tallArrossegat] = juce::jlimit (compassos.front() + 0.05, durada(), tDe (e.x));
             repaint();
             return;
         }
@@ -386,6 +418,7 @@ public:
     void mouseUp (const juce::MouseEvent& e) override
     {
         if (limitArrossegat >= 0) { limitArrossegat = -1; repaint(); return; }
+        if (tallArrossegat >= 0) { tallArrossegat = -1; if (tallMogut) refaGraella(); return; }   // 1.146
         if (iniciArrossega >= 0)
         {
             iniciArrossega = -1;
@@ -402,7 +435,7 @@ public:
     {
         const int l = zParts.contains (e.getPosition()) ? limitA (e.getPosition()) : -1;
         if (l != limitSobre) { limitSobre = l; repaint (zParts); }
-        setMouseCursor (l >= 0 ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+        setMouseCursor (l >= 0 || tallA (e.getPosition()) >= 0 ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
     }
 
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
@@ -417,7 +450,7 @@ public:
     bool keyPressed (const juce::KeyPress& k) override
     {
         if (k == juce::KeyPress::spaceKey) { commutaPlay(); return true; }
-        if (k.getKeyCode() == 'Z' && k.getModifiers().isCommandDown()) { desfes(); return true; }
+        if ((k.getKeyCode() == 'Z' || k.getKeyCode() == 'z') && k.getModifiers().isCommandDown()) { desfes(); return true; }
         if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey)
         {
             if (triada >= 0 && parts.size() > 1)
@@ -441,6 +474,7 @@ public:
         if (k == juce::KeyPress::homeKey) { if (sonant) playDes (0.0); else posAturat = 0.0; iniciVista = 0.0; repaint(); return true; }
         if (k == juce::KeyPress::escapeKey) { selA = selB = -1; triada = -1; repaint(); return true; }
         const auto c = (juce::juce_wchar) juce::CharacterFunctions::toUpperCase (k.getTextCharacter());
+        if (c == 'M') { const double t = posicio(); posaTall (sonant ? copProper (t, 0.18, 0.04) : copProper (t, 0.06, 0.06)); return true; }   // 1.146
         if (c == 'U') { afegeixBandereta (posicio()); return true; }
         if (c == 'T' && (sonant ? ! (selB > selA && selA >= 0) : selA < 0 && triada < 0))   // 1.145: TAP (amb compassos triats, Tornada)
         {
@@ -468,9 +502,10 @@ private:
     std::vector<mibase::lector::AjustU> ajustos;
     std::vector<double> banderetes;
     bool graellaCanviada = false;
-    struct Pas { mibase::estructura::Parts parts; std::vector<double> compassos, banderetes; int desplacament; std::vector<mibase::lector::AjustU> ajustos; bool graella; double bpm; double factor = 1.0; mibase::tap::Nodes tap; };
+    struct Pas { mibase::estructura::Parts parts; std::vector<double> compassos, banderetes; int desplacament; std::vector<mibase::lector::AjustU> ajustos; bool graella; double bpm; double factor = 1.0; mibase::tap::Nodes tap; std::vector<double> talls; };
     double factorCanvi = 1.0;           // 1.106.3: el canvi de tempo (×2, /2...) respecte dels temps del Lector o del TAP
     mibase::tap::Nodes tempsTap;        // 1.145
+    std::vector<double> talls;          // 1.146
     void refaSentit()
     {
         if (! dades.cru.has_value()) return;
@@ -515,7 +550,14 @@ private:
     Boto btBpmLliure { "Segueix la cançó"_ca, std::nullopt, Boto::Estil::Secundari };
     double bpmGraella = 0.0;
 
-    double bpmAra() const { return bpmGraella > 0.0 ? bpmGraella : mibase::estructura::bpmDeCompassos (compassos, dades.tempsPerCompas); }
+    double bpmAra() const { return bpmGraella > 0.0 ? bpmGraella : bpmDelsCompassos(); }
+    double bpmDelsCompassos() const   // 1.146: sense comptar els compassos partits
+    {
+        double s = 0.0;
+        int m = 0;
+        for (int k = 0; k < numCompassos(); ++k) if (! partit (k)) { s += compassos[(size_t) k + 1] - compassos[(size_t) k]; ++m; }
+        return s > 0.0 ? 60.0 * dades.tempsPerCompas * m / s : 0.0;
+    }
     void mostraBpm()
     {
         edBpm.setText (juce::String (bpmAra(), 2).replaceCharacter ('.', ','), false);
@@ -529,7 +571,7 @@ private:
         desaPerDesfer();
         // 1.106.3: si el tempo nou és el doble, la meitat, 3/2 o 2/3 del que fan els compassos, els temps del Lector no
         // eren bons: es refan (com «x2» i «/2» de la fitxa) i així el nombre de compassos és el bo
-        const double ara = mibase::estructura::bpmDeCompassos (compassos, dades.tempsPerCompas);
+        const double ara = bpmDelsCompassos();
         bool refets = false;
         if (ara > 0.0 && dades.cru.has_value())
             for (double x : { 2.0, 0.5, 1.5, 2.0 / 3.0 })
@@ -586,9 +628,26 @@ private:
         const auto t = std::move (tocs);
         tocs.clear();
         if (t.size() < 2) { repaint(); return; }   // un toc sol: res
-        const auto r = mibase::tap::tempo (t, atacs, durada());
+        // 1.146: si hi ha marques, només el tros on s'ha picat
+        int seg = -1;
+        for (int i = 0; i < (int) talls.size(); ++i) if (talls[(size_t) i] < t.front() + 0.2) seg = i;
+        const double de = seg >= 0 ? talls[(size_t) seg] - 0.1 : 0.0, fins = seg + 1 < (int) talls.size() ? talls[(size_t) seg + 1] : durada();
+        auto r = mibase::tap::tempo (t, atacs, fins, de);
+        if (r.bo && ! r.fix && ! talls.empty()) r = mibase::tap::tempo (t, atacs, durada());
         if (t.size() < 8 || ! r.bo) { avisa ("TAP: calen com a mínim 8 tocs seguits (millor 16), començant per l'u d'un compàs"_ca); return; }
         desaPerDesfer();
+        if (seg >= 0 && r.fix)   // l'u d'aquest tros, on diuen els tocs
+        {
+            const double c = 60.0 * dades.tempsPerCompas / r.bpm;
+            talls[(size_t) seg] = r.u + c * std::round ((talls[(size_t) seg] - r.u) / c);
+            if (bpmGraella > 0.0 && std::abs (r.bpm / bpmGraella - 1.0) < 0.015)   // el mateix tempo: la resta de la cançó no es toca
+            {
+                btClic.setToggleState (true, juce::dontSendNotification);
+                refaGraella();
+                avisa ("TAP: la part de després de la marca, quadrada. Escolta-ho amb la claqueta; si està bé, Desa"_ca);
+                return;
+            }
+        }
         tempsTap = r.nodes;
         factorCanvi = 1.0;
         refaSentit();
@@ -605,6 +664,84 @@ private:
     juce::Rectangle<int> zTitol, zInfo, zRegla, zParts, zOna, zAjuda;
 
     static juce::String S (const std::string& s) { return juce::String::fromUTF8 (s.data(), (int) s.size()); }
+
+    // ---- 1.146: on torna a començar l'u ----
+    /** El compàs «k» és el que queda partit abans d'una marca? */
+    bool partit (int k) const
+    {
+        if (k < 0 || k >= numCompassos()) return false;
+        for (double t : talls) if (std::abs (compassos[(size_t) k + 1] - t) < 0.003) return true;
+        return false;
+    }
+    double duradaTemps (int k) const   // d'un compàs sencer de la vora
+    {
+        for (int d = 0; d < numCompassos(); ++d)
+            for (int j : { k + d, k - d })
+                if (j >= 0 && j < numCompassos() && ! partit (j)) return (compassos[(size_t) j + 1] - compassos[(size_t) j]) / dades.tempsPerCompas;
+        return 0.5;
+    }
+    /** On cauen els temps del compàs «k» (en un de partit, els que hi caben de debò). */
+    std::vector<double> tempsDe (int k) const
+    {
+        const double a = compassos[(size_t) k], b = compassos[(size_t) k + 1];
+        std::vector<double> r { a };
+        if (! partit (k)) { for (int j = 1; j < dades.tempsPerCompas; ++j) r.push_back (a + (b - a) * j / (double) dades.tempsPerCompas); return r; }
+        const double p = duradaTemps (k);
+        for (int j = 1; a + j * p < b - 0.75 * p; ++j) r.push_back (a + j * p);
+        return r;
+    }
+    juce::String nomPartit (int k) const
+    {
+        const double x = (compassos[(size_t) k + 1] - compassos[(size_t) k]) / duradaTemps (k);
+        const bool enter = std::abs (x - std::round (x)) < 0.06;
+        if (enter && dades.tempsPerCompas == 4 && std::lround (x) == 2) return "mig compàs"_ca;
+        const auto t = enter ? juce::String ((int) std::lround (x)) : juce::String (x, 1).replaceCharacter ('.', ',');
+        return t + (t == "1" ? " temps sol"_ca : " temps"_ca);
+    }
+    /** El cop de la gravació més clar a prop de «t». */
+    double copProper (double t, double abans, double despres) const
+    {
+        double millor = 0.25, r = t;
+        for (double d = -abans; d <= despres; d += atacs.salt)
+            if (const auto i = (long long) std::llround ((t + d) / atacs.salt); i >= 0 && i < (long long) atacs.v.size())
+                if (const double v = atacs.v[(size_t) i] * (1.0 - 0.5 * std::abs (d) / std::max (abans, despres)); v > millor) { millor = v; r = (double) i * atacs.salt; }
+        return r;
+    }
+    void posaTall (double t)
+    {
+        if (! dades.sentit.has_value() || numCompassos() < 2) return;
+        if (t <= compassos.front() + 0.05 || t >= compassos[(size_t) numCompassos() - 1]) { avisa ("Aquí no hi puc posar la marca: ha de ser entre el primer compàs i l'últim"_ca); return; }
+        desaPerDesfer();
+        talls.erase (std::remove_if (talls.begin(), talls.end(), [t] (double x) { return std::abs (x - t) < 0.12; }), talls.end());
+        talls.push_back (t);
+        std::sort (talls.begin(), talls.end());
+        // si el tempo ve del TAP, ara que se sap on hi ha el tall es torna a afinar, tram per tram
+        if (! tempsTap.empty() && bpmGraella > 0.0 && banderetes.size() == 1 && banderetes[0] < talls.front())
+        {
+            std::vector<double> inicis { banderetes[0] };
+            inicis.insert (inicis.end(), talls.begin(), talls.end());
+            if (const double b = mibase::tap::afinaTrams (atacs, bpmGraella, inicis, durada()); b > 0.0)
+            {
+                bpmGraella = b;
+                banderetes[0] = inicis[0];
+                talls.assign (inicis.begin() + 1, inicis.end());
+                tempsTap = { { inicis[0], 0.0 }, { inicis[0] + 6000.0 / b, 100.0 } };
+                refaSentit();
+                t = *std::min_element (talls.begin(), talls.end(), [t] (double x, double y) { return std::abs (x - t) < std::abs (y - t); });
+            }
+        }
+        refaGraella();
+        for (int k = 0; k < numCompassos(); ++k)
+            if (partit (k) && std::abs (compassos[(size_t) k + 1] - t) < 0.003)
+                avisa ("L'u torna a començar al compàs "_ca + juce::String (k + 2) + ". El compàs "_ca + juce::String (k + 1) + " queda partit: "_ca + nomPartit (k) + ". Escolta-ho amb la claqueta"_ca);
+    }
+    int tallA (juce::Point<int> p) const
+    {
+        if (zOna.contains (p)) for (int i = 0; i < (int) talls.size(); ++i) if (std::abs (xDe (talls[(size_t) i]) - p.x) <= 5) return i;
+        return -1;
+    }
+    int tallArrossegat = -1;
+    bool tallMogut = false;
 
     int numCompassos() const { return juce::jmax (0, (int) compassos.size() - 1); }
     double durada() const
@@ -888,9 +1025,9 @@ private:
         };
         for (int k = 0; k < n; ++k)
         {
-            const double a = compassos[(size_t) k], b = compassos[(size_t) k + 1];
-            if (b < t) continue;
-            for (int j = 0; j < dades.tempsPerCompas; ++j) clic (a + (b - a) * j / (double) dades.tempsPerCompas, j == 0);
+            if (compassos[(size_t) k + 1] < t) continue;
+            const auto te = tempsDe (k);   // 1.146
+            for (size_t j = 0; j < te.size(); ++j) clic (te[j], j == 0);
         }
     }
 
@@ -909,7 +1046,7 @@ private:
     // ---- canvis ------------------------------------------------------------------------------------------------------
     void desaPerDesfer()
     {
-        historial.push_back ({ parts, compassos, banderetes, desplacament, ajustos, graellaCanviada, bpmGraella, factorCanvi, tempsTap });
+        historial.push_back ({ parts, compassos, banderetes, desplacament, ajustos, graellaCanviada, bpmGraella, factorCanvi, tempsTap, talls });
         if (historial.size() > 100) historial.erase (historial.begin());
     }
     void desfes()
@@ -917,7 +1054,7 @@ private:
         if (historial.empty()) return;
         const auto p = historial.back();
         historial.pop_back();
-        parts = p.parts; compassos = p.compassos; banderetes = p.banderetes; desplacament = p.desplacament; ajustos = p.ajustos; graellaCanviada = p.graella; bpmGraella = p.bpm;
+        parts = p.parts; compassos = p.compassos; banderetes = p.banderetes; desplacament = p.desplacament; ajustos = p.ajustos; graellaCanviada = p.graella; bpmGraella = p.bpm; talls = p.talls;
         if (std::abs (p.factor - factorCanvi) > 1e-9 || p.tap != tempsTap) { factorCanvi = p.factor; tempsTap = p.tap; refaSentit(); }   // 1.106.3
         avisTap = {};
         mostraBpm();
@@ -992,9 +1129,23 @@ private:
         if (! dades.sentit.has_value()) m.addItem (9, "(per posar banderetes, torna a analitzar la cançó amb aquesta versió)"_ca, false);
         if (propera >= 0) m.addItem (2, "Treu aquesta bandereta"_ca);
         if (! banderetes.empty()) m.addItem (3, "Treu totes les banderetes (els compassos tornen a ser els d'abans)"_ca);
+        // 1.146
+        const int k = compasDeTemps (t), N = dades.tempsPerCompas;
+        int marca = -1;
+        for (int i = 0; i < (int) talls.size(); ++i)
+            if (std::abs (xDe (talls[(size_t) i]) - xDe (t)) <= 6 || (partit (k) && std::abs (talls[(size_t) i] - compassos[(size_t) k + 1]) < 0.003)) marca = i;
+        m.addSeparator();
+        if (dades.sentit.has_value() && k + 1 < numCompassos() && ! partit (k))
+        {
+            juce::PopupMenu mes;
+            for (int j = 1; j < N; ++j) mes.addItem (100 + j, juce::String (j) + " temps"_ca + (N == 4 && j == 2 ? " (mig compàs)"_ca : juce::String()));
+            m.addSubMenu ("Després del compàs "_ca + juce::String (k + 1) + " hi ha de més"_ca, mes);
+        }
+        m.addItem (5, "Aquí torna a començar l'u, després d'un temps mort   (M)"_ca, dades.sentit.has_value());
+        if (marca >= 0) m.addItem (6, "Treu la marca: el compàs partit torna a ser sencer"_ca);
         m.addSeparator();
         m.addItem (4, "Escolta des d'aquí"_ca);
-        m.showMenuAsync (juce::PopupMenu::Options(), [this, t, propera, sp = juce::Component::SafePointer<EditorEstructura> (this)] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options(), [this, t, propera, k, marca, sp = juce::Component::SafePointer<EditorEstructura> (this)] (int r)
         {
             if (sp == nullptr) return;
             grabKeyboardFocus();
@@ -1002,12 +1153,22 @@ private:
             else if (r == 2 && propera >= 0) { desaPerDesfer(); banderetes.erase (banderetes.begin() + propera); refaGraella(); }
             else if (r == 3) { desaPerDesfer(); banderetes.clear(); refaGraella(); }
             else if (r == 4) playDes (t);
+            else if (r == 5) posaTall (copProper (t, 0.06, 0.06));
+            else if (r == 6 && marca < (int) talls.size()) { desaPerDesfer(); talls.erase (talls.begin() + marca); refaGraella(); }
+            else if (r > 100 && k + 1 < (int) compassos.size()) posaTall (compassos[(size_t) k + 1] + (r - 100) * duradaTemps (k));
         });
     }
 
     void afegeixBandereta (double t)
     {
         if (! dades.sentit.has_value()) return;
+        // 1.146: amb tempo fix, una altra bandereta lluny de l'u vol dir que l'u torna a començar aquí (abans no feia res)
+        if (bpmGraella > 0.0 && ! banderetes.empty() && t > *std::min_element (banderetes.begin(), banderetes.end()))
+        {
+            double m = 1e9;
+            for (double c : compassos) m = std::min (m, std::abs (c - t));
+            if (m > 0.35 * 60.0 / bpmGraella) { posaTall (t); return; }
+        }
         desaPerDesfer();
         banderetes.push_back (t);
         refaGraella();
@@ -1019,7 +1180,7 @@ private:
         if (! dades.sentit.has_value()) return;
         int des = dades.desplacament;
         std::vector<mibase::lector::AjustU> aj;
-        for (auto& a : dades.ajustos) if (a.cap < 0.0) aj.push_back (a);   // sense les banderetes d'abans
+        for (auto& a : dades.ajustos) if (a.cap < 0.0 && a.tall < 0.0) aj.push_back (a);   // sense les banderetes d'abans
         if (! banderetes.empty()) mibase::estructura::deBanderetes (*dades.sentit, banderetes, des, aj);
         if (bpmGraella > 0.0)   // 1.89: tempo fix, a partir de la primera bandereta (o de l'u d'ara)
         {
@@ -1029,6 +1190,8 @@ private:
             double ref = banderetes.empty() ? (compassos.empty() ? (c.empty() ? 0.0 : c.front()) : compassos.front()) : *std::min_element (banderetes.begin(), banderetes.end());
             mibase::estructura::ambTempoFix (*dades.sentit, des, aj, bpmGraella, ref);
         }
+        std::sort (talls.begin(), talls.end());
+        for (double t : talls) { mibase::lector::AjustU a; a.segons = a.tall = t; aj.push_back (a); }   // 1.146
         const auto nous = mibase::estructura::compassosDe (*dades.sentit, des, aj);
         if (nous.size() >= 2)
         {
@@ -1047,7 +1210,7 @@ private:
     void tanca (bool desar)
     {
         aturaSo();
-        if (desar && onDesa) onDesa ({ parts, compassos, graellaCanviada, desplacament, ajustos, banderetes, bpmGraella, factorCanvi, tempsTap, bpmAra() });
+        if (desar && onDesa) onDesa ({ parts, compassos, graellaCanviada, desplacament, ajustos, banderetes, bpmGraella, factorCanvi, tempsTap, bpmAra(), talls });
         if (onTanca) onTanca();
     }
 };

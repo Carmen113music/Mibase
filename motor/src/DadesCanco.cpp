@@ -258,6 +258,42 @@ namespace mibase::lector
         }
     }
 
+    namespace
+    {
+        void reprenAlU (std::vector<double>& U, int fase, int N, double t, double fi)
+        {
+            const int n = (int) U.size();
+            int i0 = -1;   // l'últim u abans de «t»
+            for (int i = fase; i + N < n && U[(size_t) i] < t - 1e-6; i += N) i0 = i;
+            if (i0 < 0 || t > U.back()) return;
+            const double p = (U[(size_t) (i0 + N)] - U[(size_t) i0]) / N;
+            // el tempo és fix a partir d'aquí? (tots els compassos iguals)
+            double mn = 1e9, mx = 0.0;
+            for (int i = i0; i + N < n; i += N) { const double c = U[(size_t) (i + N)] - U[(size_t) i]; mn = std::min (mn, c); mx = std::max (mx, c); }
+            std::vector<double> cua { t };
+            if (mx - mn < 0.004)
+            {
+                const double q = 0.5 * (mn + mx) / N;
+                // fins a l'u que tanca la cançó (que no quedi un compàs escapçat); «fi» és sempre el mateix, hi hagi les marques que hi hagi
+                const int m = N * std::max (1, (int) std::ceil ((fi - t) / (N * q) - 0.25));
+                for (int j = 1; j <= m; ++j) cua.push_back (t + j * q);
+            }
+            else   // segueix els cops: el temps més proper es posa a la marca i, en dos compassos, torna al seu lloc
+            {
+                int k = i0;
+                for (int i = i0; i < n; ++i) if (std::abs (U[(size_t) i] - t) < std::abs (U[(size_t) k] - t)) k = i;
+                const double d = t - U[(size_t) k];
+                for (int i = k + 1; i < n; ++i) cua.push_back (std::max (cua.back() + 1e-3, U[(size_t) i] + d * std::max (0.0, 1.0 - (i - k) / (2.0 * N))));
+            }
+            if ((int) cua.size() <= N) return;
+            if (t - U[(size_t) i0] < 0.9 * p && i0 - N >= fase) i0 -= N;   // menys d'un temps: s'afegeix al compàs d'abans
+            const double a = U[(size_t) i0];
+            U.resize ((size_t) i0 + 1);
+            for (int j = 1; j < N; ++j) U.push_back (a + (t - a) * j / N);
+            U.insert (U.end(), cua.begin(), cua.end());
+        }
+    }
+
     DadesCanco ambAjustos (const DadesCanco& d, int desplacament, const std::vector<AjustU>& ajustos)
     {
         DadesCanco r = d;
@@ -310,6 +346,11 @@ namespace mibase::lector
                 for (size_t k = 1; k < U.size(); ++k) U[k] = std::max (U[k], U[k - 1] + 1e-3);
             }
         }
+        // 1.146: on torna a començar l'u
+        std::vector<double> talls;
+        for (auto& aj : ajustos) if (aj.tall >= 0.0) talls.push_back (aj.tall);
+        std::sort (talls.begin(), talls.end());
+        for (double t : talls) reprenAlU (U, fase, N, t, T.back());
         if (U == T) return r;
         return ambTempsNous (r, T, U);
     }
