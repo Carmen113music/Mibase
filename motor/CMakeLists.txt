@@ -36,6 +36,7 @@ add_library(mibase_motor STATIC
     src/LectorNeteja.cpp
     src/RevisaHarmonia.cpp
     src/EditaEstructura.cpp
+    src/TempoTap.cpp
     src/LectorBateria.cpp
     src/LectorBaix.cpp
     src/Wav.cpp

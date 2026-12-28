@@ -1323,6 +1323,7 @@ namespace mibase::cancons
                 for (auto& [t, cap] : f.ancoresU) v.push_back (nlohmann::json::array ({ t, cap }));
                 c["ancoresU"] = v;
             }
+            if (! f.tempsTap.empty()) c["tempsTap"] = f.tempsTap;   // 1.145
             if (! f.banderetesU.empty()) c["banderetesU"] = f.banderetesU;   // 1.89
             if (f.bpmGraella > 0.0) c["bpmGraella"] = f.bpmGraella;
             if (! f.etiquetesEscoltades.empty()) c["etiquetesEscoltades"] = f.etiquetesEscoltades;
@@ -1516,6 +1517,9 @@ namespace mibase::cancons
             if (c.contains ("banderetesU") && c["banderetesU"].is_array())   // 1.89
                 for (auto& x : c["banderetesU"]) if (x.is_number()) f.banderetesU.push_back (x.get<double>());
             f.bpmGraella = nombre (c, "bpmGraella", 0.0);
+            if (c.contains ("tempsTap") && c["tempsTap"].is_array())   // 1.145
+                for (auto& x : c["tempsTap"])
+                    if (x.is_array() && x.size() == 2 && x[0].is_number() && x[1].is_number()) f.tempsTap.push_back ({ x[0].get<double>(), x[1].get<double>() });
             f.etiquetesEscoltades = textos (c, "etiquetesEscoltades");
             f.referencia = boolea (c, "referencia", false);
             f.revisada = boolea (c, "revisada", false);
