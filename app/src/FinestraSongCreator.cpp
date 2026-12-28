@@ -236,9 +236,10 @@ namespace
 
         /** 1.62: el primer temps mogut a mà (0..3 temps) d'una cançó, per a la propera anàlisi. */
         void posaDesplacament (const std::string& f, int d, const std::vector<mibase::lector::AjustU>& aj = {}, const std::string& compas = {},
-                               double factorTemps = 1.0)
+                               double factorTemps = 1.0, const mibase::tap::Nodes& tap = {})
         {
             const juce::ScopedLock l (cs);
+            if (tap.empty()) taps.erase (f); else taps[f] = tap;   // 1.145
             if (std::abs (factorTemps - 1.0) < 1e-9) factorsTemps.erase (f); else factorsTemps[f] = factorTemps;   // 1.102
             if (compas.empty()) compassosForcats.erase (f); else compassosForcats[f] = compas;   // 1.99
             if (d == 0) desplacaments.erase (f); else desplacaments[f] = d;
@@ -399,14 +400,17 @@ namespace
                 // 1.102: si en Roger ha doblat o partit el tempo, el resultat surt dels temps refets (les dades es desen com eren)
                 double factor = 1.0;
                 std::string forcat;
+                mibase::tap::Nodes picats;
                 {
                     const juce::ScopedLock l (cs);
                     if (auto it = factorsTemps.find (actual); it != factorsTemps.end()) factor = it->second;
+                    if (auto it = taps.find (actual); it != taps.end()) picats = it->second;
                     if (auto it = compassosForcats.find (actual); it != compassosForcats.end()) forcat = it->second;
                 }
                 auto ambTempo = *res.dades;
-                if (std::abs (factor - 1.0) > 1e-9)
+                if (std::abs (factor - 1.0) > 1e-9 || ! picats.empty())
                 {
+                    mibase::tap::posaTemps (ambTempo, picats);
                     mibase::lector::canviaTempo (ambTempo, factor);
                     mibase::lector::posaMetrica (ambTempo, forcat);
                 }
@@ -691,6 +695,7 @@ namespace
         std::string actual;
         std::map<std::string, int> desplacaments;   // 1.62
         std::map<std::string, std::string> compassosForcats;   // 1.99: el compàs triat a mà
+        std::map<std::string, mibase::tap::Nodes> taps;        // 1.145
         std::map<std::string, double> factorsTemps;            // 1.102: el tempo doblat o a la meitat
         int desplacamentActual = 0;                 // 1.66
         std::map<std::string, std::vector<mibase::lector::AjustU>> ajustos;   // 1.67
@@ -2648,6 +2653,7 @@ public:
             if (! f->compasCorregit)   // el compàs es torna a mirar amb els temps nous (un 6/8 a 170 passa a ser a 85)
                 if (auto d = llegeixDadesDe (f->fitxer))
                 {
+                    mibase::tap::posaTemps (*d, f->tempsTap);   // 1.145
                     mibase::lector::canviaTempo (*d, f->factorTemps);
                     f->compas = mibase::lector::detectaMetrica (*d).nom;
                 }
@@ -2860,6 +2866,11 @@ public:
         d.ajustos = ajustosDe (*f);
         d.banderetes = f->banderetesU;   // 1.89
         d.bpmGraella = f->bpmGraella;
+        d.cru = llegeixDadesDe (f->fitxer);   // 1.145
+        if (d.cru) mibase::lector::posaMetrica (*d.cru, f->compas);
+        d.factorTemps = f->factorTemps;
+        d.tempsTap = f->tempsTap;
+        d.compas = f->compas;
         editorEstructura = std::make_unique<EditorEstructura> (std::move (d));
         editorEstructura->colorPart = [] (const mibase::lector::Seccio& s) { return colorPart (s); };
         editorEstructura->escolta = [this] (std::shared_ptr<mibase::bateria::Mostra> m) { if (escolta) escolta (m); };
@@ -2884,8 +2895,14 @@ public:
                 }
                 fx->banderetesU = r.banderetes;   // 1.89
                 fx->bpmGraella = r.bpmGraella;
-                if (std::abs (r.factorTemps - 1.0) > 1e-9)   // 1.106.3: el tempo fix ha refet els temps (×2, /2, ×3/2, ×2/3)
-                    fx->factorTemps = std::clamp (fx->factorTemps * r.factorTemps, 0.25, 4.0);
+                fx->factorTemps = std::clamp (r.factorTemps, 0.25, 4.0);   // 1.106.3: el tempo fix ha refet els temps (×2, /2, ×3/2, ×2/3)
+                if (r.bpmGraella <= 0.0 && (! r.tempsTap.empty() || ! fx->tempsTap.empty()) && r.bpm > 0.0)   // 1.145: picat, però no és fix
+                {
+                    fx->bpm = std::round (r.bpm * 100.0) / 100.0;
+                    fx->bpmAlternatiu = r.bpm >= 100.0 ? r.bpm / 2.0 : r.bpm * 2.0;
+                    fx->bpmCorregit = true;
+                }
+                fx->tempsTap = r.tempsTap;   // 1.145
                 if (r.bpmGraella > 0.0)
                 {
                     fx->bpm = r.bpmGraella;
@@ -2896,7 +2913,7 @@ public:
             mibase::cancons::recalculaProgressions (*fx);
             desa();
             if (r.graellaCanviada && ! refaCompassos (fitxer)) cuaAnalisi (fitxer);
-            missatge = r.graellaCanviada ? "Estructura desada; els compassos s'han refet a partir de les banderetes de l'u. La cançó queda revisada."_ca
+            missatge = r.graellaCanviada ? "Estructura desada; els compassos s'han refet amb el tempo i l'u que hi has posat. La cançó queda revisada."_ca
                                          : "Estructura desada. La cançó queda revisada."_ca;
             fitxa.actualitza();
             llistaCancons.repaint();
@@ -3970,7 +3987,8 @@ private:
         if (! f->compasCorregit)   // el compàs es torna a mirar amb els temps nous
             if (auto d = llegeixDadesDe (f->fitxer))
             {
-                mibase::lector::canviaTempo (*d, f->factorTemps);
+                mibase::tap::posaTemps (*d, f->tempsTap);   // 1.145
+                    mibase::lector::canviaTempo (*d, f->factorTemps);
                 f->compas = mibase::lector::detectaMetrica (*d).nom;
             }
         desa();
@@ -4151,6 +4169,7 @@ private:
     std::optional<mibase::lector::DadesCanco> dadesAmbCompas (const mibase::cancons::Fitxa& f)
     {
         auto d = llegeixDadesDe (f.fitxer);
+        if (d) mibase::tap::posaTemps (*d, f.tempsTap);   // 1.145
         if (d) mibase::lector::canviaTempo (*d, f.factorTemps);   // 1.102
         if (d) mibase::lector::posaMetrica (*d, f.compas);
         return d;
@@ -4185,7 +4204,7 @@ private:
             if (f.analitzada && f.origen.empty() && f.versioClars < mibase::lector::versioRitmesClars)
             {
                 mibase::cancons::Fitxa x;   // només el que cal per refer els compassos
-                x.fitxer = f.fitxer; x.seccions = f.seccions; x.compas = f.compas; x.factorTemps = f.factorTemps;
+                x.fitxer = f.fitxer; x.seccions = f.seccions; x.compas = f.compas; x.factorTemps = f.factorTemps; x.tempsTap = f.tempsTap;
                 x.desplacamentCompas = f.desplacamentCompas; x.ajustosU = f.ajustosU; x.ancoresU = f.ancoresU;
                 feina->push_back (std::move (x));
             }
@@ -4198,6 +4217,7 @@ private:
                 x.versioClars = mibase::lector::versioRitmesClars;   // si no té dades, tampoc no cal tornar-hi (en analitzar-la es mira)
                 if (auto d = llegeixDadesDe (x.fitxer))
                 {
+                    mibase::tap::posaTemps (*d, x.tempsTap);   // 1.145
                     mibase::lector::canviaTempo (*d, x.factorTemps);
                     mibase::lector::posaMetrica (*d, x.compas);
                     const auto rc = mibase::lector::reconstrueix (*d, x.desplacamentCompas, ajustosDe (x));
@@ -4240,7 +4260,7 @@ private:
             if (f.analitzada && f.origen.empty())
             {
                 mibase::cancons::Fitxa x;
-                x.fitxer = f.fitxer; x.meta.titol = f.meta.titol; x.seccions = f.seccions; x.compas = f.compas; x.factorTemps = f.factorTemps;
+                x.fitxer = f.fitxer; x.meta.titol = f.meta.titol; x.seccions = f.seccions; x.compas = f.compas; x.factorTemps = f.factorTemps; x.tempsTap = f.tempsTap;
                 x.desplacamentCompas = f.desplacamentCompas; x.ajustosU = f.ajustosU; x.ancoresU = f.ancoresU;
                 feina->push_back (std::move (x));
             }
@@ -4258,6 +4278,7 @@ private:
                 if (! d) inf.senseDades();
                 else
                 {
+                    mibase::tap::posaTemps (*d, x.tempsTap);   // 1.145
                     mibase::lector::canviaTempo (*d, x.factorTemps);
                     mibase::lector::posaMetrica (*d, x.compas);
                     const auto rc = mibase::lector::reconstrueix (*d, x.desplacamentCompas, ajustosDe (x));
@@ -4305,7 +4326,7 @@ private:
         r.separada = dades->separada;
         r.graellaDeBateria = dades->graellaDeBateria;
         r.refet = true;   // 1.105
-        analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f), f->factorTemps);
+        analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f), f->factorTemps, f->tempsTap);
         analitzada (fitxer, r);
         return true;
     }
@@ -4390,7 +4411,7 @@ private:
     /** 1.62: a la cua d'anàlisi, amb el primer temps que hagi mogut en Roger. */
     void cuaAnalisi (const std::string& fitxer)
     {
-        if (const auto* f = bib.busca (fitxer)) analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f), f->factorTemps);
+        if (const auto* f = bib.busca (fitxer)) analitzador.posaDesplacament (fitxer, f->desplacamentCompas, ajustosDe (*f), mibase::cancons::compasForcat (*f), f->factorTemps, f->tempsTap);
         analitzador.afegeix (fitxer);
     }
 

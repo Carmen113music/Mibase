@@ -51,6 +51,7 @@ namespace mibase::cancons
         int desplacamentCompas = 0;                 // 1.62: el primer temps, mogut a mà (0..3 temps)
         std::vector<std::pair<double, int>> ajustosU;
         std::vector<std::pair<double, double>> ancoresU;
+        std::vector<std::pair<double, double>> tempsTap;   // 1.145: els temps picats amb TAP (segons, número de temps); buit: els del Lector
         std::vector<double> banderetesU;   // 1.89: on en Roger ha posat les banderetes de l'u (per tornar-les a veure a l'editor)
         double bpmGraella = 0.0;           // 1.89: compassos a tempo fix (bpm amb decimals); 0 = seguint els cops de la cançó   // 1.88: banderetes de l'u: l'u de «segons» va exactament a «cap»   // 1.67: a partir de cada moment (segons), l'u mogut tants temps
         std::vector<std::string> etiquetesEscoltades;   // 1.63: les que proposa Mibase escoltant la cançó (en català)
