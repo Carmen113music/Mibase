@@ -28,7 +28,11 @@ namespace mibase::tap
         double u = 0.0;            // on cau el primer toc (l'u)
         Nodes nodes;
     };
-    Resultat tempo (const std::vector<double>& tocs, const Atacs& a, double durada);
+    Resultat tempo (const std::vector<double>& tocs, const Atacs& a, double durada, double de = 0.0);   // 1.146: «de»: només a partir d'aquí
+
+    /** 1.146: el mateix tempo a trams que no van seguits (hi ha mig compàs de més o un temps mort entremig). «inicis»: on és l'u de cada
+        tram (en ordre; el primer pot no ser el començament). Torna el tempo afinat amb els cops de tots, i els inicis, també; 0 si no ho veu clar. */
+    double afinaTrams (const Atacs& a, double bpm, std::vector<double>& inicis, double durada);
 
     /** El moment del temps «i» i els temps que cauen entre dos moments. */
     double tempsA (const Nodes& n, double i);

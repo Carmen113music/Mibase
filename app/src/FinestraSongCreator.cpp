@@ -2870,6 +2870,7 @@ public:
         if (d.cru) mibase::lector::posaMetrica (*d.cru, f->compas);
         d.factorTemps = f->factorTemps;
         d.tempsTap = f->tempsTap;
+        d.talls = f->tallsU;   // 1.146
         d.compas = f->compas;
         editorEstructura = std::make_unique<EditorEstructura> (std::move (d));
         editorEstructura->colorPart = [] (const mibase::lector::Seccio& s) { return colorPart (s); };
@@ -2888,8 +2889,10 @@ public:
                 fx->desplacamentCompas = r.desplacament;
                 fx->ajustosU.clear();
                 fx->ancoresU.clear();
+                fx->tallsU = r.talls;   // 1.146
                 for (auto& a : r.ajustos)
                 {
+                    if (a.tall >= 0.0) continue;
                     if (a.cap >= 0.0) fx->ancoresU.push_back ({ a.segons, a.cap });   // 1.88: l'u, exactament a la bandereta
                     else fx->ajustosU.push_back ({ a.segons, a.temps });
                 }
@@ -4180,6 +4183,7 @@ private:
         std::vector<mibase::lector::AjustU> v;
         for (auto& [t, d] : f.ajustosU) v.push_back ({ t, d });
         for (auto& [t, cap] : f.ancoresU) { mibase::lector::AjustU a; a.segons = t; a.cap = cap; v.push_back (a); }   // 1.88
+        for (double t : f.tallsU) { mibase::lector::AjustU a; a.segons = a.tall = t; v.push_back (a); }   // 1.146
         return v;
     }
 
@@ -4205,7 +4209,7 @@ private:
             {
                 mibase::cancons::Fitxa x;   // només el que cal per refer els compassos
                 x.fitxer = f.fitxer; x.seccions = f.seccions; x.compas = f.compas; x.factorTemps = f.factorTemps; x.tempsTap = f.tempsTap;
-                x.desplacamentCompas = f.desplacamentCompas; x.ajustosU = f.ajustosU; x.ancoresU = f.ancoresU;
+                x.desplacamentCompas = f.desplacamentCompas; x.ajustosU = f.ajustosU; x.ancoresU = f.ancoresU; x.tallsU = f.tallsU;
                 feina->push_back (std::move (x));
             }
         if (feina->empty()) return;
@@ -4261,7 +4265,7 @@ private:
             {
                 mibase::cancons::Fitxa x;
                 x.fitxer = f.fitxer; x.meta.titol = f.meta.titol; x.seccions = f.seccions; x.compas = f.compas; x.factorTemps = f.factorTemps; x.tempsTap = f.tempsTap;
-                x.desplacamentCompas = f.desplacamentCompas; x.ajustosU = f.ajustosU; x.ancoresU = f.ancoresU;
+                x.desplacamentCompas = f.desplacamentCompas; x.ajustosU = f.ajustosU; x.ancoresU = f.ancoresU; x.tallsU = f.tallsU;
                 feina->push_back (std::move (x));
             }
         if (feina->empty()) { missatge = "Encara no hi ha cap cançó analitzada"_ca; repaint(); return; }

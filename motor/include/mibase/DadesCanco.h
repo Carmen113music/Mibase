@@ -66,6 +66,9 @@ namespace mibase::lector
         /** 1.88: una «àncora» (bandereta de l'u): l'u que era a «segons» passa a ser exactament a «cap» (segons). Entre
             dues àncores els temps s'estiren o s'arronsen; abans de la primera i després de l'última es mouen igual. -1: no ho és. */
         double cap = -1.0;
+        /** 1.146: «aquí torna a començar l'u» (mig compàs de més, un temps mort): el que hi ha des de l'últim u queda en un
+            compàs a part i, a partir d'aquest moment, els compassos segueixen al mateix tempo. -1: no ho és. */
+        double tall = -1.0;
     };
 
     /** Els compassos de tot plegat, amb l'u mogut «desplacament» temps respecte del que es va trobar (a tota la cançó)

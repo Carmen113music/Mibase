@@ -142,7 +142,7 @@ namespace mibase::tap
         return p > 0.1 ? 60.0 / p : 0.0;
     }
 
-    Resultat tempo (const std::vector<double>& tocs, const Atacs& x, double durada)
+    Resultat tempo (const std::vector<double>& tocs, const Atacs& x, double durada, double de0)
     {
         Resultat r;
         const auto n = numera (tocs);
@@ -178,7 +178,7 @@ namespace mibase::tap
         for (int dir : { 1, -1 })
         {
             double t = dir > 0 ? seguits.back().first : seguits.front().first, i = dir > 0 ? seguits.back().second : 0.0, p = bp;
-            while (dir > 0 ? t + 4.0 * p < durada : t - 4.0 * p > 0.0)
+            while (dir > 0 ? t + 4.0 * p < durada : t - 4.0 * p > de0)
             {
                 double mp = p, ms = -1e9;
                 for (int k = -12; k <= 12; ++k)
@@ -244,6 +244,41 @@ namespace mibase::tap
         r.u = tempsA (seguits, 0.0);
         r.bpm = std::round (6000.0 * (i1 - i0) / (seguits.back().first - seguits.front().first)) / 100.0;
         return r;
+    }
+
+    double afinaTrams (const Atacs& x, double bpm, std::vector<double>& inicis, double durada)
+    {
+        if (x.v.empty() || bpm <= 0.0 || inicis.empty()) return 0.0;
+        double llarg = 0.0;
+        for (size_t s = 0; s < inicis.size(); ++s) llarg = std::max (llarg, (s + 1 < inicis.size() ? inicis[s + 1] : durada) - (s == 0 ? 0.0 : inicis[s]));
+        auto mira = [&] (double b, std::vector<double>* nous)
+        {
+            const double p = 60.0 / b;
+            double tot = 0.0, n = 0.0;
+            for (size_t s = 0; s < inicis.size(); ++s)
+            {
+                const double fi = s + 1 < inicis.size() ? inicis[s + 1] : durada;
+                const double i0 = s == 0 ? -std::floor (inicis[0] / p) : 0.0, i1 = std::floor ((fi - inicis[s] - 0.3 * p) / p);
+                if (i1 < i0) continue;
+                double m = -1.0, mf = 0.0;
+                for (double f = -0.035; f <= 0.0351; f += 0.005)
+                    if (const double q = punts (x, inicis[s] + f, p, i0, i1) * (1.0 - 60.0 * f * f); q > m) { m = q; mf = f; }
+                tot += m * (i1 - i0 + 1.0);
+                n += i1 - i0 + 1.0;
+                if (nous != nullptr && i1 - i0 >= 7.0) (*nous)[s] += mf;   // un tram molt curt es queda on és
+            }
+            return n > 0.0 ? tot / n : 0.0;
+        };
+        const double pas = std::max (0.002, 0.005 / llarg * bpm);
+        double millor = -1.0, mb = bpm;
+        for (double b = bpm * 0.99; b <= bpm * 1.01; b += pas) if (const double q = mira (b, nullptr); q > millor) { millor = q; mb = b; }
+        if (millor < 0.12) return 0.0;
+        mb = std::round (mb * 100.0) / 100.0;
+        if (const double r = std::round (mb); std::abs (r - mb) < 0.06 && mira (r, nullptr) >= 0.97 * millor) mb = r;
+        auto nous = inicis;
+        mira (mb, &nous);
+        inicis = nous;
+        return mb;
     }
 
     double tempsA (const Nodes& n, double i)
