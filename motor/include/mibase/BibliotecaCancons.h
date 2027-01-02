@@ -88,6 +88,15 @@ namespace mibase::cancons
         // 1.135: el ritme de cada part, només si el fa clarament un sol instrument; versioClars < versioRitmesClars: no s'ha mirat
         std::map<std::string, lector::RitmeClar> clars;
         int versioClars = 0;
+        // 1.147: amb el BS-RoFormer, la guitarra i el piano s'aprenen per separat: el ritme i què fan a cada part
+        std::string separador;              // «bsroformer»; buit = Demucs (o sense separar)
+        struct InstrumentSol
+        {
+            std::map<std::string, lector::EstadistiquesAcomp> acomp;
+            std::map<std::string, lector::PapersPart> papers;
+        };
+        std::array<InstrumentSol, lector::numSols> sols;      // lector::SolGuitarra i lector::SolPiano
+        std::map<std::string, lector::RitmeClar> clarsPiano;  // els ritmes clars del piano («clars» té els de la guitarra)
         std::vector<lector::CompasPresencia> presencia;   // 1.97: qui toca a cada compàs (buit: cal tornar a analitzar la cançó)
         // 1.49: on comença cada compàs a l'àudio (segons) i on acaba l'últim (per a «Escolta»); buit a les fitxes d'abans
         std::vector<double> compassos;
@@ -152,6 +161,8 @@ namespace mibase::cancons
     void aplicaAcomp (Fitxa& f, const std::vector<lector::CompasAcomp>& c);
     /** 1.135: els ritmes clars de cada part (amb les parts de la fitxa). */
     void aplicaClars (Fitxa& f, const lector::DadesCanco& d, const lector::Reconstruccio& r);
+    /** 1.147: la guitarra i el piano de cada part (o res, si l'anàlisi és de Demucs). */
+    void aplicaSols (Fitxa& f, const lector::DadesCanco& d, const lector::Reconstruccio& r);
     void aplicaPresencia (Fitxa& f, std::vector<lector::CompasPresencia> p);   // 1.97
     /** 1.98.1: torna a posar les correccions a mà (parts, tempo, tonalitat, acords) d'una còpia de la biblioteca a les
         cançons d'ara que no les tenen (les parts i els acords es reubiquen pel temps). Torna quantes cançons. */

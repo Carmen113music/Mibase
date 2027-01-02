@@ -21,6 +21,18 @@
     exemple quan en Roger mou l'u. Es fa servir també a la primera anàlisi, així que el resultat és idèntic. */
 namespace mibase::lector
 {
+    /** 1.147: amb quin separador s'ha fet l'anàlisi. Amb el BS-RoFormer, la guitarra i el piano surten prou nets per
+        aprendre'n per separat (amb el Demucs, tot és a «l'acompanyament»). */
+    enum Separador : uint8_t { SepDemucs = 0, SepRoformer = 1 };
+    enum Sol { SolGuitarra = 0, SolPiano, numSols };
+    /** El que s'ha sentit de la pista d'un sol instrument: cops i nivell per setzenes, i què fa (rasgueig, arpegi, riff...). */
+    struct PistaSola
+    {
+        std::vector<uint8_t> atac, nivell;
+        EscoltaAltres escolta;
+        bool buida() const { return atac.empty(); }
+    };
+
     struct DadesCanco
     {
         Escoltat escoltat;
@@ -43,8 +55,15 @@ namespace mibase::lector
         // 1.104: què fa l'acompanyament (guitarres, sintes i teclats) cada 25 ms i les notes de la línia d'un sol
         // instrument (riffs i leads), en segons: el paper de cada compàs es torna a fer sense escoltar res
         EscoltaAltres altres;
+        // 1.147: la guitarra i el piano, cadascun pel seu compte (buits amb el Demucs)
+        uint8_t separador = SepDemucs;
+        std::array<PistaSola, numSols> sols;
         bool teEsdeveniments() const;
     };
+
+    /** 1.147: un instrument sol, compàs a compàs. Els compassos on no toca (o només s'hi sent una resta molt fluixa dels
+        altres instruments) són a zero i amb el paper «calla». */
+    struct SolPerCompas { std::vector<CompasAcomp> compassos; std::vector<char> papers; };
 
     struct Reconstruccio
     {
@@ -55,6 +74,7 @@ namespace mibase::lector
         std::vector<CompasAcomp> acomp;   // 1.92: per compàs (com la bateria), si hi ha l'acompanyament separat
         std::vector<CompasPresencia> presencia;   // 1.97: qui toca a cada compàs (buit si les dades no en tenen)
         std::vector<std::array<float, 3>> dbAltres;   // 1.135: per compàs, el nivell (dB) de la guitarra, el piano i la resta; −999 = no separat
+        std::array<SolPerCompas, numSols> sols;   // 1.147: la guitarra i el piano (buits si no s'han separat bé)
     };
 
     /** 1.67: a partir d'un moment de la cançó (l'inici d'una part), l'u es mou «temps» temps (+ més tard, − més aviat).

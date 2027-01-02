@@ -165,6 +165,16 @@ namespace mibase::creador
             ritme dels cops, si sona sostingut o tallat i a quines parts sona. Serveix per triar el patró de guitarra. */
         std::map<std::string, lector::EstadistiquesAcomp> acomp;
         int canconsAcomp = 0;
+        /** 1.147: la guitarra i el piano, cadascun pel seu compte (només de les cançons analitzades amb el BS-RoFormer):
+            el ritme per part, què fan (rasgueig, arpegi, powerchords...) i a quantes cançons hi són de debò. */
+        struct SolApres
+        {
+            std::map<std::string, lector::EstadistiquesAcomp> acomp;
+            lector::PapersPart papers;
+            int cancons = 0;
+        };
+        std::array<SolApres, lector::numSols> sols;
+        int canconsSols = 0;
         /** 1.92: la guitarra amb els patrons de Mibase. Clau: "acords" (el músic d'acords, quan la banda no en té cap
             després de treure les guitarres de Jammer) o el nom demanat de l'extra («guitarra arpegiada»). Un sol patró
             per a tota la cançó (cada part en toca la variació). */

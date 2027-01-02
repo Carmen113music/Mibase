@@ -201,7 +201,8 @@ namespace mibase::apres
         for (const auto& f : b.cancons)
         for (const bool dePiano : { false, true })
         {
-            if (! f.analitzada || f.clars.empty() || f.tempsPerCompas != 4) continue;
+            const auto& ritmes = dePiano && ! f.separador.empty() ? f.clarsPiano : f.clars;   // 1.147: amb el BS-RoFormer, el piano a part
+            if (! f.analitzada || ritmes.empty() || f.tempsPerCompas != 4) continue;
             // amb el separador de 4 no se sap quin instrument és: ho diuen les etiquetes de la cançó; si no diuen res, guitarra
             bool diuPiano = false, diuGuitarra = false;
             for (const auto& x : f.etiquetes)
@@ -221,7 +222,7 @@ namespace mibase::apres
             const lector::EstadistiquesAcomp* base = nullptr;
             for (const char* pref : { "estrofa", "tornada", "" })
             {
-                for (const auto& [part, r] : f.clars)
+                for (const auto& [part, r] : ritmes)
                 {
                     std::string n;
                     for (unsigned char ch : part) n += (char) std::tolower (ch);
@@ -235,7 +236,7 @@ namespace mibase::apres
             if (! g) continue;
             Una u { titol, {}, *g, dePiano ? basePiano (*base, id + "p", titol) : std::nullopt, {}, dePiano };
             u.carpeta = std::string (grup) + ": " + (g->pasTicks == 480 ? "corxeres" : "semicorxeres") + (base->sostingutMig() >= 0.35 ? ", obert" : ", tallat");
-            for (const auto& [part, r] : f.clars)
+            for (const auto& [part, r] : ritmes)
             {
                 const auto pc = partDe (part);
                 if (! pc || ! val (r) || std::any_of (u.vars.begin(), u.vars.end(), [&] (const Variacio& v) { return v.part == *pc; })) continue;

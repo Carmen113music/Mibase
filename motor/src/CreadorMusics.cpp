@@ -501,6 +501,22 @@ namespace mibase::creador
             { "guitarra r\xc3\xadtmica", "Guitarra r\xc3\xadtmica", 0, acordsGuitarra ? 0.0 : folk || pop ? 0.5 : rock ? 0.4 : 0.25, 0 },
             { "piano", "Piano", 0, acordsPiano ? 0.0 : suau ? 0.6 : pop ? 0.35 : rock ? 0.12 : 0.25, 3 },
             { "pads", "Pad", 1, ambient || electr ? 0.75 : suau || pop ? 0.45 : rock ? 0.25 : 0.3, 4 } };
+        // 1.147: el que fan les teves cançons d'aquest estil (si n'hi ha prou amb la guitarra i el piano separats) mana més
+        // que la regla general: si hi ha piano, si la guitarra arpegia, fa powerchords o rasgueja
+        if (r.canconsSols >= 5)
+        {
+            const double n = r.canconsSols;
+            const auto& g = r.sols[lector::SolGuitarra];
+            const double hiHaGuitarra = g.cancons / n, hiHaPiano = r.sols[lector::SolPiano].cancons / n;
+            const double tot = std::max (1, g.papers.rasgueig + g.papers.sostingut + g.papers.arpegi + g.papers.power + g.papers.riff + g.papers.lead);
+            for (auto& x : c)
+            {
+                if (x.prob <= 0.0 || x.tipus == 4) continue;
+                const double quota = x.tipus == 1 ? g.papers.arpegi / tot : x.tipus == 2 ? g.papers.power / tot : (g.papers.rasgueig + g.papers.sostingut) / tot;
+                const double apresa = x.tipus == 3 ? hiHaPiano : hiHaGuitarra * std::min (1.0, 2.0 * quota);
+                x.prob = 0.35 * x.prob + 0.65 * std::min (0.9, apresa);
+            }
+        }
         std::uniform_real_distribution<double> u (0.0, 1.0);
         std::vector<const Cand*> triats;
         for (auto& x : c)

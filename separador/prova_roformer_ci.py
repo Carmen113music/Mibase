@@ -45,11 +45,20 @@ np.repeat(mix.astype("<f4"), 2).tofile(entrada)
 t0 = time.time()
 p = subprocess.run([exe, model, entrada, carpeta, "2", "bateria44"], capture_output=True, text=True)
 dur = time.time() - t0
-print("\n".join(l for l in p.stdout.splitlines() if not l.startswith("PROGRES")))
-print(p.stderr[-2500:])
-print("Codi %d, %.1f s per a %d s d'àudio" % (p.returncode, dur, seg))
+linies = []
+def diu(t):
+    print(t)
+    linies.append(t)
+
+diu("\n".join(l for l in p.stdout.splitlines() if not l.startswith("PROGRES")))
+diu("\n".join(l for l in p.stderr.splitlines() if "ggml_vulkan: 0" in l or "Graph" in l or "rror" in l or "Warning" in l or "no " in l.lower())[-1500:])
+diu("Codi %d, %.1f s per a %d s d'àudio" % (p.returncode, dur, seg))
+def acaba(codi):
+    # també com a avís de GitHub, que es pot llegir sense entrar al registre
+    print("::notice title=BS-RoFormer::" + "\n".join(linies).replace("%", "%25").replace("\n", "%0A"))
+    sys.exit(codi)
 if p.returncode != 0:
-    sys.exit(1)
+    acaba(1)
 
 def pista(nom):
     return np.fromfile(os.path.join(carpeta, nom + ".f32"), dtype="<f4")
@@ -59,9 +68,9 @@ for nom in ("drums", "bass", "other", "vocals", "guitar", "piano"):
     x = pista(nom)
     be = be and abs(len(x) - n // 2) <= 4
     cor = {q: float(np.corrcoef(x[:n // 2], y[::2][:len(x)])[0, 1]) for q, y in (("bateria", bat), ("baix", baix), ("guitarra", gui))}
-    print("%-7s rms %.4f  %s" % (nom, np.sqrt(np.mean(x * x)), "  ".join("%s %.2f" % i for i in cor.items())))
+    diu("%-7s rms %.4f  %s" % (nom, np.sqrt(np.mean(x * x)), "  ".join("%s %.2f" % i for i in cor.items())))
     if nom == "drums": be = be and cor["bateria"] > 0.8
     if nom == "bass": be = be and cor["baix"] > 0.7
 be = be and len(pista("drums44")) == n
-print("Separador BS-RoFormer: " + ("bé" if be else "MALAMENT"))
-sys.exit(0 if be else 1)
+diu("Separador BS-RoFormer: " + ("bé" if be else "MALAMENT"))
+acaba(0 if be else 1)

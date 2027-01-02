@@ -20,10 +20,10 @@ jobs:
           test -s m.gguf || curl -fL -o m.gguf https://huggingface.co/studio409/BSRoformer-SW-6Stem-GGUF/resolve/main/bs_roformer_sw_6stem-F16.gguf
           ls -l; sha256sum m.gguf
       - name: Processador
-        run: MIBASE_CPU=1 python3 separador/prova_roformer_ci.py b/separador/MibaseSeparadorRoformer model/m.gguf p1 14
+        run: MIBASE_TROS=264600 MIBASE_CPU=1 python3 separador/prova_roformer_ci.py b/separador/MibaseSeparadorRoformer model/m.gguf p1 6
       - name: Memoria amb trossos curts
         if: always()
-        run: for t in 176400 88200; do MIBASE_TROS=$t MIBASE_CPU=1 python3 separador/prova_roformer_ci.py b/separador/MibaseSeparadorRoformer model/m.gguf p$t 5 || true; done
+        run: for t in 352800 176400 88200; do MIBASE_TROS=$t MIBASE_CPU=1 python3 separador/prova_roformer_ci.py b/separador/MibaseSeparadorRoformer model/m.gguf p$t 5 || true; done
       - name: Vulkan per programari (lavapipe)
         if: always()
         run: |

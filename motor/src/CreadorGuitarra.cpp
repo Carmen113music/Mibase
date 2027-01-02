@@ -155,7 +155,15 @@ namespace mibase::creador
         lector::EstadistiquesAcomp ap;
         for (const char* nom : { "Estrofa", "Tornada", "Pont" })
             if (auto it = r.acomp.find (nom); it != r.acomp.end()) ap.suma (it->second);
-        const bool apres = r.canconsAcomp >= 5 && ap.ambSo >= 20;
+        bool apres = r.canconsAcomp >= 5 && ap.ambSo >= 20;
+        // 1.147: si la guitarra s'ha après sola (sense el piano ni els sintes), mana el seu ritme
+        const auto& gs = r.sols[lector::SolGuitarra];
+        lector::EstadistiquesAcomp sola;
+        for (const char* nom : { "Estrofa", "Tornada", "Pont" })
+            if (auto it = gs.acomp.find (nom); it != gs.acomp.end()) sola.suma (it->second);
+        const bool guitarraSola = gs.cancons >= 5 && sola.ambSo >= 20;
+        if (guitarraSola) { ap = sola; apres = true; }
+        const double papersGuitarra = gs.papers.rasgueig + gs.papers.sostingut + gs.papers.arpegi + gs.papers.power;
         const auto ritmeApres = ap.ritme();
         const double sostApres = ap.sostingutMig();
         auto valora = [&] (const guitarra::Patro& p)
@@ -171,6 +179,14 @@ namespace mibase::creador
                 double ps = 0.5;
                 perfil (p, pr, ps);
                 x *= (0.3 + 0.7 * cosinus (pr, ritmeApres)) * (1.0 - 0.5 * std::abs (ps - sostApres));
+            }
+            if (guitarraSola && papersGuitarra >= 20.0)   // 1.147: si hi fa arpegis, powerchords o rasgueigs
+            {
+                const auto g = minuscules (p.grup);
+                const double quota = (conte (g, "fingerpicking") ? gs.papers.arpegi
+                                      : conte (g, "powerchords") || p.forma == guitarra::Forma::Power ? gs.papers.power
+                                      : gs.papers.rasgueig + gs.papers.sostingut) / papersGuitarra;
+                x *= 0.6 + 0.8 * quota;
             }
             return x;
         };
@@ -228,9 +244,27 @@ namespace mibase::creador
     {
         r.acomp.clear();
         r.canconsAcomp = 0;
+        r.sols = {};
+        r.canconsSols = 0;
         const auto w = pesos (b, p);
         for (size_t k = 0; k < b.cancons.size() && k < w.size(); ++k)
         {
+            if (w[k] > 0.0 && ! b.cancons[k].separador.empty())   // 1.147: la guitarra i el piano, per separat
+            {
+                ++r.canconsSols;
+                for (size_t q = 0; q < lector::numSols; ++q)
+                {
+                    int compassos = 0, sonen = 0;
+                    for (auto& [nom, e] : b.cancons[k].sols[q].acomp) { compassos += e.compassos; sonen += e.ambSo; }
+                    if (compassos == 0 || sonen * 4 < compassos) continue;   // hi és de debò si sona almenys a una quarta part
+                    ++r.sols[q].cancons;
+                    for (int v = 0; v < (w[k] >= 1.5 ? 2 : 1); ++v)
+                    {
+                        for (auto& [nom, e] : b.cancons[k].sols[q].acomp) r.sols[q].acomp[nom].suma (e);
+                        for (auto& [nom, pp] : b.cancons[k].sols[q].papers) r.sols[q].papers.suma (pp);
+                    }
+                }
+            }
             if (w[k] <= 0.0 || b.cancons[k].acomp.empty()) continue;
             ++r.canconsAcomp;
             const int vegades = w[k] >= 1.5 ? 2 : 1;   // les de referència compten el doble
