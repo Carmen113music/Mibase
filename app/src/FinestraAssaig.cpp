@@ -570,7 +570,9 @@ namespace
            #endif
             juce::File model;
             bool gpu = false;
-            if (potGpu && descarregues::modelGpu().getSize() > 150000000 && descarregues::separadorAlCostat (true)) { model = descarregues::modelGpu(); gpu = true; }
+            const bool rof = descarregues::usaRoformer();   // 1.147
+            if (rof) model = descarregues::modelRoformer();
+            else if (potGpu && descarregues::modelGpu().getSize() > 150000000 && descarregues::separadorAlCostat (true)) { model = descarregues::modelGpu(); gpu = true; }
             else if (descarregues::modelCpu().getSize() > 50000000 && descarregues::separadorAlCostat (false)) model = descarregues::modelCpu();
             if (model == juce::File())
             {
@@ -604,9 +606,9 @@ namespace
             }
             const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
            #if JUCE_WINDOWS
-            const auto sep = exe.getSiblingFile (gpu ? "MibaseSeparadorGPU.exe" : "MibaseSeparador.exe");
+            const auto sep = rof ? descarregues::programaRoformer() : exe.getSiblingFile (gpu ? "MibaseSeparadorGPU.exe" : "MibaseSeparador.exe");
            #else
-            const auto sep = exe.getSiblingFile (gpu ? "MibaseSeparadorGPU" : "MibaseSeparador");
+            const auto sep = rof ? descarregues::programaRoformer() : exe.getSiblingFile (gpu ? "MibaseSeparadorGPU" : "MibaseSeparador");
            #endif
             const int fils = juce::jlimit (1, 4, juce::SystemStats::getNumCpus() - 2);
             juce::ChildProcess p;

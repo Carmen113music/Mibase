@@ -163,6 +163,8 @@ namespace mibase::cancons
     void aplicaClars (Fitxa& f, const lector::DadesCanco& d, const lector::Reconstruccio& r);
     /** 1.147: la guitarra i el piano de cada part (o res, si l'anàlisi és de Demucs). */
     void aplicaSols (Fitxa& f, const lector::DadesCanco& d, const lector::Reconstruccio& r);
+    /** Què fa un instrument sol (SolGuitarra, SolPiano) a les parts amb aquest nom: «Arpegi 6/8 · Rasgueig 2/8», «Calla»; buit si no se sap. */
+    std::string textSol (const Fitxa& f, int quin, const std::string& nomPart);
     void aplicaPresencia (Fitxa& f, std::vector<lector::CompasPresencia> p);   // 1.97
     /** 1.98.1: torna a posar les correccions a mà (parts, tempo, tonalitat, acords) d'una còpia de la biblioteca a les
         cançons d'ara que no les tenen (les parts i els acords es reubiquen pel temps). Torna quantes cançons. */

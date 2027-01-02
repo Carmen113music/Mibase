@@ -97,8 +97,8 @@ if(MIBASE_ROFORMER)
     target_include_directories(MibaseSeparadorRoformer PRIVATE ${ROFORMER}/include ${ROFORMER}/src)
     target_link_libraries(MibaseSeparadorRoformer PRIVATE ggml Threads::Threads)
     target_compile_features(MibaseSeparadorRoformer PRIVATE cxx_std_17)
-    # Memòria que fa servir la xarxa, mesurada a la CI: una part fixa i una que creix amb els segons del tros
-    target_compile_definitions(MibaseSeparadorRoformer PRIVATE MB_FIXOS=600.0 MB_PER_SEGON=250.0)
+    # Memòria (MB): mesurat a la CI, uns 350 del model i 49 per segon de tros; amb una mica de marge
+    target_compile_definitions(MibaseSeparadorRoformer PRIVATE MB_FIXOS=600.0 MB_PER_SEGON=60.0)
     if(WIN32)
         target_link_libraries(MibaseSeparadorRoformer PRIVATE shell32)
         target_compile_options(MibaseSeparadorRoformer PRIVATE /utf-8 /W0 /bigobj)

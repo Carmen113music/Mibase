@@ -774,6 +774,24 @@ namespace mibase::cancons
         }
     }
 
+    std::string textSol (const Fitxa& f, int quin, const std::string& nomPart)
+    {
+        const auto& papers = f.sols[(size_t) quin].papers;
+        const auto it = papers.find (nomPart);
+        if (it == papers.end() || it->second.compassos <= 0) return {};
+        const auto& p = it->second;
+        if (p.calla == p.compassos) return "Calla";
+        // els dos papers que més hi fa, amb quants compassos
+        std::vector<std::pair<int, char>> v;
+        for (char c : { lector::paperRasgueig, lector::paperArpegi, lector::paperSostingut, lector::paperPower, lector::paperRiff, lector::paperLead })
+            if (p.de (c) > 0) v.push_back ({ p.de (c), c });
+        std::stable_sort (v.begin(), v.end(), [] (auto& x, auto& y) { return x.first > y.first; });
+        std::string t;
+        for (size_t i = 0; i < v.size() && i < 2; ++i)
+            t += (i > 0 ? " \xc2\xb7 " : "") + std::string (lector::nomPaper (v[i].second)) + " " + std::to_string (v[i].first) + "/" + std::to_string (p.compassos);
+        return t;
+    }
+
     void aplicaPresencia (Fitxa& f, std::vector<lector::CompasPresencia> p) { if (! p.empty()) f.presencia = std::move (p); }
 
     std::map<std::string, lector::EstadistiquesVeu> veuDelGrup (const Biblioteca& b, const std::string& grup)
@@ -1023,6 +1041,8 @@ namespace mibase::cancons
             }
             if (auto it = f.veu.find (sc.nom); it != f.veu.end() && ! it->second.buida())
                 s += "\n    Veu: " + lector::textVeu (it->second, f.menor);
+            if (const auto t = textSol (f, lector::SolGuitarra, sc.nom); ! t.empty()) s += "\n    Guitarra: " + t;   // 1.147
+            if (const auto t = textSol (f, lector::SolPiano, sc.nom); ! t.empty()) s += "\n    Piano: " + t;
         }
         if (! f.estils.empty() || ! f.etiquetes.empty())
         {
