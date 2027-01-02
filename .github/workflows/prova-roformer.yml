@@ -1,0 +1,31 @@
+name: Prova temporal del BS-RoFormer
+on:
+  push:
+    branches: [versio-1.147]
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libvulkan-dev glslc spirv-headers mesa-vulkan-drivers vulkan-tools libeigen3-dev ccache python3-numpy
+      - uses: actions/cache@v4
+        with: { path: ~/.cache/ccache, key: "ccr-${{ github.sha }}", restore-keys: ccr- }
+      - run: |
+          cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DMIBASE_APP=OFF -DMIBASE_ROFORMER=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build b --target MibaseSeparadorRoformer
+      - uses: actions/cache@v4
+        with: { path: model, key: gguf-v1 }
+      - run: |
+          mkdir -p model; cd model
+          test -s m.gguf || curl -fL -o m.gguf https://huggingface.co/studio409/BSRoformer-SW-6Stem-GGUF/resolve/main/bs_roformer_sw_6stem-F16.gguf
+          ls -l; sha256sum m.gguf
+      - name: Processador
+        run: MIBASE_CPU=1 python3 separador/prova_roformer_ci.py b/separador/MibaseSeparadorRoformer model/m.gguf p1 14
+      - name: Memoria amb trossos curts
+        if: always()
+        run: for t in 176400 88200; do MIBASE_TROS=$t MIBASE_CPU=1 python3 separador/prova_roformer_ci.py b/separador/MibaseSeparadorRoformer model/m.gguf p$t 5 || true; done
+      - name: Vulkan per programari (lavapipe)
+        if: always()
+        run: |
+          vulkaninfo --summary | tail -20
+          GGML_VK_VISIBLE_DEVICES=0 MIBASE_TROS=88200 timeout 1500 python3 separador/prova_roformer_ci.py b/separador/MibaseSeparadorRoformer model/m.gguf p3 4
