@@ -175,6 +175,8 @@ namespace mibase::creador
         };
         std::array<SolApres, lector::numSols> sols;
         int canconsSols = 0;
+        /** 1.148: els patrons de guitarra apresos de les cançons d'aquest estil (id → pes). */
+        std::map<std::string, double> guitarresApreses;
         /** 1.92: la guitarra amb els patrons de Mibase. Clau: "acords" (el músic d'acords, quan la banda no en té cap
             després de treure les guitarres de Jammer) o el nom demanat de l'extra («guitarra arpegiada»). Un sol patró
             per a tota la cançó (cada part en toca la variació). */

@@ -1,5 +1,6 @@
 #include "mibase/BibliotecaCancons.h"
 
+#include "mibase/AprenRitme.h"
 #include "mibase/Harmonia.h"
 
 #include <nlohmann/json.hpp>
@@ -774,6 +775,116 @@ namespace mibase::cancons
         }
     }
 
+    void aplicaGuitarra (Fitxa& f, const lector::DadesCanco& d, const lector::Reconstruccio& r)
+    {
+        using GA = Fitxa::GuitarraApresa;
+        const auto& a = r.analisi;
+        const auto& papers = r.sols[lector::SolGuitarra].papers;
+        const int nC = (int) papers.size();
+        const bool sap = d.separador == lector::SepRoformer && ! papers.empty() && ! d.sols[lector::SolGuitarra].buida();
+        std::string clau;
+        if (sap)
+        {
+            std::uint64_t h = 1469598103934665603ULL;
+            auto barreja = [&] (long long x) { h ^= (std::uint64_t) x; h *= 1099511628211ULL; };
+            for (auto& s : f.seccions) { for (unsigned char ch : s.nom) barreja (ch); barreja (s.compasIni); barreja (s.compasFi); }
+            for (int k = 0; k <= nC; ++k) barreja (std::llround (lector::iniciDeCompas (a, k) * 1000.0));
+            barreja ((long long) d.copsGuitarra.cops.size());
+            for (auto& c : d.copsGuitarra.cops) barreja (std::llround (c.db * 10.0));
+            clau = std::to_string (h);
+        }
+        // on el patró s'ha après clar, mana sobre el paper compàs a compàs (un arpegi que es deixa sonar sembla un acord sostingut)
+        struct Papers
+        {
+            Fitxa& f;
+            ~Papers()
+            {
+                for (auto& [nom, x] : f.guitarraApresa)
+                    if (auto it = f.sols[lector::SolGuitarra].papers.find (nom); x.estat != GA::Treta && it != f.sols[lector::SolGuitarra].papers.end())
+                    {
+                        auto& q = it->second;
+                        const int n = q.rasgueig + q.sostingut + q.arpegi + q.power + (x.arpegi ? q.riff : 0);
+                        if (x.arpegi) q.riff = 0;
+                        q.rasgueig = q.sostingut = q.arpegi = q.power = 0;
+                        (x.arpegi ? q.arpegi : x.patro.forma == guitarra::Forma::Power ? q.power : q.rasgueig) = n;
+                    }
+            }
+        } alFinal { f };
+        if (sap && clau == f.clauGuitarra && f.versioGuitarra > 0) return;   // res no ha canviat
+        f.clauGuitarra = clau;
+        f.versioGuitarra = sap ? 1 : 0;
+        std::erase_if (f.guitarraApresa, [] (const auto& x) { return x.second.estat == GA::Sol; });
+        if (! sap || a.tempsPerCompas != 4 || a.ternari || d.copsGuitarra.buida()) return;
+        std::vector<double> inicis;
+        for (int k = 0; k <= nC; ++k) inicis.push_back (lector::iniciDeCompas (a, k));
+        const auto g = guitarra::graellaDeCompassos (inicis, 4, 4);
+        // fora els cops dels compassos on la guitarra calla (són restes d'altres instruments)
+        auto e = d.copsGuitarra;
+        std::erase_if (e.cops, [&] (const guitarra::CopEscoltat& c)
+        {
+            const double k = g.compasDe (c.t + 0.06);
+            return k < 0.0 || k >= nC || papers[(size_t) k] == lector::paperCalla;
+        });
+        std::map<std::string, std::vector<std::pair<int, int>>> parts;
+        for (auto& s : f.seccions) parts[s.nom].push_back ({ std::max (0, s.compasIni), std::min (nC, s.compasFi) });
+        for (auto& [nom, rangs] : parts)
+        {
+            if (f.guitarraApresa.count (nom) > 0) continue;   // corregida o treta a mà
+            GA millor;
+            double punts = 0.0;
+            auto prova = [&] (int ini, int fi)
+            {
+                if (fi - ini < 2) return false;
+                int solista = 0, acords = 0, power = 0;
+                for (int k = ini; k < fi; ++k)
+                {
+                    const char p = papers[(size_t) k];
+                    solista += p == lector::paperRiff || p == lector::paperLead;
+                    acords += p == lector::paperRasgueig || p == lector::paperArpegi || p == lector::paperSostingut || p == lector::paperPower;
+                    power += p == lector::paperPower;
+                }
+                if (acords < 2 || solista > acords) return false;   // un riff o un solo no és un patró d'acords
+                const auto x = guitarra::aprenRitme (e, inicis[(size_t) ini], inicis[(size_t) fi], g);
+                // només si és clar: quadra, es repeteix i (si és un arpegi) les notes lliguen amb un acord
+                if (! x.bo || x.precisio < 0.55 || x.iguals < 2 || 5 * x.iguals < 2 * (fi - ini)) return false;
+                if (x.arpegi && (x.solts < 0.7 || x.lliga < 0.7)) return false;
+                int cops = 0;
+                std::uint32_t quins = 0;
+                const int llarg = (int) (3840 / x.patro.pasTicks);
+                for (size_t i = 0; i < x.patro.passos.size(); ++i)
+                {
+                    const auto c = x.patro.passos[i].cop;
+                    if (c == guitarra::Cop::Res || c == guitarra::Cop::Silenci) continue;
+                    ++cops;
+                    quins |= 1u << (((int) i % llarg) * (16 / llarg));
+                }
+                if (cops < 3) return false;
+                if (! x.arpegi && (quins == 0x5555u || quins == 0x1111u || quins == 0xffffu) && cops * (16 / llarg) >= (int) x.patro.passos.size()) return false;   // ja són als bàsics
+                const double v = (double) x.iguals / x.compassos + 0.05 * std::min (8, x.iguals);
+                if (v > punts)
+                {
+                    punts = v;
+                    millor = { x.patro, x.arpegi, x.compassos, x.iguals, GA::Sol };
+                    if (! x.arpegi && 2 * power > acords) millor.patro.forma = guitarra::Forma::Power;
+                    // 1.127: els patrons comencen sempre a l'u
+                    if (auto& p0 = millor.patro.passos.front(); p0.cop == guitarra::Cop::Res || p0.cop == guitarra::Cop::Silenci)
+                    {
+                        p0 = {};
+                        p0.cop = guitarra::Cop::Avall;
+                        if (x.arpegi) p0.dit = guitarra::Dit::P;
+                        else p0.suau = true;
+                    }
+                    millor.patro = guitarra::fesPropi ({}, "4/4", millor.patro.pasTicks, millor.patro.passos, millor.patro.forma);
+                }
+                return true;
+            };
+            for (auto [ini, fi] : rangs)
+                if (! prova (ini, fi) && fi - ini > 8)   // la part canvia pel mig: es busca a trossos de 8 compassos
+                    for (int k = ini; k + 8 <= fi; k += 4) prova (k, k + 8);
+            if (punts > 0.0) f.guitarraApresa[nom] = std::move (millor);
+        }
+    }
+
     std::string textSol (const Fitxa& f, int quin, const std::string& nomPart)
     {
         const auto& papers = f.sols[(size_t) quin].papers;
@@ -1042,6 +1153,8 @@ namespace mibase::cancons
             if (auto it = f.veu.find (sc.nom); it != f.veu.end() && ! it->second.buida())
                 s += "\n    Veu: " + lector::textVeu (it->second, f.menor);
             if (const auto t = textSol (f, lector::SolGuitarra, sc.nom); ! t.empty()) s += "\n    Guitarra: " + t;   // 1.147
+            if (auto ig = f.guitarraApresa.find (sc.nom); ig != f.guitarraApresa.end() && ig->second.estat != Fitxa::GuitarraApresa::Treta)   // 1.148
+                s += std::string ("\n    Patr\xc3\xb3 de guitarra (") + (ig->second.arpegi ? "arpegi" : "rasgueig") + "): " + guitarra::textPassos (ig->second.patro.passos);
             if (const auto t = textSol (f, lector::SolPiano, sc.nom); ! t.empty()) s += "\n    Piano: " + t;
         }
         if (! f.estils.empty() || ! f.etiquetes.empty())
@@ -1480,6 +1593,14 @@ namespace mibase::cancons
                                                            nlohmann::json::array ({ pp.compassos, pp.calla, pp.rasgueig, pp.sostingut, pp.arpegi, pp.riff, pp.power, pp.lead }) });
                     }
                 }
+                if (f.versioGuitarra > 0) { c["versioGuitarra"] = f.versioGuitarra; c["clauGuitarra"] = f.clauGuitarra; }   // 1.148
+                if (! f.guitarraApresa.empty())
+                {
+                    auto& v = c["guitarraApresa"] = nlohmann::json::object();
+                    for (auto& [part, x] : f.guitarraApresa)
+                        v[part] = nlohmann::json::array ({ guitarra::textPassos (x.patro.passos), x.patro.pasTicks, guitarra::textForma (x.patro.forma), x.arpegi,
+                                                           x.compassos, x.iguals, x.estat });
+                }
                 if (! f.clarsPiano.empty())
                 {
                     auto& v = c["clarsPiano"] = nlohmann::json::object();
@@ -1723,6 +1844,20 @@ namespace mibase::cancons
                                 f.sols[q].acomp[part] = e;
                                 f.sols[q].papers[part] = pp;
                             }
+                    f.versioGuitarra = c.value ("versioGuitarra", 0);   // 1.148
+                    f.clauGuitarra = c.value ("clauGuitarra", std::string());
+                    if (auto ia = c.find ("guitarraApresa"); ia != c.end() && ia->is_object())
+                        for (auto& [part, v] : ia->items())
+                        {
+                            if (! v.is_array() || v.size() < 7 || ! v[0].is_string() || ! v[2].is_string() || ! v[3].is_boolean()) continue;
+                            const auto passos = guitarra::llegeixPassos (v[0].get<std::string>());
+                            if (passos.empty()) continue;
+                            Fitxa::GuitarraApresa x;
+                            x.patro = guitarra::fesPropi ({}, "4/4", std::clamp ((long long) num (v[1], 480), 60LL, 1920LL), passos, guitarra::llegeixForma (v[2].get<std::string>()));
+                            x.arpegi = v[3].get<bool>();
+                            x.compassos = (int) num (v[4]); x.iguals = (int) num (v[5]); x.estat = std::clamp ((int) num (v[6]), 0, 2);
+                            f.guitarraApresa[part] = std::move (x);
+                        }
                     if (auto ia = c.find ("clarsPiano"); ia != c.end() && ia->is_object())
                         for (auto& [part, v] : ia->items())
                         {

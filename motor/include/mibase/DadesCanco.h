@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mibase/EscoltaCops.h"
 #include "mibase/LectorAcomp.h"
 #include "mibase/LectorAltres.h"
 #include "mibase/LectorBaix.h"
@@ -58,6 +59,7 @@ namespace mibase::lector
         // 1.147: la guitarra i el piano, cadascun pel seu compte (buits amb el Demucs)
         uint8_t separador = SepDemucs;
         std::array<PistaSola, numSols> sols;
+        guitarra::EscoltaCops copsGuitarra;   // 1.148: per aprendre'n els ritmes i els arpegis de cada part
         bool teEsdeveniments() const;
     };
 

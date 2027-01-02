@@ -1,4 +1,5 @@
 #pragma once
+#include "mibase/Guitarra.h"
 #include "mibase/LectorAcomp.h"
 #include "mibase/RitmesClars.h"
 
@@ -96,6 +97,18 @@ namespace mibase::cancons
             std::map<std::string, lector::PapersPart> papers;
         };
         std::array<InstrumentSol, lector::numSols> sols;      // lector::SolGuitarra i lector::SolPiano
+        /** 1.148: el rasgueig o l'arpegi que fa la guitarra a cada part, après sol en analitzar la cançó. */
+        struct GuitarraApresa
+        {
+            enum Estat { Sol = 0, AMa, Treta };   // AMa: corregit per en Roger; Treta: no el vol (no torna a sortir)
+            guitarra::Patro patro;                // sense nom (el posa PatronsApresos)
+            bool arpegi = false;
+            int compassos = 0, iguals = 0;        // «en 5 de 8 compassos»
+            int estat = Sol;
+        };
+        std::map<std::string, GuitarraApresa> guitarraApresa;
+        int versioGuitarra = 0;             // 0: encara no se n'han escoltat els cops (cal tornar-la a analitzar)
+        std::string clauGuitarra;           // les parts i els compassos amb què es va aprendre (si canvien, es torna a fer)
         std::map<std::string, lector::RitmeClar> clarsPiano;  // els ritmes clars del piano («clars» té els de la guitarra)
         std::vector<lector::CompasPresencia> presencia;   // 1.97: qui toca a cada compàs (buit: cal tornar a analitzar la cançó)
         // 1.49: on comença cada compàs a l'àudio (segons) i on acaba l'últim (per a «Escolta»); buit a les fitxes d'abans
@@ -163,6 +176,8 @@ namespace mibase::cancons
     void aplicaClars (Fitxa& f, const lector::DadesCanco& d, const lector::Reconstruccio& r);
     /** 1.147: la guitarra i el piano de cada part (o res, si l'anàlisi és de Demucs). */
     void aplicaSols (Fitxa& f, const lector::DadesCanco& d, const lector::Reconstruccio& r);
+    /** 1.148: aprèn el rasgueig o l'arpegi de cada part (4/4). El que s'ha corregit o tret a mà no es toca. */
+    void aplicaGuitarra (Fitxa& f, const lector::DadesCanco& d, const lector::Reconstruccio& r);
     /** Què fa un instrument sol (SolGuitarra, SolPiano) a les parts amb aquest nom: «Arpegi 6/8 · Rasgueig 2/8», «Calla»; buit si no se sap. */
     std::string textSol (const Fitxa& f, int quin, const std::string& nomPart);
     void aplicaPresencia (Fitxa& f, std::vector<lector::CompasPresencia> p);   // 1.97

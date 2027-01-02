@@ -635,6 +635,21 @@ namespace mibase::lector
                 for (auto& na : s.escolta.notes) { w.v ((float) na.ini); w.v ((float) na.fi); w.v ((int8_t) na.midi); w.v (na.forca); }
             }
         }
+        // 1.148: els cops i les notes de la guitarra
+        if (! d.copsGuitarra.buida())
+        {
+            const auto& g = d.copsGuitarra;
+            w.s += "COPG";
+            w.v (g.t0); w.v (g.salt);
+            w.n (g.cops.size());
+            for (auto& c : g.cops)
+            {
+                w.v ((float) c.t); w.v ((float) c.db); w.v ((uint8_t) c.quantes); w.v ((uint8_t) c.notes.size());
+                for (int n : c.notes) w.v ((int8_t) n);
+            }
+            w.n (g.nivell.size());
+            for (double x : g.nivell) w.v ((uint8_t) std::clamp (std::lround ((x + 120.0) * 2.0), 0L, 255L));
+        }
         return w.s;
     }
 
@@ -748,6 +763,23 @@ namespace mibase::lector
                 for (auto& na : s.escolta.notes) { na.ini = (double) l.v<float>(); na.fi = (double) l.v<float>(); na.midi = l.v<int8_t>(); na.forca = l.v<uint8_t>(); if (! l.bo) break; }
                 if (! l.bo) return std::nullopt;
             }
+        }
+        if (l.p + 4 <= bytes.size() && bytes.compare (l.p, 4, "COPG") == 0)   // 1.148
+        {
+            l.p += 4;
+            auto& g = d.copsGuitarra;
+            g.t0 = l.v<double>(); g.salt = l.v<double>();
+            g.cops.resize (l.n());
+            for (auto& c : g.cops)
+            {
+                c.t = (double) l.v<float>(); c.db = (double) l.v<float>(); c.quantes = l.v<uint8_t>();
+                c.notes.resize (l.v<uint8_t>());
+                for (auto& n : c.notes) n = l.v<int8_t>();
+                if (! l.bo) return std::nullopt;
+            }
+            g.nivell.resize (l.n());
+            for (auto& x : g.nivell) x = l.v<uint8_t>() / 2.0 - 120.0;
+            if (! l.bo || ! (g.salt > 0.0)) return std::nullopt;
         }
         return d;
     }

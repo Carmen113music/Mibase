@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Bateria.h"
+#include "EscoltaCops.h"
 #include "Guitarra.h"
 #include "MotorEstudi.h"
 #include "Projecte.h"
@@ -43,6 +44,11 @@ namespace mibase::guitarra
     /** «x»: el so en mono; «t0»: a quin segon comença. */
     RitmeApres aprenRitme (const std::vector<float>& x, double fs, double t0, double de, double fins, const GraellaRitme& g,
                            const std::function<bool (double)>& progres = {});
+    /** 1.148: el mateix en dos passos: escoltar (el que triga) i aprendre'n un tros (ràpid, tantes vegades com calgui). */
+    EscoltaCops escoltaGuitarra (const std::vector<float>& x, double fs, double inici, const std::function<bool (double)>& progres = {});
+    RitmeApres aprenRitme (const EscoltaCops& e, double de, double fins, const GraellaRitme& g);
+    /** Una cançó sencera (comença al segon 0): es mira a trossos, perquè una estrofa fluixa no quedi tapada per una tornada forta. */
+    EscoltaCops escoltaCanco (const float* x, size_t n, double fs, const std::function<bool (double)>& progres = {});
     /** La graella d'una cançó a partir d'on comença cada compàs (segons; com a mínim, dos). */
     GraellaRitme graellaDeCompassos (std::vector<double> inicis, int num, int den);
 

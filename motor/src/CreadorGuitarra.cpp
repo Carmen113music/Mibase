@@ -6,6 +6,7 @@
 // Quin patró: cada grup de patrons té un pes segons l'estil i el que s'ha demanat (taula de sota). Si hi ha prou cançons
 // amb l'acompanyament separat (la pista d'altres instruments), també compta com s'assembla el ritme del patró al de les
 // teves cançons (on cauen els cops dins del compàs) i si és sostingut o tallat.
+#include "mibase/PatronsApresos.h"
 #include "mibase/Creador.h"
 #include "mibase/GeneralMidi.h"
 #include "mibase/Guitarra.h"
@@ -29,6 +30,22 @@ namespace mibase::creador
             return s;
         }
 
+        bool esApres (const std::string& g) { return g.rfind ("apr\xc3\xa8s per mibase", 0) == 0; }
+        /** Un grup de patrons d'arpegis: els de sèrie o (1.148) els apresos. */
+        bool esArpegi (const std::string& g) { return conte (g, "fingerpicking") || (esApres (g) && conte (g, "arpegis")); }
+
+        /** 1.148: el pes d'un patró après d'una cançó d'aquest estil («pes», de la cançó), segons el que es demana. */
+        double pesApres (const guitarra::Patro& p, double pes, const std::string& w)
+        {
+            const bool esArp = esArpegi (minuscules (p.grup)), esPower = p.forma == guitarra::Forma::Power;
+            const bool arpegi = conte (w, "arpeg") || conte (w, "picking") || conte (w, "puntejad");
+            double x = 2.0 + 0.5 * std::min (2.0, pes) + (arpegi && esArp ? 2.0 : 0.0);
+            if (arpegi && ! esArp) x *= 0.25;
+            if (conte (w, "guitarra power") && ! esPower) x *= 0.2;
+            if (conte (w, "r\xc3\xadtmica") && (esArp || esPower)) x *= 0.3;
+            return x;
+        }
+
         /** El pes d'un grup de patrons per a aquestes paraules (0 = no hi encaixa). */
         double pesGrup (const std::string& grup, const std::string& w)
         {
@@ -45,7 +62,7 @@ namespace mibase::creador
             const bool funk = conte (w, "funk") || conte (w, "disco") || conte (w, "soul");
             const bool llati = conte (w, "llati") || conte (w, "rumba") || conte (w, "flamenc") || conte (w, "reggae");
             if (conte (g, "prog") || conte (g, "ternaris")) return 0.0;   // 5/4, 7/8 i ternaris: la cançó és de 4/4
-            if (g.rfind ("apr\xc3\xa8s per mibase", 0) == 0) return 0.0;   // 1.119: els apresos, de moment, només a mà
+            if (esApres (g)) return 0.0;   // 1.119: els apresos, a part (vegeu patronsGuitarra)
             double x = 0.3;
             if (conte (g, "fingerpicking")) x = 0.25 + (balada ? 0.6 : 0.0) + (folk ? 0.5 : 0.0) + (arpegi ? (conte (g, "arpegis") ? 2.5 : 2.0) : 0.0);
             else if (conte (g, "folk modern")) x = 0.35 + (folk ? 0.9 : 0.0) + (indie ? 0.6 : 0.0) + (pop ? 0.3 : 0.0);
@@ -169,7 +186,14 @@ namespace mibase::creador
         auto valora = [&] (const guitarra::Patro& p)
         {
             if (p.piano || p.compas != "4/4" || p.passos.empty() || p.pasTicks <= 0) return 0.0;
-            double x = pesGrup (p.grup, w);
+            double x = 0.0;
+            if (const auto ia = r.guitarresApreses.find (p.id); ia != r.guitarresApreses.end())
+            {
+                // cada proposta en prefereix uns altres, que no surti sempre la mateixa cançó
+                const auto h = std::hash<std::string> {} (p.id + "|" + std::to_string ((int) r.bpm) + "|" + std::to_string (r.to));
+                x = pesApres (p, ia->second, w) * (0.75 + 0.5 * (double) (h % 1000) / 1000.0);
+            }
+            else x = pesGrup (p.grup, w);
             if (x <= 0.0) return 0.0;
             if (p.pasTicks <= ticksPerNegra / 4 && r.bpm > 135.0) x *= 0.25;   // semicorxeres a tempo ràpid: massa
             if (p.pasTicks >= ticksPerNegra / 2 && r.bpm < 70.0) x *= 0.8;
@@ -183,7 +207,7 @@ namespace mibase::creador
             if (guitarraSola && papersGuitarra >= 20.0)   // 1.147: si hi fa arpegis, powerchords o rasgueigs
             {
                 const auto g = minuscules (p.grup);
-                const double quota = (conte (g, "fingerpicking") ? gs.papers.arpegi
+                const double quota = (esArpegi (g) ? gs.papers.arpegi
                                       : conte (g, "powerchords") || p.forma == guitarra::Forma::Power ? gs.papers.power
                                       : gs.papers.rasgueig + gs.papers.sostingut) / papersGuitarra;
                 x *= 0.6 + 0.8 * quota;
@@ -246,9 +270,13 @@ namespace mibase::creador
         r.canconsAcomp = 0;
         r.sols = {};
         r.canconsSols = 0;
+        r.guitarresApreses.clear();
         const auto w = pesos (b, p);
         for (size_t k = 0; k < b.cancons.size() && k < w.size(); ++k)
         {
+            if (w[k] >= 0.3)   // 1.148: només de les cançons de l'estil demanat (les altres pesen deu vegades menys)
+                for (auto& [part, x] : b.cancons[k].guitarraApresa)
+                    if (x.estat != cancons::Fitxa::GuitarraApresa::Treta) { r.guitarresApreses[apres::idGuitarra (b.cancons[k].fitxer)] = w[k]; break; }
             if (w[k] > 0.0 && ! b.cancons[k].separador.empty())   // 1.147: la guitarra i el piano, per separat
             {
                 ++r.canconsSols;
