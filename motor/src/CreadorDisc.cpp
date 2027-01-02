@@ -135,6 +135,7 @@ namespace mibase::creador
         pr["veu"] = { { "major", veuMaj }, { "menor", veuMen }, { "cancons", r.veu.cancons }, { "biblioteca", r.veu.biblioteca } };
         pr["acomp"] = json::object();
         for (auto& [k, x] : r.acomp) pr["acomp"][k] = aJson (x);
+        if (! r.guitarresApreses.empty()) pr["guitarresApreses"] = r.guitarresApreses;   // 1.148
         if (r.canconsSols > 0)   // 1.147
         {
             pr["canconsSols"] = r.canconsSols;
@@ -220,6 +221,7 @@ namespace mibase::creador
             }
             if (p.contains ("acomp") && p["acomp"].is_object())
                 for (auto& [k, x] : p["acomp"].items()) deJson (x, r.acomp[k]);
+            llegeix (p, "guitarresApreses", r.guitarresApreses);   // 1.148
             if (p.contains ("sols") && p["sols"].is_array())   // 1.147
             {
                 llegeix (p, "canconsSols", r.canconsSols);

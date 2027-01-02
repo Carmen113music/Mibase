@@ -13,7 +13,7 @@ namespace mibase::guitarra
 {
     namespace
     {
-        struct CopSentit { double t = 0.0, db = -120.0; };
+        struct CopSentit { double t = 0.0, db = -120.0, forca = 0.0; };
 
         double quantil (std::vector<double> v, double q)
         {
@@ -27,7 +27,7 @@ namespace mibase::guitarra
         std::vector<CopSentit> escoltaCops (const std::vector<float>& x, double fs, std::vector<double>& nivell, double& salt,
                                             const std::function<bool (double)>& progres)
         {
-            const int N = fs > 50000.0 ? 2048 : 1024;
+            const int N = fs > 50000.0 ? 2048 : fs < 30000.0 ? 512 : 1024;
             const int hop = std::max (32, (int) std::lround (fs * 0.005));
             salt = hop / fs;
             const long long n = ((long long) x.size() - N) / hop + 1;
@@ -43,7 +43,9 @@ namespace mibase::guitarra
             for (float v : x) pic = std::max (pic, std::abs (v));
             const float gan = 400.0f / (pic * (float) N);
             std::vector<std::vector<float>> esp (3, std::vector<float> ((size_t) (b1 - b0 + 1), 0.0f));
-            std::vector<double> flux ((size_t) n, 0.0);
+            std::vector<double> flux ((size_t) n, 0.0), puja ((size_t) n, 0.0);   // puja (1.148): l'energia nova per sobre d'1 kHz
+            const int bAgut = (int) (1000.0 * N / fs);
+            std::array<double, 3> aguts {};
             nivell.resize ((size_t) n);
             for (long long k = 0; k < n; ++k)
             {
@@ -55,14 +57,18 @@ namespace mibase::guitarra
                 f.fa (z.data(), false);
                 auto& ara = esp[(size_t) (k % 3)];
                 const auto& abans = esp[(size_t) ((k + 1) % 3)];   // dues trames enrere
-                double fl = 0.0;
+                double fl = 0.0, agut = 0.0;
                 for (int b = b0; b <= b1; ++b)
                 {
-                    const float m = std::log1p (gan * std::hypot (z[(size_t) b].r, z[(size_t) b].i));
+                    const float sense = std::hypot (z[(size_t) b].r, z[(size_t) b].i);
+                    if (b >= bAgut) agut += (double) sense * sense;
+                    const float m = std::log1p (gan * sense);
                     ara[(size_t) (b - b0)] = m;
                     if (k >= 2) fl += std::max (0.0f, m - abans[(size_t) (b - b0)]);
                 }
                 flux[(size_t) k] = fl / (b1 - b0 + 1);
+                if (k >= 2) puja[(size_t) k] = std::max (0.0, agut - aguts[(size_t) ((k + 1) % 3)]);
+                aguts[(size_t) (k % 3)] = agut;
             }
             const double terra = 10.0 * std::log10 ((double) pic * pic + 1.0e-12) - 45.0;
             // pics: el màxim de ±35 ms, per sobre del que hi ha al voltant
@@ -87,7 +93,7 @@ namespace mibase::guitarra
                 double db = -120.0;
                 for (long long j = k; j < std::min (n, k + std::llround (0.07 / salt)); ++j) db = std::max (db, nivell[(size_t) j]);
                 if (db < terra) continue;
-                r.push_back ({ ((double) k * hop + 0.5 * N) / fs, db });
+                r.push_back ({ ((double) k * hop + 0.5 * N) / fs, db, puja[(size_t) k] });
             }
             return r;
         }
@@ -353,19 +359,75 @@ namespace mibase::guitarra
         return aprenRitme (x, a.fs, c.pos + (double) i0 / a.fs, de, fins, g, progres);
     }
 
-    RitmeApres aprenRitme (const std::vector<float>& so, double fs, double inici, double de, double fins, const GraellaRitme& g0, const std::function<bool (double)>& progres)
+    EscoltaCops escoltaGuitarra (const std::vector<float>& so, double fs, double inici, const std::function<bool (double)>& progres)
     {
-        RitmeApres r;
-        auto no = [&] (const char* t) { r.perQue = t; return r; };
-        if (fs <= 0.0 || so.empty() || fins - de < 0.5) return no ("El tros és massa curt.");
+        EscoltaCops e;
+        if (fs <= 0.0 || so.empty()) return e;
         // una mica de silenci davant, perquè un cop just a l'inici també sigui una pujada
         const long long davant = std::llround (0.1 * fs);
         std::vector<float> x ((size_t) davant, 0.0f);
         x.insert (x.end(), so.begin(), so.end());
-        const double t0 = inici - (double) davant / fs;
-        std::vector<double> nivell;
-        double salt = 0.005;
-        const auto cops = escoltaCops (x, fs, nivell, salt, progres);
+        e.t0 = inici - (double) davant / fs;
+        const auto cops = escoltaCops (x, fs, e.nivell, e.salt, progres);
+        for (size_t k = 0; k < cops.size(); ++k)
+        {
+            CopEscoltat c;
+            const double t = cops[k].t;
+            c.t = e.t0 + t;
+            c.db = cops[k].db;
+            c.forca = cops[k].forca;
+            c.notes = notesNoves (x, fs, t, k > 0 ? t - cops[k - 1].t : 1.0, k + 1 < cops.size() ? cops[k + 1].t - t : 1.0, c.quantes);
+            e.cops.push_back (std::move (c));
+        }
+        return e;
+    }
+
+    EscoltaCops escoltaCanco (const float* x, size_t n, double fs, const std::function<bool (double)>& progres)
+    {
+        EscoltaCops e;
+        float pic = 0.0f;
+        for (size_t i = 0; i < n; ++i) pic = std::max (pic, std::abs (x[i]));
+        if (fs <= 0.0 || pic < 1.0e-3f) return e;
+        const double durada = (double) n / fs, tros = 12.0, marge = 0.6;
+        e.nivell.assign ((size_t) (durada / e.salt) + 1, -120.0);
+        for (double a = 0.0; a < durada; a += tros)
+        {
+            if (progres && ! progres (a / durada)) return {};
+            const double ini = std::max (0.0, a - marge), fi = std::min (durada, a + tros + marge);
+            const std::vector<float> v (x + (size_t) (ini * fs), x + std::min (n, (size_t) (fi * fs)));
+            float p = 0.0f;
+            for (float y : v) p = std::max (p, std::abs (y));
+            if (p < 0.02f * pic) continue;   // aquí la guitarra calla (només hi ha restes)
+            const auto q = escoltaGuitarra (v, fs, ini);
+            // un charles o una caixa que ha quedat a la pista de la guitarra es nota molt a l'espectre, però gairebé no hi suma so
+            std::vector<double> forces;
+            for (auto& c : q.cops) forces.push_back (c.forca);
+            const double minima = 0.15 * quantil (forces, 0.6);
+            for (auto& c : q.cops)
+                if (c.forca >= minima && c.t >= a && c.t < a + tros) { e.cops.push_back (c); e.cops.back().t = (double) (float) c.t; e.cops.back().db = (double) (float) c.db; }
+            for (auto i = (size_t) std::ceil (a / e.salt); i < e.nivell.size() && (double) i * e.salt < a + tros; ++i)
+                if (const auto j = std::llround (((double) i * e.salt - q.t0) / q.salt); j >= 0 && j < (long long) q.nivell.size())
+                    e.nivell[i] = std::round (2.0 * std::max (-120.0, q.nivell[(size_t) j])) / 2.0;
+        }
+        return e;
+    }
+
+    RitmeApres aprenRitme (const std::vector<float>& so, double fs, double inici, double de, double fins, const GraellaRitme& g0, const std::function<bool (double)>& progres)
+    {
+        RitmeApres r;
+        if (fs <= 0.0 || so.empty() || fins - de < 0.5) { r.perQue = "El tros és massa curt."; return r; }
+        return aprenRitme (escoltaGuitarra (so, fs, inici, progres), de, fins, g0);
+    }
+
+    RitmeApres aprenRitme (const EscoltaCops& e, double de, double fins, const GraellaRitme& g0)
+    {
+        RitmeApres r;
+        auto no = [&] (const char* t) { r.perQue = t; return r; };
+        if (fins - de < 0.5) return no ("El tros és massa curt.");
+        std::vector<CopEscoltat> cops;
+        for (auto& c : e.cops) if (c.t > de - 0.15 && c.t < fins + 0.15) cops.push_back (c);
+        const auto& nivell = e.nivell;
+        const double salt = e.salt, t0 = e.t0;
         if (cops.size() < 3) return no ("No s'hi senten prou cops.");
 
         // On cau cada cop, en setzenes des del començament del seu compàs
@@ -377,7 +439,7 @@ namespace mibase::guitarra
         for (size_t kc = 0; kc < cops.size(); ++kc)
         {
             const auto& k = cops[kc];
-            const double compas = g0.compasDe (t0 + k.t);
+            const double compas = g0.compasDe (k.t);
             if (! std::isfinite (compas)) continue;
             llocs.push_back ({ compas * passos, k.db, kc });
         }
@@ -405,8 +467,8 @@ namespace mibase::guitarra
             if (! (q.cops >> i & 1u) || l.db > q.db[(size_t) i])
             {
                 q.db[(size_t) i] = l.db;
-                const double t = cops[l.cop].t;
-                q.notes[(size_t) i] = notesNoves (x, fs, t, l.cop > 0 ? t - cops[l.cop - 1].t : 1.0, l.cop + 1 < cops.size() ? cops[l.cop + 1].t - t : 1.0, q.quantes[(size_t) i]);
+                q.notes[(size_t) i] = cops[l.cop].notes;
+                q.quantes[(size_t) i] = cops[l.cop].quantes;
             }
             q.cops |= 1u << i;
         }

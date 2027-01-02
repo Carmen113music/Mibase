@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <set>
 
 namespace mibase::apres
 {
@@ -192,6 +193,8 @@ namespace mibase::apres
         }
     }
 
+    std::string idGuitarra (const std::string& fitxer) { return idDe (fitxer, ""); }
+
     Patrons dela (const cancons::Biblioteca& b)
     {
         struct Variacio { PartCanco part; guitarra::Patro g; std::optional<piano::Patro> pi; };
@@ -202,6 +205,47 @@ namespace mibase::apres
         for (const bool dePiano : { false, true })
         {
             const auto& ritmes = dePiano && ! f.separador.empty() ? f.clarsPiano : f.clars;   // 1.147: amb el BS-RoFormer, el piano a part
+            // 1.148: si s'ha après el rasgueig o l'arpegi de debò (cop a cop), mana; les altres parts, amb el ritme d'abans
+            const bool deDebo = ! dePiano && f.tempsPerCompas == 4 && std::any_of (f.guitarraApresa.begin(), f.guitarraApresa.end(),
+                                                                                   [] (const auto& x) { return x.second.estat != cancons::Fitxa::GuitarraApresa::Treta; });
+            if (f.analitzada && deDebo)
+            {
+                const auto id = idDe (f.fitxer, ""), titol = titolDe (f);
+                auto patroDe = [&] (const std::string& part, const std::string& idp, const std::string& nom) -> std::optional<guitarra::Patro>
+                {
+                    if (auto it = f.guitarraApresa.find (part); it != f.guitarraApresa.end())
+                    {
+                        if (it->second.estat == cancons::Fitxa::GuitarraApresa::Treta) return std::nullopt;
+                        auto p = it->second.patro;
+                        p.id = idp; p.nom = nom; p.grup = grup;
+                        return p;
+                    }
+                    if (auto it = ritmes.find (part); it != ritmes.end()) return rasgueig (it->second.e, idp, nom);
+                    return std::nullopt;
+                };
+                std::string base;   // l'original: l'estrofa, la tornada o la primera apresa
+                for (const char* pref : { "estrofa", "tornada", "" })
+                    for (const auto& [part, x] : f.guitarraApresa)
+                    {
+                        std::string n;
+                        for (unsigned char ch : part) n += (char) std::tolower (ch);
+                        if (base.empty() && n.rfind (pref, 0) == 0 && x.estat != cancons::Fitxa::GuitarraApresa::Treta) base = part;
+                    }
+                const auto& b0 = f.guitarraApresa.at (base);
+                Una u { titol, {}, *patroDe (base, id, titol), std::nullopt, {}, false };
+                u.carpeta = std::string (grup) + ": " + (b0.arpegi ? "arpegis" : u.g.pasTicks == 480 ? "corxeres" : "semicorxeres");
+                std::set<std::string> noms;
+                for (const auto& [part, x] : f.guitarraApresa) noms.insert (part);
+                for (const auto& [part, x] : ritmes) noms.insert (part);
+                for (const auto& part : noms)
+                {
+                    const auto pc = partDe (part);
+                    if (! pc || std::any_of (u.vars.begin(), u.vars.end(), [&] (const Variacio& v) { return v.part == *pc; })) continue;
+                    if (auto gv = patroDe (part, id + "~" + sufixPart (*pc), titol + " · " + nomPart (*pc))) u.vars.push_back ({ *pc, *gv, std::nullopt });
+                }
+                totes.push_back (std::move (u));
+                continue;
+            }
             if (! f.analitzada || ritmes.empty() || f.tempsPerCompas != 4) continue;
             // amb el separador de 4 no se sap quin instrument és: ho diuen les etiquetes de la cançó; si no diuen res, guitarra
             bool diuPiano = false, diuGuitarra = false;

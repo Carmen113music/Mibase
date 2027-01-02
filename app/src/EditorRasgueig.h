@@ -90,6 +90,7 @@ public:
     /** 1.127: «Desa i canvia-ho a la pista»: el patró desat va a tots els blocs de la pista que feien servir «arrel». */
     std::function<void (const mibase::guitarra::Patro&, const std::string& arrel)> onAplica;
     std::function<void (const std::string& id)> onEsborra;
+    std::function<void (const mibase::guitarra::Patro&)> onDesaDirecte;   // 1.148: desa sense preguntar on (el patró d'una cançó del Lector)
     std::function<void()> onAtura;      // 0.49.1: talla l'escolta
     double msPerTick = 0.52;            // 0.49.1: per saber quant dura una volta del bucle (el posa qui obre l'editor)
     ~EditorRasgueig() override { stopTimer(); if (onAtura) onAtura(); }
@@ -162,7 +163,12 @@ public:
         btBucle.onClick = [this] { posaBucle (! bucle); if (! bucle && onAtura) onAtura(); };
         btAtura.onClick = [this] { posaBucle (false); if (onAtura) onAtura(); };
         btDesa.setTooltip (juce::String::fromUTF8 ("Desa'l com a patró nou o com a variació d'un patró (surt a la columna de variacions)"));
-        btDesa.onClick = [this] { menuDesa(); };   // 0.53
+        btDesa.onClick = [this]
+        {
+            if (! onDesaDirecte) { menuDesa(); return; }   // 0.53
+            onDesaDirecte (patro());
+            posaAvis (juce::String::fromUTF8 ("Desat a la cançó. No canviarà encara que la tornis a analitzar."));
+        };
         btEsborra.setVisible (propi);
         btEsborra.onClick = [this]
         {

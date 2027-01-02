@@ -6,6 +6,9 @@
 #include "DialegText.h"
 #include "Dibuix.h"
 #include "EditorEstructura.h"
+#include "PianoRoll.h"
+#include "EditorRasgueig.h"   // 1.148
+#include "mibase/AprenRitme.h"
 #include "EscGlobal.h"
 #include "Tema.h"
 
@@ -731,6 +734,7 @@ namespace
             // 1.147: i la guitarra i el piano, cadascun pel seu compte (amb el Demucs no surten prou nets)
             dd.separador = res.roformer ? mibase::lector::SepRoformer : mibase::lector::SepDemucs;
             dd.sols = {};
+            dd.copsGuitarra = {};
             if (res.roformer)
                 for (auto [nom, q] : { std::pair { "guitar.f32", mibase::lector::SolGuitarra }, std::pair { "piano.f32", mibase::lector::SolPiano } })
                 {
@@ -738,6 +742,8 @@ namespace
                     auto& sol = dd.sols[(size_t) q];
                     mibase::lector::acompPerSetzenes (x.data(), x.size(), fsS, a.temps, sol.atac, sol.nivell);
                     sol.escolta = mibase::lector::escoltaAltres (x.data(), x.size(), fsS, a.afinacio);
+                    if (q == mibase::lector::SolGuitarra)   // 1.148: els cops i les notes, per aprendre'n els patrons
+                        dd.copsGuitarra = mibase::guitarra::escoltaCanco (x.data(), x.size(), fsS, [this] (double) { return ! threadShouldExit(); });
                 }
             res.separada = true;
             prog = 1.0f;
@@ -1399,6 +1405,7 @@ public:
     std::function<void (const juce::String&)> onCanvi;   // s'ha canviat alguna cosa (es desa)
     std::function<void()> onReanalitza;
     std::function<void()> onEditaEstructura;   // 1.87
+    std::function<void (std::shared_ptr<const mibase::bateria::Mostra>)> onEscoltaPatro;   // 1.148
     std::function<void (int)> onGuitarraSola;   // 1.144 (-1: tota la cançó)
     std::function<void (int)> onDesplaca;
     std::function<void (const std::string&)> onCompas;   // 1.99: «» = el que trobi el Lector
@@ -1727,6 +1734,73 @@ public:
         contRitmes.repaint();
     }
 
+    /** 1.148: el patró de guitarra que s'ha après d'una part: escoltar-lo, corregir-lo o treure'l. */
+    void menuPatroGuitarra (const std::string& part, juce::Rectangle<int> onEs)
+    {
+        using GA = Fitxa::GuitarraApresa;
+        auto* f = fitxa ? fitxa() : nullptr;
+        if (f == nullptr || f->guitarraApresa.count (part) == 0) return;
+        const auto x = f->guitarraApresa.at (part);
+        const std::string fitxer = f->fitxer;
+        const double tempo = juce::jmax (20.0, f->bpm);
+        juce::Component::SafePointer<PanellFitxa> jo (this);
+        auto busca = [jo, fitxer, part]() -> GA*
+        {
+            auto* g = jo != nullptr && jo->fitxa ? jo->fitxa() : nullptr;
+            return g != nullptr && g->fitxer == fitxer && g->guitarraApresa.count (part) > 0 ? &g->guitarraApresa.at (part) : nullptr;
+        };
+        auto sona = [jo, tempo] (const mibase::guitarra::Patro& p)
+        {
+            namespace gt = mibase::guitarra;
+            if (jo == nullptr || ! jo->onEscoltaPatro) return;
+            gt::Opcions op;
+            op.tempo = tempo;
+            jo->onEscoltaPatro (gt::sonaCordes (gt::rasgueja (gt::notes (mibase::harmonia::llegeixAcord ("Am"), p.forma), p, 2 * (long long) p.passos.size() * p.pasTicks, op), tempo, 44100.0));
+        };
+        auto corregeix = [jo, busca, sona, part, tempo, onEs]
+        {
+            auto* g = busca();
+            if (g == nullptr) return;
+            auto inicial = g->patro;
+            inicial.id.clear();   // no és dels meus: sense «Esborra»
+            inicial.nom = part;
+            auto ed = std::make_unique<EditorRasgueig> (&inicial);
+            ed->posaAvis (g->arpegi ? "Arpegi: canvia els dits que calgui a «Dit»."_ca : "El sentit de les fletxes no se sent: gira les que calgui."_ca);
+            ed->msPerTick = 60000.0 / (tempo * (double) mibase::ticksPerNegra);
+            ed->onEscolta = sona;
+            ed->onAtura = [jo] { if (jo != nullptr && jo->onEscoltaPatro) jo->onEscoltaPatro (nullptr); };
+            ed->onDesaDirecte = [jo, busca, part] (const mibase::guitarra::Patro& p)
+            {
+                auto* d = busca();
+                if (d == nullptr) return;
+                d->patro = mibase::guitarra::fesPropi ({}, "4/4", p.pasTicks, p.passos, p.forma);
+                d->estat = GA::AMa;
+                if (jo->onCanvi) jo->onCanvi ("Patró de guitarra de «"_ca + S (part) + "» corregit"_ca);
+                jo->contRitmes.repaint();
+            };
+            juce::CallOutBox::launchAsynchronously (std::move (ed), onEs, nullptr);
+        };
+        juce::PopupMenu m;
+        if (x.estat != GA::Treta)
+        {
+            m.addItem (1, "Escolta'l (en La menor)"_ca);
+            m.addItem (2, "Corregeix-lo..."_ca);
+            m.addItem (3, "Treu-lo: no el vull als patrons"_ca);
+        }
+        if (x.estat != GA::Sol) m.addItem (4, "Torna a posar el que va aprendre Mibase"_ca);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (onEs), [jo, busca, sona, corregeix, part] (int r)
+        {
+            auto* g = busca();
+            if (g == nullptr || r <= 0) return;
+            if (r == 1) { sona (g->patro); return; }
+            if (r == 2) { corregeix(); return; }
+            if (r == 3) g->estat = GA::Treta;
+            if (r == 4) { auto* fx = jo->fitxa(); fx->guitarraApresa.erase (part); fx->clauGuitarra.clear(); }   // onCanvi el torna a aprendre
+            if (jo->onCanvi) jo->onCanvi ("Patró de guitarra de «"_ca + S (part) + (r == 3 ? "»: tret"_ca : "»: torna el de Mibase"_ca));
+            jo->contRitmes.repaint();
+        });
+    }
+
     /** 1.122: corregir a mà la bateria d'una part (els dibuixets de la fitxa). */
     void obreEditorBateria (int idx, juce::Rectangle<int> onEs)
     {
@@ -1790,6 +1864,8 @@ public:
         std::vector<std::pair<juce::Rectangle<int>, int>> zones;   // play de cada fila (índex de la part)
         std::vector<std::pair<juce::Rectangle<int>, int>> zonesBateria;   // 1.122: els dibuixets de la bateria (es cliquen per corregir-los)
 
+        std::vector<std::pair<juce::Rectangle<int>, std::string>> zonesGuitarra;   // 1.148: els patrons de guitarra apresos (pel nom de la part)
+
         std::vector<const mibase::lector::Seccio*> parts() const
         {
             std::vector<const mibase::lector::Seccio*> r;
@@ -1803,7 +1879,7 @@ public:
         {
             const int n = (int) parts().size();
             const auto* f = o.fitxa ? o.fitxa() : nullptr;
-            const int blocs = f != nullptr && ! f->separador.empty() ? 3 : 2;   // 1.147: i la guitarra i el piano
+            const int blocs = f != nullptr && ! f->separador.empty() ? 4 : 2;   // 1.147: la guitarra i el piano · 1.148: els patrons de guitarra
             return n == 0 ? 10 : blocs * (22 + n * 24) + (blocs - 1) * 12;
         }
 
@@ -1811,6 +1887,7 @@ public:
         {
             zones.clear();
             zonesBateria.clear();
+            zonesGuitarra.clear();
             auto* f = o.fitxa ? o.fitxa() : nullptr;
             if (f == nullptr) return;
             const auto ps = parts();
@@ -1925,6 +2002,34 @@ public:
                         g.drawText (juce::String (nom) + (t.empty() ? juce::String ("-") : S (t)), fila.removeFromLeft (ample).withTrimmedRight (8), juce::Justification::centredLeft, true);
                     }
                 }
+                // ---- 1.148: el rasgueig o l'arpegi que n'ha après sol ----
+                zl.removeFromTop (12);
+                capcalera ("PATRONS DE GUITARRA APRESOS (CLICA'LS PER ESCOLTAR O CORREGIR)"_ca);
+                for (auto* sc : ps)
+                {
+                    using GA = mibase::cancons::Fitxa::GuitarraApresa;
+                    auto fila = filaPart (*sc);
+                    const auto it = f->guitarraApresa.find (sc->nom);
+                    g.setFont (dibuix::lletra (11.5f));
+                    if (it == f->guitarraApresa.end() || it->second.estat == GA::Treta)
+                    {
+                        g.setColour (tema::suau);
+                        g.drawText (it != f->guitarraApresa.end() ? "(tret a mà)"_ca : f->versioGuitarra == 0 ? "(cal tornar a analitzar la cançó)"_ca : "(cap ritme prou clar)"_ca,
+                                    fila, juce::Justification::centredLeft, true);
+                        if (it != f->guitarraApresa.end()) zonesGuitarra.push_back ({ fila, sc->nom });
+                        continue;
+                    }
+                    zonesGuitarra.push_back ({ fila, sc->nom });
+                    const auto& x = it->second;
+                    if (x.estat == GA::AMa) dibuix::pintaIcona (g, dibuix::Icona::Llapis, fila.removeFromLeft (20).withSizeKeepingCentre (14, 14).toFloat(), tema::accent);
+                    g.setColour (juce::Colour (0xffff8a1f));
+                    g.drawText (x.arpegi ? "Arpegi"_ca : "Rasgueig"_ca, fila.removeFromLeft (62), juce::Justification::centredLeft, true);
+                    g.setColour (tema::suau);
+                    g.drawText (juce::String (x.iguals) + " de "_ca + juce::String (x.compassos) + " compassos", fila.removeFromRight (110), juce::Justification::centredRight, true);
+                    g.setColour (tema::text);
+                    g.setFont (dibuix::lletra (13.0f));
+                    g.drawText (S (mibase::guitarra::dibuixPassos (x.patro.passos)), fila, juce::Justification::centredLeft, true);
+                }
             }
         }
 
@@ -1933,6 +2038,7 @@ public:
             bool sobre = false;
             for (auto& [z, i] : zones) sobre = sobre || z.contains (e.getPosition());
             for (auto& [z, i] : zonesBateria) sobre = sobre || z.contains (e.getPosition());   // 1.122
+            for (auto& [z, n] : zonesGuitarra) sobre = sobre || z.contains (e.getPosition());   // 1.148
             setMouseCursor (sobre ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
         }
         void mouseDown (const juce::MouseEvent& e) override
@@ -1941,6 +2047,8 @@ public:
                 if (z.contains (e.getPosition())) { if (o.onEscolta) o.onEscolta (i); return; }
             for (auto& [z, i] : zonesBateria)   // 1.122: el mini editor de la bateria
                 if (z.contains (e.getPosition())) { o.obreEditorBateria (i, localAreaToGlobal (z)); return; }
+            for (auto& [z, n] : zonesGuitarra)   // 1.148
+                if (z.contains (e.getPosition())) { o.menuPatroGuitarra (n, localAreaToGlobal (z)); return; }
         }
     private:
         PanellFitxa& o;
@@ -2794,6 +2902,7 @@ public:
             repaint();
         };
         fitxa.onEscolta = [this] (int i) { escoltaPart (i); };
+        fitxa.onEscoltaPatro = [this] (std::shared_ptr<const mibase::bateria::Mostra> m) { if (escolta) escolta (std::move (m)); };   // 1.148
         fitxa.onEscoltaDes = [this] (int i) { escoltaPart (i, true); };
         fitxa.onAtura = [this] { aturaEscolta(); missatge = {}; repaint(); };
         fitxa.seccioSonant = [this] { return sonantSeccio; };
@@ -4275,6 +4384,7 @@ private:
         mibase::cancons::aplicaAcomp (f, rc.acomp);
         mibase::cancons::aplicaClars (f, *dades, rc);   // 1.135
         mibase::cancons::aplicaSols (f, *dades, rc);    // 1.147
+        mibase::cancons::aplicaGuitarra (f, *dades, rc);   // 1.148
     }
 
     /** 1.135: els ritmes de les cançons que ja hi eren es tornen a mirar un sol cop, amb les dades desades (sense separar
@@ -4768,10 +4878,12 @@ private:
     }
 
     // ---- 1.147: BS-RoFormer o Demucs -----------------------------------------------------------------------------------
+    /** Analitzada amb el Demucs o (1.148) amb la 1.147, que encara no escoltava els cops de la guitarra. */
+    static bool faltaRoformer (const mibase::cancons::Fitxa& f) { return f.separador.empty() || f.versioGuitarra == 0; }
     int faltenRoformer() const
     {
         int n = 0;
-        for (auto& f : bib.cancons) n += f.origen.empty() && f.analitzada && f.separador.empty();
+        for (auto& f : bib.cancons) n += f.origen.empty() && f.analitzada && faltaRoformer (f);
         return n;
     }
     /** De quantes cançons hi ha guardades les dades fetes amb aquest separador (i ara en tenen unes de l'altre). */
@@ -4801,7 +4913,7 @@ private:
         // una còpia de la biblioteca d'abans, un sol cop
         if (const auto c = fitxerBiblioteca().getSiblingFile ("biblioteca (abans del BS-RoFormer).json"); ! c.existsAsFile()) fitxerBiblioteca().copyFileTo (c);
         juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "BS-RoFormer"_ca,
-            "Cançons analitzades amb el Demucs: "_ca + juce::String (faltenRoformer()) + ". Perquè n'aprengui la guitarra i el piano s'han de tornar a analitzar.\n\n"
+            "Cançons per tornar a analitzar: "_ca + juce::String (faltenRoformer()) + ". Cal fer-ho perquè n'aprengui la guitarra (també els rasgueigs i els arpegis) i el piano.\n\n"
             "Et recomano començar per un disc que coneguis bé («Torna a analitzar el disc») i, si t'agrada, fer la resta des del menú del separador.\n\n"
             "El que has corregit a mà es manté, i les anàlisis del Demucs es guarden: hi pots tornar des del mateix menú."_ca,
             "Analitza-les totes ara"_ca, "Començo per un disc"_ca, this,
@@ -4811,7 +4923,7 @@ private:
     void analitzaFalten()
     {
         int n = 0;
-        for (auto& f : bib.cancons) if (f.origen.empty() && f.analitzada && f.separador.empty()) { cuaAnalisi (f.fitxer); ++n; }
+        for (auto& f : bib.cancons) if (f.origen.empty() && f.analitzada && faltaRoformer (f)) { cuaAnalisi (f.fitxer); ++n; }
         missatge = "Cançons que es tornen a analitzar amb el BS-RoFormer: "_ca + juce::String (n) + ". Pots aturar-ho i continuar un altre dia"_ca;
         repaint();
     }

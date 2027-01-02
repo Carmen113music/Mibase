@@ -39,6 +39,8 @@ namespace mibase::apres
         («Après per Mibase: corxeres, obert»...) i, si en una n'hi ha més de 40, per lletres. */
     /** 1.135: només dels ritmes que fa clarament un sol instrument (Fitxa::clars). */
     Patrons dela (const cancons::Biblioteca& b);
+    /** 1.148: l'id del patró de guitarra d'una cançó. */
+    std::string idGuitarra (const std::string& fitxer);
     /** Els posa als menús (guitarra::posaApresos i piano::posaApresos). */
     void posa (const Patrons& p);
 }
