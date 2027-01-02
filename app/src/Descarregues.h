@@ -30,6 +30,30 @@ namespace descarregues
         return exe.getSiblingFile (gpu ? "MibaseSeparadorGPU" : "MibaseSeparador").existsAsFile();
        #endif
     }
+    // ---- 1.147: el separador de 6 instruments amb la targeta gràfica (BS-RoFormer SW) ----
+    inline const char* urlRoformer = "https://huggingface.co/studio409/BSRoformer-SW-6Stem-GGUF/resolve/main/bs_roformer_sw_6stem-F16.gguf";
+    constexpr juce::int64 midaMinimaRoformer = 300000000;
+    inline juce::File modelRoformer() { return carpetaSongCreator().getChildFile ("Models").getChildFile ("bs_roformer_sw_6stem-F16.gguf"); }
+    inline juce::File programaRoformer()
+    {
+        const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+       #if JUCE_WINDOWS
+        return exe.getSiblingFile ("MibaseSeparadorRoformer.exe");
+       #else
+        return exe.getSiblingFile ("MibaseSeparadorRoformer");
+       #endif
+    }
+    inline bool roformerInstallat() { return modelRoformer().getSize() > midaMinimaRoformer && programaRoformer().existsAsFile(); }
+    /** El separador triat (separador.txt): si hi és i no s'ha triat el Demucs, el BS-RoFormer. */
+    inline juce::File fitxerSeparadorTriat() { return carpetaSongCreator().getChildFile ("separador.txt"); }
+    inline bool triatDemucs() { return fitxerSeparadorTriat().loadFileAsString().trim() == "demucs"; }
+    inline bool usaRoformer() { return roformerInstallat() && ! triatDemucs(); }
+    inline void triaSeparador (bool roformer)
+    {
+        carpetaSongCreator().createDirectory();
+        fitxerSeparadorTriat().replaceWithText (roformer ? "bsroformer" : "demucs");
+    }
+
     inline juce::File marcaKitsRiffs() { return kits::carpeta().getChildFile ("kits-de-riffs.txt"); }
 
     /** Una baixada: a un fitxer «.part» i, si arriba sencera (mida mínima), es posa al seu lloc. */
@@ -87,7 +111,7 @@ public:
         setUsingNativeTitleBar (true);
         setContentOwned (new Contingut(), true);
         setResizable (true, false);
-        centreWithSize (760, 470);
+        centreWithSize (760, 540);
         setVisible (true);
     }
     void closeButtonPressed() override { juce::MessageManager::callAsync ([t = tancar] { t(); }); }
@@ -107,6 +131,8 @@ private:
             elements.push_back ({ "Separació d'instruments (processador)"_ca, "Model Demucs v4 de 6 instruments (55 MB, ús personal). Més lent; només si no va la targeta gràfica."_ca });
             elements.push_back ({ "Transcripció de bateria"_ca, "Xarxa ADTOF (bombo, caixa, charles, plats i toms). Ja ve dins de Mibase: no cal baixar res."_ca });
             elements.push_back ({ "Ambient de les cançons"_ca, "MusiCNN i classificadors d'Essentia (UPF): agressiva, trista, ballable... Ja ve dins de Mibase."_ca });   // 1.63
+            elements.push_back ({ "Separació en 6 instruments (BS-RoFormer, targeta gràfica)"_ca,
+                                  "Model BS-RoFormer SW (350 MB, ús personal). Més net que el Demucs i amb la guitarra i el piano a part. Cal una targeta gràfica."_ca });   // 1.147
             for (size_t i = 0; i < elements.size(); ++i)
             {
                 auto& e = elements[i];
@@ -237,6 +263,10 @@ private:
             // 5 xarxa de bateria
             posa (4, true, "Inclosa"_ca, {}, false);
             posa (5, true, "Inclosa"_ca, {}, false);
+            if (baixant == 6) posa (6, false, "Baixant "_ca + juce::String (baixada.percentatge()) + " %", "Baixant..."_ca, false);   // 1.147
+            else if (! dc::programaRoformer().existsAsFile()) posa (6, false, "No disponible en aquest ordinador"_ca, {}, false);
+            else if (dc::roformerInstallat()) posa (6, true, dc::triatDemucs() ? "Instal·lat (ara es fa servir el Demucs)"_ca : "Instal·lat"_ca, "Obre la carpeta"_ca, true);
+            else posa (6, false, "No instal·lat"_ca, "Baixa (350 MB)"_ca, baixant < 0);
             for (auto& e : elements) if (e.boto->getButtonText().startsWith ("Obre")) e.boto->setButtonText ("Obre la carpeta"_ca);
             repaint();
         }
@@ -261,6 +291,7 @@ private:
             }
             else if (i == 2 && baixada.comenca ("https://huggingface.co/Ghilda/htdemucs-onnx/resolve/main/htdemucs.onnx", dc::modelGpu(), 150000000)) baixant = 2;
             else if (i == 3 && baixada.comenca ("https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-6s-f16.bin", dc::modelCpu(), 50000000)) baixant = 3;
+            else if (i == 6 && baixada.comenca (dc::urlRoformer, dc::modelRoformer(), dc::midaMinimaRoformer)) baixant = 6;   // 1.147
             if (i > 0 && baixant < 0) missatge = "No s'ha pogut començar a baixar (hi ha connexió?)"_ca;
             actualitza();
         }
@@ -286,6 +317,7 @@ private:
             {
                 // la separació queda encesa (el Song Creator la llegeix en obrir-se)
                 descarregues::carpetaSongCreator().getChildFile ("separa.txt").replaceWithText ("1");
+                if (quin == 6) descarregues::triaSeparador (true);   // 1.147
                 missatge = "Separació d'instruments instal·lada. Si tens el Song Creator obert, tanca'l i torna'l a obrir."_ca;
             }
             actualitza();

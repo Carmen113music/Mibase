@@ -36,7 +36,8 @@ namespace
     juce::File carpetaGuitarres() { return descarregues::carpetaSongCreator().getChildFile ("Guitarres"); }
     juce::File fitxerGuitarra (const mibase::cancons::Fitxa& f, double de, double fins)
     {
-        const auto clau = S (f.fitxer) + "|" + juce::String (f.mida);
+        const auto clau = S (f.fitxer) + "|" + juce::String (f.mida)
+                        + (descarregues::usaRoformer() ? "|bsroformer" : "");   // 1.147: la de cada separador, a part
         return carpetaGuitarres().getChildFile (juce::String::toHexString (clau.hashCode64()) + "_" + juce::String (juce::roundToInt (de * 1000.0))
                                                 + "_" + juce::String (juce::roundToInt (fins * 1000.0)) + ".wav");
     }
@@ -296,8 +297,9 @@ private:
             actualitza();
             return;
         }
-        if (! descarregues::separadorAlCostat (false)) { avis = "Falta el programa separador al costat de Mibase"_ca; actualitza(); return; }
-        if (descarregues::modelCpu().getSize() <= 50000000)
+        const bool rof = descarregues::usaRoformer();   // 1.147: si hi és, el BS-RoFormer (targeta gràfica)
+        if (! rof && ! descarregues::separadorAlCostat (false)) { avis = "Falta el programa separador al costat de Mibase"_ca; actualitza(); return; }
+        if (! rof && descarregues::modelCpu().getSize() <= 50000000)
         {
             juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Falta el model de 6 instruments"_ca,
                 "Per separar la guitarra cal un model que encara no tens (uns 53 MB). Es baixa un sol cop."_ca, "Baixa'l"_ca, "Ara no"_ca, this,
@@ -355,15 +357,15 @@ private:
         }
         const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
        #if JUCE_WINDOWS
-        const auto sep = exe.getSiblingFile ("MibaseSeparador.exe");
+        const auto sep = descarregues::usaRoformer() ? descarregues::programaRoformer() : exe.getSiblingFile ("MibaseSeparador.exe");
        #else
-        const auto sep = exe.getSiblingFile ("MibaseSeparador");
+        const auto sep = descarregues::usaRoformer() ? descarregues::programaRoformer() : exe.getSiblingFile ("MibaseSeparador");
        #endif
         juce::ChildProcess p;
         {
             const std::lock_guard<std::mutex> l (mProces);
             if (aturat) return nullptr;
-            if (! p.start (juce::StringArray { sep.getFullPathName(), descarregues::modelCpu().getFullPathName(), entrada.getFullPathName(), dir.getFullPathName(),
+            if (! p.start (juce::StringArray { sep.getFullPathName(), (descarregues::usaRoformer() ? descarregues::modelRoformer() : descarregues::modelCpu()).getFullPathName(), entrada.getFullPathName(), dir.getFullPathName(),
                                                juce::String (juce::jlimit (1, 4, juce::SystemStats::getNumCpus() - 2)), "estereo" }, juce::ChildProcess::wantStdOut))
             {
                 error = "No s'ha pogut engegar el separador"_ca;
@@ -390,7 +392,8 @@ private:
         juce::MemoryBlock mb;
         if (p.getExitCode() != 0 || ! dir.getChildFile ("guitar.f32").loadFileAsData (mb))
         {
-            error = "El separador ha fallat (codi "_ca + juce::String ((int) p.getExitCode()) + ")";
+            error = "El separador ha fallat (codi "_ca + juce::String ((int) p.getExitCode()) + ")"
+                  + (descarregues::usaRoformer() ? ". Al menú del separador (Lector) pots tornar a triar el Demucs."_ca : juce::String());
             return nullptr;
         }
         const auto* x = (const float*) mb.getData();

@@ -60,6 +60,7 @@ namespace mibase::lector
         for (auto& nb : d.baixNotes) { nb.ini = (double) (float) nb.ini; nb.fi = (double) (float) nb.fi; }   // 1.100
         for (auto& c : d.copsFont) for (auto& p : c) { p.first = (double) (float) p.first; p.second = arrodoneix16 (p.second); }
         for (auto& na : d.altres.notes) { na.ini = (double) (float) na.ini; na.fi = (double) (float) na.fi; }   // 1.104
+        for (auto& s : d.sols) for (auto& na : s.escolta.notes) { na.ini = (double) (float) na.ini; na.fi = (double) (float) na.fi; }   // 1.147
     }
 
     void compassosASetzenes (const std::vector<CompasBaix>& c, int t0, size_t numTemps, std::vector<int8_t>& nota, std::vector<uint8_t>& atac,
@@ -161,6 +162,19 @@ namespace mibase::lector
                 const size_t v = setzenaVella (s2);
                 if (v < d.acompAtac.size()) r.acompAtac[s2] = d.acompAtac[v];
                 if (v < d.acompNivell.size()) r.acompNivell[s2] = d.acompNivell[v];
+            }
+        }
+        for (size_t q = 0; q < numSols; ++q)   // 1.147
+        {
+            const auto& o = d.sols[q];
+            if (o.buida()) continue;
+            auto& n = r.sols[q];
+            n.atac.assign (nN * 4, 0); n.nivell.assign (nN * 4, 0);
+            for (size_t s2 = 0; s2 < nN * 4; ++s2)
+            {
+                const size_t v = setzenaVella (s2);
+                if (v < o.atac.size()) n.atac[s2] = o.atac[v];
+                if (v < o.nivell.size()) n.nivell[s2] = o.nivell[v];
             }
         }
         if (! d.bateria16.empty())
@@ -485,6 +499,41 @@ namespace mibase::lector
                         r.dbAltres[k][f] = (float) (10.0 * std::log10 (s / (double) S + 1.0e-12));
                     }
         }
+        // 1.147: la guitarra i el piano, cadascun pel seu compte
+        for (size_t q = 0; q < numSols; ++q)
+        {
+            const auto& o = d.sols[q];
+            if (o.buida()) continue;
+            const int font = q == SolGuitarra ? PGuitarra : PPiano;
+            auto db = [&] (int f, size_t k)   // el nivell d'un instrument en un compàs
+            {
+                const auto& nv = d.font16[(size_t) f];
+                double s = 0.0;
+                for (size_t j = 0; j < S; ++j)
+                    if (const size_t i = t0 * 4 + k * S + j; i < nv.size()) s += std::pow (10.0, ((double) nv[i] / 3.0 - 80.0) / 10.0);
+                return 10.0 * std::log10 (s / (double) S + 1.0e-12);
+            };
+            auto& v = r.sols[q];
+            v.compassos.assign (nComp, CompasAcomp {});
+            v.papers.assign (nComp, (char) 0);
+            for (size_t k = 0; k < nComp; ++k)
+            {
+                auto& c = v.compassos[k];
+                c.valid = k < r.presencia.size() && r.presencia[k].valid;
+                if (! c.valid) continue;
+                // no toca, o només hi ha quedat una resta dels altres instruments (30 dB per sota del més fort)
+                double mx = -200.0;
+                for (int f = 0; f < numFontsPresencia; ++f) mx = std::max (mx, db (f, k));
+                if (r.presencia[k].nivell[(size_t) font] == 0 || db (font, k) < mx - 30.0) { v.papers[k] = paperCalla; continue; }
+                for (size_t j = 0; j < S && j < 16; ++j)
+                    if (const size_t i = t0 * 4 + k * S + j; i < o.atac.size())
+                    {
+                        c.atac[j] = o.atac[i];
+                        c.nivell[j] = i < o.nivell.size() ? o.nivell[i] : (uint8_t) 0;
+                    }
+                v.papers[k] = paperAltres (o.escolta, d.baixNotes, iniciDeCompas (a, (int) k), iniciDeCompas (a, (int) k + 1), a.tempsPerCompas);
+            }
+        }
         // 1.108: les cançons ternàries (12/8, 6/8, shuffle): la bateria i el baix en tresets (la de la xarxa ja hi és)
         if (a.ternari)
         {
@@ -570,6 +619,21 @@ namespace mibase::lector
             }
             w.n (d.altres.notes.size());
             for (auto& na : d.altres.notes) { w.v ((float) na.ini); w.v ((float) na.fi); w.v ((int8_t) na.midi); w.v (na.forca); }
+        }
+        // 1.147: el separador, i la guitarra i el piano sols (al final: els fitxers d'abans no ho tenen)
+        if (d.separador != SepDemucs)
+        {
+            w.s += "SOLS";
+            w.v (d.separador);
+            for (auto& s : d.sols)
+            {
+                w.n (s.atac.size());
+                for (size_t i = 0; i < s.atac.size(); ++i) { w.v (s.atac[i]); w.v (i < s.nivell.size() ? s.nivell[i] : (uint8_t) 0); }
+                w.n (s.escolta.trames.size());
+                for (auto& t : s.escolta.trames) { w.v ((uint8_t) ((t.notes & 7) | (t.quinta ? 8 : 0))); w.v (t.midi); w.v (t.nivell); }
+                w.n (s.escolta.notes.size());
+                for (auto& na : s.escolta.notes) { w.v ((float) na.ini); w.v ((float) na.fi); w.v ((int8_t) na.midi); w.v (na.forca); }
+            }
         }
         return w.s;
     }
@@ -662,6 +726,28 @@ namespace mibase::lector
             }
             if (! l.bo) return std::nullopt;
             d.altres = std::move (ea);
+        }
+        if (l.p + 4 <= bytes.size() && bytes.compare (l.p, 4, "SOLS") == 0)   // 1.147
+        {
+            l.p += 4;
+            d.separador = l.v<uint8_t>();
+            for (auto& s : d.sols)
+            {
+                const size_t n = l.n();
+                s.atac.resize (n); s.nivell.resize (n);
+                for (size_t i = 0; i < n && l.bo; ++i) { s.atac[i] = l.v<uint8_t>(); s.nivell[i] = l.v<uint8_t>(); }
+                s.escolta.trames.resize (l.n());
+                for (auto& t : s.escolta.trames)
+                {
+                    const auto b = l.v<uint8_t>();
+                    t.notes = (uint8_t) (b & 7); t.quinta = (b & 8) != 0;
+                    t.midi = l.v<int8_t>(); t.nivell = l.v<uint8_t>();
+                    if (! l.bo) break;
+                }
+                s.escolta.notes.resize (l.n());
+                for (auto& na : s.escolta.notes) { na.ini = (double) l.v<float>(); na.fi = (double) l.v<float>(); na.midi = l.v<int8_t>(); na.forca = l.v<uint8_t>(); if (! l.bo) break; }
+                if (! l.bo) return std::nullopt;
+            }
         }
         return d;
     }

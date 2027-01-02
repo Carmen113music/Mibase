@@ -71,3 +71,38 @@ if(WIN32 AND MIBASE_ORT_DIR)
     target_compile_options(MibaseSeparadorGPU PRIVATE /O2 /bigobj /arch:AVX2 /fp:fast /utf-8 /W0)
     message(STATUS "MibaseSeparadorGPU amb ONNX Runtime + DirectML: ${MIBASE_ORT_DIR}")
 endif()
+
+# 1.147: MibaseSeparadorRoformer — BS-RoFormer SW (6 instruments) amb la targeta gràfica (Vulkan). El motor és a extern/bsroformer
+# (MIT) i ggml (MIT) es baixa amb una versió fixa. Cal el Vulkan SDK per compilar-lo; per fer-lo anar, només el controlador de la targeta.
+option(MIBASE_ROFORMER "Compila el separador BS-RoFormer" OFF)
+option(MIBASE_ROFORMER_VULKAN "El separador BS-RoFormer amb Vulkan (la targeta gràfica)" ON)
+if(MIBASE_ROFORMER)
+    set(GGML_VULKAN ${MIBASE_ROFORMER_VULKAN} CACHE BOOL "" FORCE)
+    set(GGML_NATIVE OFF CACHE BOOL "" FORCE)    # que no depengui del processador de la màquina que compila
+    set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+    set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(MIBASE_COMPARTIDES ${BUILD_SHARED_LIBS})
+    set(BUILD_SHARED_LIBS OFF)
+    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+    FetchContent_Declare(ggml
+        GIT_REPOSITORY https://github.com/ggml-org/ggml.git
+        GIT_TAG        v0.15.3
+        GIT_SHALLOW    TRUE)
+    FetchContent_MakeAvailable(ggml)
+    set(BUILD_SHARED_LIBS ${MIBASE_COMPARTIDES})
+    set(ROFORMER ${CMAKE_SOURCE_DIR}/extern/bsroformer)
+    add_executable(MibaseSeparadorRoformer MibaseSeparadorRoformer.cpp
+        ${ROFORMER}/src/model.cpp ${ROFORMER}/src/inference.cpp ${ROFORMER}/src/utils.cpp)
+    target_include_directories(MibaseSeparadorRoformer PRIVATE ${ROFORMER}/include ${ROFORMER}/src)
+    target_link_libraries(MibaseSeparadorRoformer PRIVATE ggml Threads::Threads)
+    target_compile_features(MibaseSeparadorRoformer PRIVATE cxx_std_17)
+    # Memòria (MB): mesurat a la CI, uns 350 del model i 49 per segon de tros; amb una mica de marge
+    target_compile_definitions(MibaseSeparadorRoformer PRIVATE MB_FIXOS=600.0 MB_PER_SEGON=60.0)
+    if(WIN32)
+        target_link_libraries(MibaseSeparadorRoformer PRIVATE shell32)
+        target_compile_options(MibaseSeparadorRoformer PRIVATE /utf-8 /W0 /bigobj)
+    else()
+        target_compile_options(MibaseSeparadorRoformer PRIVATE -w)
+    endif()
+endif()

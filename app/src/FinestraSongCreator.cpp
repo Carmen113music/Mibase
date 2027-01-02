@@ -2,6 +2,7 @@
 #include "FinestraGuitarraSola.h"
 
 #include "Controls.h"
+#include "Descarregues.h"   // 1.147
 #include "DialegText.h"
 #include "Dibuix.h"
 #include "EditorEstructura.h"
@@ -164,7 +165,8 @@ namespace
     std::atomic<bool> separacioActiva { true };   // el botó «Separa els instruments» (es desa a separa.txt)
     std::atomic<bool> bateriaSeparada { false };   // 1.105: la xarxa de bateria escolta la bateria separada (es desa a bateria.txt)
     std::atomic<bool> mapaSencer { true };        // 1.97: se separa tota la cançó (el mapa de qui toca a cada compàs, sencer; es desa a mapa.txt)
-    bool algunModel() { return (modelInstallat() && fitxerSeparador().existsAsFile()) || (potOnnx && modelOnnxInstallat() && fitxerSeparador (true).existsAsFile()); }
+    std::atomic<bool> roformerActiu { false };     // 1.147: el BS-RoFormer (6 instruments, targeta gràfica) en lloc del Demucs
+    bool algunModel() { return descarregues::usaRoformer() || (modelInstallat() && fitxerSeparador().existsAsFile()) || (potOnnx && modelOnnxInstallat() && fitxerSeparador (true).existsAsFile()); }
     bool separadorDisponible() { return separacioActiva.load() && algunModel(); }
 
     /** El resultat d'analitzar una cançó (al fil de missatges). */
@@ -183,6 +185,7 @@ namespace
         bool graellaDeBateria = false;   // 1.54: els compassos surten de la bateria
         bool bateriaDeSeparada = false;  // 1.105: els cops de la bateria són de la bateria separada (no de la cançó sencera)
         bool bateria44 = false;          // 1.114: i a 44,1 kHz (amb els aguts)
+        bool roformer = false;           // 1.147: separada amb el BS-RoFormer
         bool refet = false;              // 1.105: refet amb les dades desades (moure l'u...), no analitzat de nou
         std::vector<std::string> etiquetesAmbient;   // 1.63: escoltant la cançó (en català)
         std::shared_ptr<mibase::lector::DadesCanco> dades;   // 1.66: el que s'ha sentit (per moure l'u sense tornar a analitzar)
@@ -193,8 +196,23 @@ namespace
     {
         return carpetaSongCreator().getChildFile ("dades").getChildFile (juce::String::toHexString (juce::String (S (canco)).hashCode64()) + ".mbd");
     }
+    /** 1.147: les dades de la mateixa cançó fetes amb l'altre separador (per comparar o tornar enrere sense tornar a analitzar). */
+    juce::File fitxerDadesDe (const std::string& canco, int separador)
+    {
+        const auto f = fitxerDades (canco);
+        return f.getParentDirectory().getChildFile (separador == mibase::lector::SepRoformer ? "bsroformer" : "demucs").getChildFile (f.getFileName());
+    }
+    std::optional<mibase::lector::DadesCanco> llegeixDadesDe (const std::string& canco);
     bool desaDades (const std::string& canco, const mibase::lector::DadesCanco& d)
     {
+        // 1.147: si les que hi ha són fetes amb l'altre separador, es guarden
+        if (const auto f = fitxerDades (canco); d.separada && f.existsAsFile())
+            if (const auto abans = llegeixDadesDe (canco); abans && abans->separada && abans->separador != d.separador)
+            {
+                const auto g = fitxerDadesDe (canco, abans->separador);
+                g.getParentDirectory().createDirectory();
+                f.copyFileTo (g);
+            }
         const auto bytes = mibase::lector::desa (d);
         juce::MemoryOutputStream mo;
         {
@@ -486,18 +504,21 @@ namespace
             const int fils = juce::jlimit (1, 4, juce::SystemStats::getNumCpus() - 2);
             // Primer el model ONNX (targeta gràfica); si falla i hi ha el de demucs.cpp, es torna a provar amb aquest.
             std::vector<juce::File> models;
+            if (roformerActiu && descarregues::usaRoformer()) models.push_back (descarregues::modelRoformer());   // 1.147
             if (potOnnx && modelOnnxInstallat() && fitxerSeparador (true).existsAsFile()) models.push_back (fitxerModelOnnx());
             if (modelInstallat() && fitxerSeparador().existsAsFile()) models.push_back (fitxerModel());
             juce::int64 codi = -1;
             for (size_t im = 0; im < models.size() && codi != 0; ++im)
             {
-                if (im > 0) dir.getChildFile ("drums.f32").deleteFile();
+                if (im > 0) for (const char* nom : { "drums", "bass", "other", "vocals", "guitar", "piano", "drums44" }) dir.getChildFile (juce::String (nom) + ".f32").deleteFile();
+                res.roformer = models[im].hasFileExtension ("gguf");
                 // 1.114: amb la bateria separada (i tota la cançó), també la bateria a 44,1 kHz per a la xarxa
                 const bool bat44 = bateriaSeparada && trossos.size() == 1 && trossos[0].compasIni == 0;
                 codi = executaSeparador (models[im], entrada, dir, fils, res, bat44);
                 if (threadShouldExit()) return;
                 if (codi != 0 && im + 1 < models.size())
-                    res.avisSeparacio = "La targeta gràfica no ha anat (codi "_ca + juce::String ((int) codi) + "): s'ha fet amb el processador";
+                    res.avisSeparacio = res.roformer ? "El BS-RoFormer no ha anat ("_ca + motiuRoformer ((int) codi) + "): s'ha fet amb el Demucs"
+                                                     : "La targeta gràfica no ha anat (codi "_ca + juce::String ((int) codi) + "): s'ha fet amb el processador";
             }
             if (codi != 0 || ! dir.getChildFile ("drums.f32").existsAsFile())
             {
@@ -507,11 +528,23 @@ namespace
             recompon (a, dir, rangs, trossos, durada, res);
         }
 
+        static juce::String motiuRoformer (int codi)   // 1.147
+        {
+            switch (codi)
+            {
+                case 4: return "no s'ha pogut obrir el model"_ca;
+                case 6: return "ha fallat separant, potser per falta de memòria de la targeta"_ca;
+                case 8: return "no s'ha trobat cap targeta gràfica amb Vulkan"_ca;
+                case 9: return "la targeta donava un resultat dolent"_ca;
+                default: return "codi "_ca + juce::String (codi);
+            }
+        }
+
         // Engega MibaseSeparador amb un model i n'espera el final (llegint-ne el progrés, el dispositiu i els segons).
         juce::int64 executaSeparador (const juce::File& model, const juce::File& entrada, const juce::File& dir, int fils, Resultat& res, bool bat44 = false)
         {
             const bool gpu = model.hasFileExtension ("onnx");
-            juce::StringArray args { fitxerSeparador (gpu).getFullPathName(), model.getFullPathName(),
+            juce::StringArray args { (model.hasFileExtension ("gguf") ? descarregues::programaRoformer() : fitxerSeparador (gpu)).getFullPathName(), model.getFullPathName(),
                                            entrada.getFullPathName(), dir.getFullPathName(), juce::String (fils) };
             if (bat44) args.add ("bateria44");
             auto p = std::make_unique<juce::ChildProcess>();
@@ -525,6 +558,7 @@ namespace
                 proces = p.get();
             }
             std::string linia;
+            double tros = 0.0;
             char buf[512];
             for (;;)
             {
@@ -535,6 +569,7 @@ namespace
                     if (buf[i] != '\n') { linia += buf[i]; continue; }
                     if (linia.rfind ("PROGRES ", 0) == 0) prog = 0.2f + 0.75f * (float) std::atof (linia.c_str() + 8);
                     else if (linia.rfind ("DISPOSITIU ", 0) == 0) res.dispositiu = S (linia.substr (11)).trim();
+                    else if (linia.rfind ("TROS ", 0) == 0) tros = std::atof (linia.c_str() + 5) / 44100.0;   // 1.147
                     else if (linia.rfind ("SEGONS ", 0) == 0) res.segons = std::atof (linia.c_str() + 7);
                     linia.clear();
                 }
@@ -546,6 +581,7 @@ namespace
             }
             if (threadShouldExit()) { p->kill(); return -1; }
             p->waitForProcessToFinish (5000);
+            if (tros > 0.0) res.dispositiu += " \xc2\xb7 trossos de "_ca + juce::String (tros, 1).replaceCharacter ('.', ',') + " s";
             return (juce::int64) p->getExitCode();
         }
 
@@ -634,7 +670,14 @@ namespace
             auto& dd = *res.dades;
             if (dir.getChildFile ("other.f32").existsAsFile())
             {
-                const auto ot = recolloca ("other.f32");
+                auto ot = recolloca ("other.f32");
+                // 1.147: amb el BS-RoFormer, els acords surten de la guitarra, el piano i la resta junts (com la «resta» del Demucs de 4)
+                if (res.roformer)
+                    for (const char* nom : { "guitar.f32", "piano.f32" })
+                    {
+                        const auto x = recolloca (nom);
+                        for (size_t i = 0; i < ot.size() && i < x.size(); ++i) ot[i] += x[i];
+                    }
                 dd.acomp = mibase::lector::cromaPerTemps (ot.data(), ot.size(), fsS, a.temps, a.afinacio);
                 mibase::lector::acompPerSetzenes (ot.data(), ot.size(), fsS, a.temps, dd.acompAtac, dd.acompNivell);   // 1.92
                 dd.acompValid.assign (dd.acomp.size(), 0);
@@ -685,6 +728,17 @@ namespace
                 }
                 dd.altres = ac.empty() ? mibase::lector::EscoltaAltres {} : mibase::lector::escoltaAltres (ac.data(), ac.size(), fsS, a.afinacio);
             }
+            // 1.147: i la guitarra i el piano, cadascun pel seu compte (amb el Demucs no surten prou nets)
+            dd.separador = res.roformer ? mibase::lector::SepRoformer : mibase::lector::SepDemucs;
+            dd.sols = {};
+            if (res.roformer)
+                for (auto [nom, q] : { std::pair { "guitar.f32", mibase::lector::SolGuitarra }, std::pair { "piano.f32", mibase::lector::SolPiano } })
+                {
+                    const auto x = recolloca (nom);
+                    auto& sol = dd.sols[(size_t) q];
+                    mibase::lector::acompPerSetzenes (x.data(), x.size(), fsS, a.temps, sol.atac, sol.nivell);
+                    sol.escolta = mibase::lector::escoltaAltres (x.data(), x.size(), fsS, a.afinacio);
+                }
             res.separada = true;
             prog = 1.0f;
         }
@@ -1748,7 +1802,9 @@ public:
         int alcada() const
         {
             const int n = (int) parts().size();
-            return n == 0 ? 10 : 2 * (22 + n * 24) + 12;
+            const auto* f = o.fitxa ? o.fitxa() : nullptr;
+            const int blocs = f != nullptr && ! f->separador.empty() ? 3 : 2;   // 1.147: i la guitarra i el piano
+            return n == 0 ? 10 : blocs * (22 + n * 24) + (blocs - 1) * 12;
         }
 
         void paint (juce::Graphics& g) override
@@ -1850,6 +1906,25 @@ public:
                 g.setColour (pb.empty() ? tema::suau : tema::textMig);
                 g.setFont (pb.empty() ? dibuix::lletra (11.5f) : lletraBaix);
                 g.drawText (pb.empty() ? juce::String ("(sense baix: cal separar els instruments)") : S (pb), fila, juce::Justification::centredLeft, true);
+            }
+            // ---- 1.147: la guitarra i el piano, si s'han separat (BS-RoFormer) ----
+            if (! f->separador.empty())
+            {
+                zl.removeFromTop (12);
+                capcalera ("GUITARRA I PIANO (QUÈ FAN A CADA PART, EN COMPASSOS)"_ca);
+                for (auto* sc : ps)
+                {
+                    auto fila = filaPart (*sc);
+                    g.setFont (dibuix::lletra (11.5f));
+                    for (auto [q, nom, c] : { std::tuple { mibase::lector::SolGuitarra, "Guitarra: ", juce::Colour (0xffff8a1f) },
+                                              std::tuple { mibase::lector::SolPiano, "Piano: ", juce::Colour (0xff5b8def) } })
+                    {
+                        const auto t = mibase::cancons::textSol (*f, q, sc->nom);
+                        g.setColour (t.empty() || t == "Calla" ? tema::suau : c);
+                        const int ample = q == mibase::lector::SolGuitarra ? fila.getWidth() / 2 : fila.getWidth();
+                        g.drawText (juce::String (nom) + (t.empty() ? juce::String ("-") : S (t)), fila.removeFromLeft (ample).withTrimmedRight (8), juce::Justification::centredLeft, true);
+                    }
+                }
             }
         }
 
@@ -2774,6 +2849,7 @@ public:
         baixada.reset();
         juce::File (fitxerModel().getFullPathName() + ".part").deleteFile();
         juce::File (fitxerModelOnnx().getFullPathName() + ".part").deleteFile();
+        juce::File (descarregues::modelRoformer().getFullPathName() + ".part").deleteFile();   // 1.147
     }
 
     void mostra (Pestanya p)
@@ -3070,6 +3146,7 @@ private:
 
     void desa()
     {
+        if (senseDesar) return;   // 1.147: mentre es canvien moltes cançons seguides, es desa un sol cop al final
         mibase::cancons::ordenaEstils (bib.estils);   // 1.70: sempre per ordre (l'arrel primer)
         const auto dir = carpetaSongCreator();
         dir.createDirectory();
@@ -4197,6 +4274,7 @@ private:
         if (! rc.analisi.correcte) return;
         mibase::cancons::aplicaAcomp (f, rc.acomp);
         mibase::cancons::aplicaClars (f, *dades, rc);   // 1.135
+        mibase::cancons::aplicaSols (f, *dades, rc);    // 1.147
     }
 
     /** 1.135: els ritmes de les cançons que ja hi eren es tornen a mirar un sol cop, amb les dades desades (sense separar
@@ -4244,6 +4322,7 @@ private:
                     if (auto* f = sp->bib.busca (x.fitxer); f != nullptr && f->versioClars < mibase::lector::versioRitmesClars)
                     {
                         f->clars = x.clars;
+                        f->clarsPiano = x.clarsPiano;   // 1.147
                         f->versioClars = x.versioClars;
                         if (! f->clars.empty()) ++cancons;
                     }
@@ -4599,6 +4678,7 @@ private:
     void actualitzaSeparador()
     {
         btSeparador.setClickingTogglesState (false);
+        roformerActiu = descarregues::usaRoformer();   // 1.147
         if (! fitxerSeparador().existsAsFile())
         {
             btSeparador.setButtonText ("Separador d'instruments: no hi és"_ca);
@@ -4619,7 +4699,8 @@ private:
         }
         else
         {
-            btSeparador.setButtonText (potOnnx && ! modelOnnxInstallat() ? "Separa els instruments (sense la targeta gràfica)"_ca
+            btSeparador.setButtonText (roformerActiu.load() ? "Separa els instruments (6: BS-RoFormer)"_ca
+                                     : potOnnx && ! modelOnnxInstallat() ? "Separa els instruments (sense la targeta gràfica)"_ca
                                                                          : "Separa els instruments"_ca);
             btSeparador.setToggleState (separacioActiva.load(), juce::dontSendNotification);
             btSeparador.setTooltip ("Encès: cada cançó es separa en instruments i se'n treu la bateria en MIDI (més lent). "
@@ -4640,6 +4721,22 @@ private:
             m.addSectionHeader ("Els cops de la bateria (per provar quina va millor)"_ca);   // 1.105
             m.addItem (4, "De la cançó sencera (com fins ara)"_ca, true, ! bateriaSeparada.load());
             m.addItem (5, "De la bateria separada (cal el mapa sencer)"_ca, true, bateriaSeparada.load());
+            // 1.147: amb quin programa se separa, i les anàlisis de cada un
+            if (descarregues::programaRoformer().existsAsFile())
+            {
+                m.addSectionHeader ("El separador"_ca);
+                const bool hiEs = descarregues::roformerInstallat();
+                m.addItem (6, hiEs ? "BS-RoFormer: 6 instruments (la guitarra i el piano a part)"_ca
+                                   : "Baixa el BS-RoFormer: 6 instruments, amb la targeta gràfica (350 MB)"_ca, true, hiEs && ! descarregues::triatDemucs());
+                if (hiEs) m.addItem (7, "Demucs (com fins a la 1.146)"_ca, modelInstallat() || modelOnnxInstallat(), descarregues::triatDemucs());
+                const int falten = roformerActiu ? faltenRoformer() : 0;
+                if (falten > 0) m.addItem (8, "Torna a analitzar amb el BS-RoFormer les que falten ("_ca + juce::String (falten) + ")");
+                if (const int n = guardades (mibase::lector::SepDemucs); n > 0)
+                    m.addItem (9, "Torna a posar les anàlisis del Demucs ("_ca + juce::String (n) + ", sense tornar a analitzar)"_ca);
+                if (const int n = guardades (mibase::lector::SepRoformer); n > 0)
+                    m.addItem (10, "Torna a posar les anàlisis del BS-RoFormer ("_ca + juce::String (n) + ", sense tornar a analitzar)"_ca);
+                m.addSeparator();
+            }
             if (potOnnx && modelInstallat() && ! modelOnnxInstallat())
                 m.addItem (2, "Baixa el model per a la targeta gràfica (174 MB, molt més ràpid)"_ca);
             m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&btSeparador), [sp = juce::Component::SafePointer<Contingut> (this)] (int r)
@@ -4649,6 +4746,10 @@ private:
                 else if (r == 2) sp->comencaBaixada();
                 else if (r == 3) sp->commutaMapaSencer();
                 else if (r == 4 || r == 5) sp->triaBateriaSeparada (r == 5);
+                else if (r == 6 && ! descarregues::roformerInstallat()) sp->comencaBaixada (true);
+                else if (r == 6 || r == 7) sp->triaRoformer (r == 6);
+                else if (r == 8) sp->analitzaFalten();
+                else if (r == 9 || r == 10) sp->posaAnalisis (r == 9 ? mibase::lector::SepDemucs : mibase::lector::SepRoformer);
             });
             return;
         }
@@ -4664,6 +4765,100 @@ private:
             {
                 if (sp != nullptr && r == 1) sp->comencaBaixada();
             }));
+    }
+
+    // ---- 1.147: BS-RoFormer o Demucs -----------------------------------------------------------------------------------
+    int faltenRoformer() const
+    {
+        int n = 0;
+        for (auto& f : bib.cancons) n += f.origen.empty() && f.analitzada && f.separador.empty();
+        return n;
+    }
+    /** De quantes cançons hi ha guardades les dades fetes amb aquest separador (i ara en tenen unes de l'altre). */
+    int guardades (int separador) const
+    {
+        std::set<juce::String> hiSon;
+        for (auto& x : fitxerDadesDe ("x", separador).getParentDirectory().findChildFiles (juce::File::findFiles, false, "*.mbd")) hiSon.insert (x.getFileName());
+        int n = 0;
+        if (! hiSon.empty())
+            for (auto& f : bib.cancons)
+                n += f.origen.empty() && f.analitzada && f.separador.empty() == (separador == mibase::lector::SepRoformer) && hiSon.count (fitxerDades (f.fitxer).getFileName()) > 0;
+        return n;
+    }
+
+    void triaRoformer (bool si)
+    {
+        descarregues::triaSeparador (si);
+        actualitzaSeparador();
+        missatge = si ? "Separador: BS-RoFormer. Les cançons que analitzis a partir d'ara se separaran en 6 instruments"_ca
+                      : "Separador: Demucs, com fins ara (les anàlisis que ja hi ha no canvien)"_ca;
+        repaint();
+        if (si && faltenRoformer() > 0) preguntaFalten();
+    }
+
+    void preguntaFalten()
+    {
+        // una còpia de la biblioteca d'abans, un sol cop
+        if (const auto c = fitxerBiblioteca().getSiblingFile ("biblioteca (abans del BS-RoFormer).json"); ! c.existsAsFile()) fitxerBiblioteca().copyFileTo (c);
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "BS-RoFormer"_ca,
+            "Cançons analitzades amb el Demucs: "_ca + juce::String (faltenRoformer()) + ". Perquè n'aprengui la guitarra i el piano s'han de tornar a analitzar.\n\n"
+            "Et recomano començar per un disc que coneguis bé («Torna a analitzar el disc») i, si t'agrada, fer la resta des del menú del separador.\n\n"
+            "El que has corregit a mà es manté, i les anàlisis del Demucs es guarden: hi pots tornar des del mateix menú."_ca,
+            "Analitza-les totes ara"_ca, "Començo per un disc"_ca, this,
+            juce::ModalCallbackFunction::create ([sp = juce::Component::SafePointer<Contingut> (this)] (int r) { if (sp != nullptr && r == 1) sp->analitzaFalten(); }));
+    }
+
+    void analitzaFalten()
+    {
+        int n = 0;
+        for (auto& f : bib.cancons) if (f.origen.empty() && f.analitzada && f.separador.empty()) { cuaAnalisi (f.fitxer); ++n; }
+        missatge = "Cançons que es tornen a analitzar amb el BS-RoFormer: "_ca + juce::String (n) + ". Pots aturar-ho i continuar un altre dia"_ca;
+        repaint();
+    }
+
+    /** Torna a posar les anàlisis fetes amb un separador (les dades guardades), sense tornar a analitzar res. Les que hi ha
+        ara es guarden, així que es pot anar d'unes a les altres. Les correccions a mà es mantenen. */
+    void posaAnalisis (int separador)
+    {
+        if (analitzador.pendents() > 0) { missatge = "Espera que acabi d'analitzar (o atura-ho) abans de canviar les anàlisis"_ca; repaint(); return; }
+        auto llista = std::make_shared<std::vector<std::string>>();
+        for (auto& f : bib.cancons)
+            if (f.origen.empty() && f.analitzada && f.separador.empty() == (separador == mibase::lector::SepRoformer) && fitxerDadesDe (f.fitxer, separador).existsAsFile())
+                llista->push_back (f.fitxer);
+        if (llista->empty() || senseDesar) return;
+        descarregues::triaSeparador (separador == mibase::lector::SepRoformer);
+        actualitzaSeparador();
+        senseDesar = true;
+        posaSeguent (llista, 0, separador, 0);
+    }
+    void posaSeguent (std::shared_ptr<std::vector<std::string>> llista, size_t i, int separador, int fetes)
+    {
+        const juce::String nom = separador == mibase::lector::SepRoformer ? "BS-RoFormer" : "Demucs";
+        if (i >= llista->size())
+        {
+            senseDesar = false;
+            desa();
+            refresca();
+            missatge = "Tornen a manar les anàlisis del "_ca + nom + ": "_ca + juce::String (fetes) + " cançons"_ca;
+            repaint();
+            return;
+        }
+        const auto& canco = (*llista)[i];
+        const auto ara = fitxerDades (canco), altra = fitxerDadesDe (canco, separador),
+                   desti = fitxerDadesDe (canco, separador == mibase::lector::SepRoformer ? mibase::lector::SepDemucs : mibase::lector::SepRoformer);
+        desti.getParentDirectory().createDirectory();
+        // primer es guarda la d'ara; si no es pot, aquesta cançó no es toca
+        if (ara.copyFileTo (desti) && altra.copyFileTo (ara))
+        {
+            if (refaCompassos (canco)) ++fetes;
+            else desti.copyFileTo (ara);
+        }
+        missatge = "Canviant les anàlisis: "_ca + juce::String ((int) i + 1) + " de " + juce::String ((int) llista->size());
+        repaint();
+        juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<Contingut> (this), llista, i, separador, fetes]
+        {
+            if (sp != nullptr) sp->posaSeguent (llista, i + 1, separador, fetes);
+        });
     }
 
     void triaBateriaSeparada (bool sep)   // 1.105
@@ -4699,9 +4894,9 @@ private:
         repaint();
     }
 
-    void comencaBaixada()
+    void comencaBaixada (bool roformer = false)
     {
-        const auto desti = potOnnx ? fitxerModelOnnx() : fitxerModel();
+        const auto desti = roformer ? descarregues::modelRoformer() : potOnnx ? fitxerModelOnnx() : fitxerModel();   // 1.147
         baixantA = desti;
         desti.getParentDirectory().createDirectory();
         const juce::File part (desti.getFullPathName() + ".part");
@@ -4709,7 +4904,7 @@ private:
         oient = std::make_unique<OientBaixada>();
         oient->qui = this;
         percentBaixada = 0;
-        baixada = juce::URL (potOnnx ? urlModelOnnx : urlModel).downloadToFile (part, juce::URL::DownloadTaskOptions().withListener (oient.get()));
+        baixada = juce::URL (roformer ? descarregues::urlRoformer : potOnnx ? urlModelOnnx : urlModel).downloadToFile (part, juce::URL::DownloadTaskOptions().withListener (oient.get()));
         if (baixada == nullptr) missatge = "No s'ha pogut començar a baixar el model (hi ha connexió?)"_ca;
         actualitzaSeparador();
         repaint();
@@ -4720,7 +4915,8 @@ private:
         baixada.reset();
         const auto desti = baixantA;
         const juce::File part (desti.getFullPathName() + ".part");
-        if (! bo || part.getSize() < (desti.getFileName() == nomModelOnnx ? 150000000 : 50000000))
+        const bool roformer = desti == descarregues::modelRoformer();   // 1.147
+        if (! bo || part.getSize() < (roformer ? descarregues::midaMinimaRoformer : desti.getFileName() == nomModelOnnx ? 150000000 : 50000000))
         {
             part.deleteFile();
             missatge = "No s'ha pogut baixar el model. Mira la connexió i torna-ho a provar."_ca;
@@ -4732,7 +4928,7 @@ private:
             separacioActiva = true;
             carpetaSongCreator().getChildFile ("separa.txt").replaceWithText ("1");
             missatge = "Separació d'instruments instal·lada"_ca;
-            ofereixSeparar();
+            if (roformer) triaRoformer (true); else ofereixSeparar();
         }
         actualitzaSeparador();
         repaint();
@@ -5018,6 +5214,7 @@ private:
     juce::Viewport vistaFitxa;   // 1.97.1
     juce::Label buit;
     Boto btAfegeixDisc { "Afegeix discs...", dibuix::Icona::Carpeta, Boto::Estil::Primari };
+    bool senseDesar = false;   // 1.147
     Boto btSeparador { "Separa els instruments", std::nullopt, Boto::Estil::Tecla };   // 1.34
     std::unique_ptr<juce::URL::DownloadTask> baixada;
     std::unique_ptr<OientBaixada> oient;

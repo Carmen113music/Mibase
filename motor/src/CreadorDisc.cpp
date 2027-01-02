@@ -135,6 +135,19 @@ namespace mibase::creador
         pr["veu"] = { { "major", veuMaj }, { "menor", veuMen }, { "cancons", r.veu.cancons }, { "biblioteca", r.veu.biblioteca } };
         pr["acomp"] = json::object();
         for (auto& [k, x] : r.acomp) pr["acomp"][k] = aJson (x);
+        if (r.canconsSols > 0)   // 1.147
+        {
+            pr["canconsSols"] = r.canconsSols;
+            pr["sols"] = json::array();
+            for (auto& s : r.sols)
+            {
+                json ac = json::object();
+                for (auto& [k, x] : s.acomp) ac[k] = aJson (x);
+                const auto& q = s.papers;
+                pr["sols"].push_back ({ { "cancons", s.cancons }, { "acomp", ac },
+                                        { "papers", { q.compassos, q.calla, q.rasgueig, q.sostingut, q.arpegi, q.riff, q.power, q.lead } } });
+            }
+        }
         pr["guitarres"] = json::object();
         for (auto& [k, x] : r.guitarres) pr["guitarres"][k] = { { "patro", x.patro }, { "soAuto", x.soAuto } };
 
@@ -207,6 +220,22 @@ namespace mibase::creador
             }
             if (p.contains ("acomp") && p["acomp"].is_object())
                 for (auto& [k, x] : p["acomp"].items()) deJson (x, r.acomp[k]);
+            if (p.contains ("sols") && p["sols"].is_array())   // 1.147
+            {
+                llegeix (p, "canconsSols", r.canconsSols);
+                for (size_t i = 0; i < r.sols.size() && i < p["sols"].size(); ++i)
+                {
+                    const auto& s = p["sols"][i];
+                    llegeix (s, "cancons", r.sols[i].cancons);
+                    if (s.contains ("acomp") && s["acomp"].is_object())
+                        for (auto& [k, x] : s["acomp"].items()) deJson (x, r.sols[i].acomp[k]);
+                    std::vector<int> v;
+                    llegeix (s, "papers", v);
+                    auto& q = r.sols[i].papers;
+                    int* camps[8] = { &q.compassos, &q.calla, &q.rasgueig, &q.sostingut, &q.arpegi, &q.riff, &q.power, &q.lead };
+                    for (size_t j = 0; j < 8 && j < v.size(); ++j) *camps[j] = v[j];
+                }
+            }
             if (p.contains ("guitarres") && p["guitarres"].is_object())
                 for (auto& [k, x] : p["guitarres"].items())
                 {
